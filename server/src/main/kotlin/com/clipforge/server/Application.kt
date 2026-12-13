@@ -1,0 +1,51 @@
+package com.clipforge.server
+
+import com.clipforge.server.auth.AuthService
+import com.clipforge.server.auth.BCryptPasswordHasher
+import com.clipforge.server.auth.InMemoryUserRepository
+import com.clipforge.server.auth.JwtTokenService
+import com.clipforge.server.config.AppConfig
+import com.clipforge.server.plugins.configureMonitoring
+import com.clipforge.server.plugins.configureRateLimits
+import com.clipforge.server.plugins.configureSerialization
+import com.clipforge.server.plugins.configureStatusPages
+import com.clipforge.server.routes.configureRouting
+import io.ktor.server.application.Application
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import java.time.Clock
+
+/**
+ * Entry point: `./gradlew :server:run` starts this.
+ * It reads the settings, then starts a Netty web server that runs [module].
+ */
+fun main() {
+    val config = AppConfig.fromEnvironment()
+    embeddedServer(Netty, port = config.port, host = config.host) {
+        module(config)
+    }.start(wait = true)
+}
+
+/**
+ * Builds the whole server: installs the plugins, creates the objects the routes need
+ * (by hand, so you can see every piece) and registers the routes.
+ *
+ * Tests call this same function with their own [config], so they test the real server.
+ */
+fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
+    // 1. Plugins: cross-cutting behaviour that applies to every request.
+    configureSerialization()
+    configureMonitoring()
+    configureStatusPages()
+    configureRateLimits(config)
+
+    // 2. Dependencies, wired by hand. The order mirrors the layers:
+    //    repository (data)  ->  service (business rules)  ->  routes (HTTP).
+    val passwordHasher = BCryptPasswordHasher()
+    val userRepository = InMemoryUserRepository.withDemoUser(passwordHasher)
+    val tokenService = JwtTokenService(config.jwt, Clock.systemUTC())
+    val authService = AuthService(userRepository, passwordHasher, tokenService)
+
+    // 3. Routes: which URL runs which code.
+    configureRouting(authService)
+}

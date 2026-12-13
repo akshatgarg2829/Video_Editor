@@ -1,0 +1,26 @@
+package com.clipforge.server.routes
+
+import com.clipforge.server.auth.AuthService
+import io.ktor.server.application.Application
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class HealthResponse(val status: String)
+
+/** The map of URLs. Every API lives under /api/v1 so a future v2 can live alongside it. */
+fun Application.configureRouting(authService: AuthService) {
+    routing {
+        // Quick "is the server up?" check: GET http://localhost:8080/health
+        get("/health") {
+            call.respond(HealthResponse(status = "ok"))
+        }
+
+        route("/api/v1") {
+            authRoutes(authService)
+        }
+    }
+}

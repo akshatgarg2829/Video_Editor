@@ -102,7 +102,14 @@ composeApp/src/
 ├── androidMain/                Application, MainActivity, manifest, resources
 └── iosMain/                    MainViewController for iOS
 iosApp/                         SwiftUI wrapper for iOS
+server/                         Ktor backend (login API), see server/README.md
 ```
+
+## Backend (server)
+
+`server/` is the Kotlin/Ktor API. It has `POST /api/v1/auth/login` so far. Run it with
+`./gradlew :server:run` and test it with `./gradlew :server:test`. See
+[server/README.md](server/README.md) for how it works, curl examples and the demo account.
 
 ## Design
 
@@ -111,7 +118,7 @@ iosApp/                         SwiftUI wrapper for iOS
 
 ## Next steps
 
-1. **Backend & auth:** e.g. Firebase or Supabase for accounts, storage and project data.
+1. **Backend:** grow the Ktor server in `server/` (token-protected endpoints, sign-up, a database), then connect the app to it.
 2. **Video upload:** a platform picker (Android Photo Picker, iOS PHPicker) via `expect`/`actual`, plus resumable uploads.
 3. **AI editing pipeline (server side):** transcription, highlight detection, silence and filler cuts, captions, music, then rendering with FFmpeg.
 4. **Playback:** a real video player (ExoPlayer/Media3 on Android, AVPlayer on iOS).
