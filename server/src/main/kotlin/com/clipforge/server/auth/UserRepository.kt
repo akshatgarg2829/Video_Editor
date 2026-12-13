@@ -11,9 +11,15 @@ import java.util.concurrent.ConcurrentHashMap
 interface UserRepository {
     suspend fun findByEmail(email: String): User?
 
-    /** Saves a new user. Emails are stored in lowercase. */
+    /**
+     * Saves a new user. Emails are stored in lowercase.
+     * @throws EmailAlreadyRegisteredException if the email is already used.
+     */
     suspend fun create(user: User): User
 }
+
+/** Thrown by [UserRepository.create] when an account with that email exists. */
+class EmailAlreadyRegisteredException(email: String) : Exception("Email already registered: $email")
 
 /** Keeps users in memory. Used by fast unit tests; everything is lost when it's gone. */
 class InMemoryUserRepository(users: List<User> = emptyList()) : UserRepository {
@@ -26,7 +32,9 @@ class InMemoryUserRepository(users: List<User> = emptyList()) : UserRepository {
 
     override suspend fun create(user: User): User {
         val stored = user.copy(email = user.email.lowercase())
-        check(usersByEmail.putIfAbsent(stored.email, stored) == null) { "Email already registered" }
+        if (usersByEmail.putIfAbsent(stored.email, stored) != null) {
+            throw EmailAlreadyRegisteredException(stored.email)
+        }
         return stored
     }
 }

@@ -26,7 +26,15 @@ data class LoginRequest(
     val password: String,
 )
 
-/** Body of a successful login (HTTP 200). */
+/** Body of `POST /api/v1/auth/register`. */
+@Serializable
+data class RegisterRequest(
+    val name: String,
+    val email: String,
+    val password: String,
+)
+
+/** Body of a successful login (HTTP 200) or sign-up (HTTP 201). */
 @Serializable
 data class LoginResponse(
     val accessToken: String,

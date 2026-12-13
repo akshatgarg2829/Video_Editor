@@ -4,6 +4,7 @@ import com.clipforge.server.db.UsersTable
 import com.clipforge.server.db.query
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -26,16 +27,30 @@ class DatabaseUserRepository(
     }
 
     // SQL: INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)
-    override suspend fun create(user: User): User = db.query {
+    override suspend fun create(user: User): User {
         val stored = user.copy(email = user.email.lowercase())
-        UsersTable.insert {
-            it[id] = stored.id
-            it[name] = stored.name
-            it[email] = stored.email
-            it[passwordHash] = stored.passwordHash
-            it[createdAt] = OffsetDateTime.now(clock)
+        try {
+            db.query {
+                UsersTable.insert {
+                    it[id] = stored.id
+                    it[name] = stored.name
+                    it[email] = stored.email
+                    it[passwordHash] = stored.passwordHash
+                    it[createdAt] = OffsetDateTime.now(clock)
+                }
+            }
+        } catch (e: ExposedSQLException) {
+            // The UNIQUE rule on users.email refused the row: someone already has this email.
+            // This also covers two sign-ups with the same email arriving at the same moment.
+            if (e.sqlState == UNIQUE_VIOLATION) throw EmailAlreadyRegisteredException(stored.email)
+            throw e
         }
-        stored
+        return stored
+    }
+
+    private companion object {
+        /** Standard SQL error code for "this value must be unique but already exists". */
+        const val UNIQUE_VIOLATION = "23505"
     }
 
     /** One row of the table → our [User] model. */

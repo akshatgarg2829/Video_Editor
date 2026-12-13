@@ -3,12 +3,16 @@ package com.clipforge.server.routes
 import com.clipforge.server.auth.AuthService
 import com.clipforge.server.auth.LoginRequest
 import com.clipforge.server.auth.LoginResult
+import com.clipforge.server.auth.RegisterRequest
+import com.clipforge.server.auth.RegisterResult
 import com.clipforge.server.plugins.LoginRateLimit
+import com.clipforge.server.plugins.RegisterRateLimit
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
@@ -29,14 +33,7 @@ fun Route.authRoutes(authService: AuthService) {
                         call.respond(HttpStatusCode.OK, result.response)
 
                     is LoginResult.InvalidInput ->
-                        call.respond(
-                            HttpStatusCode.BadRequest,
-                            ApiError(
-                                code = ErrorCodes.VALIDATION_FAILED,
-                                message = "Please check the highlighted fields.",
-                                fieldErrors = result.fieldErrors,
-                            ),
-                        )
+                        call.respondValidationError(result.fieldErrors)
 
                     LoginResult.InvalidCredentials ->
                         call.respond(
@@ -46,5 +43,39 @@ fun Route.authRoutes(authService: AuthService) {
                 }
             }
         }
+
+        rateLimit(RegisterRateLimit) {
+            // POST /api/v1/auth/register
+            post("/register") {
+                val request = call.receive<RegisterRequest>()
+
+                when (val result = authService.register(request)) {
+                    // 201 Created: the standard answer when something new was made.
+                    is RegisterResult.Success ->
+                        call.respond(HttpStatusCode.Created, result.response)
+
+                    is RegisterResult.InvalidInput ->
+                        call.respondValidationError(result.fieldErrors)
+
+                    // 409 Conflict: the request clashes with data that already exists.
+                    RegisterResult.EmailTaken ->
+                        call.respond(
+                            HttpStatusCode.Conflict,
+                            ApiError(ErrorCodes.EMAIL_TAKEN, "An account with this email already exists."),
+                        )
+                }
+            }
+        }
     }
 }
+
+/** 400 Bad Request with one message per invalid field. */
+private suspend fun RoutingCall.respondValidationError(fieldErrors: Map<String, String>) =
+    respond(
+        HttpStatusCode.BadRequest,
+        ApiError(
+            code = ErrorCodes.VALIDATION_FAILED,
+            message = "Please check the highlighted fields.",
+            fieldErrors = fieldErrors,
+        ),
+    )

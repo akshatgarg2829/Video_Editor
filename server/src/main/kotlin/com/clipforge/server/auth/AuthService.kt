@@ -1,22 +1,34 @@
 package com.clipforge.server.auth
 
+import java.util.UUID
+
 /**
- * The login rules. It knows nothing about HTTP: it takes a [LoginRequest] and returns a
- * [LoginResult], which makes it easy to unit test.
+ * The login and sign-up rules. It knows nothing about HTTP: it takes a request object and
+ * returns a result object, which makes it easy to unit test.
  */
 class AuthService(
     private val users: UserRepository,
     private val passwordHasher: PasswordHasher,
     private val tokens: TokenService,
+    /** Makes ids for new users, e.g. "usr_3f2a9c...". Tests can pass a fixed one. */
+    private val newUserId: () -> String = { "usr_" + UUID.randomUUID().toString().replace("-", "") },
 ) {
 
     // Hash of a throwaway password, made once. Only used to spend the same time as a real check.
     private val dummyHash: String by lazy { passwordHasher.hash("not-a-real-password") }
 
+    // ------------------------------------------------------------------ Login
+
     suspend fun login(request: LoginRequest): LoginResult {
         // 1. Clean up and validate the input.
         val email = request.email.trim().lowercase()
-        val errors = validate(email, request.password)
+        val errors = buildMap {
+            validateEmail(email)?.let { put("email", it) }
+            when {
+                request.password.isEmpty() -> put("password", "Password is required.")
+                request.password.length > MAX_PASSWORD_LENGTH -> put("password", "Password is too long.")
+            }
+        }
         if (errors.isNotEmpty()) return LoginResult.InvalidInput(errors)
 
         // 2. Find the user and check the password.
@@ -32,29 +44,70 @@ class AuthService(
         }
 
         // 3. Success: issue an access token.
-        val token = tokens.createAccessToken(user)
-        return LoginResult.Success(
-            LoginResponse(
-                accessToken = token.value,
-                expiresIn = token.expiresInSeconds,
-                user = user.toDto(),
-            ),
-        )
+        return LoginResult.Success(signedInResponse(user))
     }
 
-    private fun validate(email: String, password: String): Map<String, String> = buildMap {
-        when {
-            email.isEmpty() -> put("email", "Email is required.")
-            !EMAIL_REGEX.matches(email) -> put("email", "Enter a valid email address.")
+    // ---------------------------------------------------------------- Sign-up
+
+    suspend fun register(request: RegisterRequest): RegisterResult {
+        // 1. Clean up and validate the input.
+        val name = request.name.trim()
+        val email = request.email.trim().lowercase()
+        val errors = buildMap {
+            when {
+                name.isEmpty() -> put("name", "Name is required.")
+                name.length > MAX_NAME_LENGTH -> put("name", "Name must be $MAX_NAME_LENGTH characters or fewer.")
+            }
+            validateEmail(email)?.let { put("email", it) }
+            when {
+                request.password.length < MIN_PASSWORD_LENGTH ->
+                    put("password", "Password must be at least $MIN_PASSWORD_LENGTH characters.")
+                request.password.length > MAX_PASSWORD_LENGTH ->
+                    put("password", "Password must be $MAX_PASSWORD_LENGTH characters or fewer.")
+            }
         }
-        when {
-            password.isEmpty() -> put("password", "Password is required.")
-            password.length > MAX_PASSWORD_LENGTH -> put("password", "Password is too long.")
+        if (errors.isNotEmpty()) return RegisterResult.InvalidInput(errors)
+
+        // 2. Quick check for an existing account (the database also enforces this, see below).
+        if (users.findByEmail(email) != null) return RegisterResult.EmailTaken
+
+        // 3. Save the user with a hashed password, never the password itself.
+        val user = try {
+            users.create(
+                User(
+                    id = newUserId(),
+                    name = name,
+                    email = email,
+                    passwordHash = passwordHasher.hash(request.password),
+                ),
+            )
+        } catch (e: EmailAlreadyRegisteredException) {
+            // Two sign-ups with the same email at the same moment: the database let only one in.
+            return RegisterResult.EmailTaken
         }
+
+        // 4. Log the new user in straight away.
+        return RegisterResult.Success(signedInResponse(user))
+    }
+
+    // ---------------------------------------------------------------- Helpers
+
+    private fun signedInResponse(user: User): LoginResponse {
+        val token = tokens.createAccessToken(user)
+        return LoginResponse(accessToken = token.value, expiresIn = token.expiresInSeconds, user = user.toDto())
+    }
+
+    private fun validateEmail(email: String): String? = when {
+        email.isEmpty() -> "Email is required."
+        email.length > MAX_EMAIL_LENGTH || !EMAIL_REGEX.matches(email) -> "Enter a valid email address."
+        else -> null
     }
 
     companion object {
+        const val MIN_PASSWORD_LENGTH = 8
         const val MAX_PASSWORD_LENGTH = 72 // bcrypt only uses the first 72 bytes
+        const val MAX_NAME_LENGTH = 100    // matches users.name VARCHAR(100)
+        const val MAX_EMAIL_LENGTH = 254   // matches users.email VARCHAR(254)
         private val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
     }
 }

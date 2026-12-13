@@ -36,7 +36,7 @@ class AuthServiceTest {
         val users = InMemoryUserRepository(
             listOf(User("u1", "Asha", "asha@clipforge.ai", hasher.hash("correct-horse"))),
         )
-        service = AuthService(users, hasher, FakeTokens())
+        service = AuthService(users, hasher, FakeTokens(), newUserId = { "usr_new" })
     }
 
     @Test
@@ -104,5 +104,61 @@ class AuthServiceTest {
 
         val invalid = assertIs<LoginResult.InvalidInput>(result)
         assertTrue("password" in invalid.fieldErrors)
+    }
+
+    // ---------------------------------------------------------------- Sign-up
+
+    private fun register(name: String = "Ravi Kumar", email: String = "ravi@clipforge.ai", password: String = "secret-123") =
+        RegisterRequest(name, email, password)
+
+    @Test
+    fun `sign-up saves the user and logs them in`() = runBlocking<Unit> {
+        val result = service.register(register())
+
+        val success = assertIs<RegisterResult.Success>(result)
+        assertEquals(UserDto("usr_new", "Ravi Kumar", "ravi@clipforge.ai"), success.response.user)
+        assertEquals("token-for-usr_new", success.response.accessToken)
+        // The new account can now log in with the same password.
+        assertIs<LoginResult.Success>(service.login(LoginRequest("ravi@clipforge.ai", "secret-123")))
+    }
+
+    @Test
+    fun `sign-up stores a hash, never the password`() = runBlocking<Unit> {
+        val users = InMemoryUserRepository()
+        AuthService(users, hasher, FakeTokens()).register(register())
+
+        assertEquals("hashed:secret-123", users.findByEmail("ravi@clipforge.ai")?.passwordHash)
+    }
+
+    @Test
+    fun `sign-up trims the name and lowercases the email`() = runBlocking<Unit> {
+        val result = service.register(register(name = "  Ravi Kumar ", email = " Ravi@ClipForge.AI "))
+
+        val user = assertIs<RegisterResult.Success>(result).response.user
+        assertEquals("Ravi Kumar", user.name)
+        assertEquals("ravi@clipforge.ai", user.email)
+    }
+
+    @Test
+    fun `sign-up with an email that is already used is refused`() = runBlocking<Unit> {
+        val result = service.register(register(email = "ASHA@clipforge.ai"))
+
+        assertEquals(RegisterResult.EmailTaken, result)
+    }
+
+    @Test
+    fun `sign-up reports every invalid field`() = runBlocking<Unit> {
+        val result = service.register(register(name = " ", email = "nope", password = "short"))
+
+        val invalid = assertIs<RegisterResult.InvalidInput>(result)
+        assertEquals(setOf("name", "email", "password"), invalid.fieldErrors.keys)
+        assertEquals("Password must be at least 8 characters.", invalid.fieldErrors["password"])
+    }
+
+    @Test
+    fun `sign-up refuses a name longer than the database column`() = runBlocking<Unit> {
+        val result = service.register(register(name = "a".repeat(AuthService.MAX_NAME_LENGTH + 1)))
+
+        assertTrue("name" in assertIs<RegisterResult.InvalidInput>(result).fieldErrors)
     }
 }

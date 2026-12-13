@@ -15,3 +15,15 @@ sealed interface LoginResult {
     /** Wrong email or password. We never say which one. Maps to HTTP 401. */
     data object InvalidCredentials : LoginResult
 }
+
+/** Everything that can come out of a sign-up attempt. */
+sealed interface RegisterResult {
+    /** Account created; the user is logged in straight away. Maps to HTTP 201. */
+    data class Success(val response: LoginResponse) : RegisterResult
+
+    /** Missing or invalid fields. Maps to HTTP 400. */
+    data class InvalidInput(val fieldErrors: Map<String, String>) : RegisterResult
+
+    /** Someone already signed up with this email. Maps to HTTP 409. */
+    data object EmailTaken : RegisterResult
+}

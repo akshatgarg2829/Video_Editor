@@ -48,8 +48,8 @@ class DatabaseUserRepositoryTest {
     fun `the database refuses a second account with the same email`() = runBlocking<Unit> {
         repository.create(asha)
 
-        assertFailsWith<Exception> {
-            repository.create(asha.copy(id = "usr_2"))
+        assertFailsWith<EmailAlreadyRegisteredException> {
+            repository.create(asha.copy(id = "usr_2", email = "ASHA@clipforge.ai"))
         }
     }
 

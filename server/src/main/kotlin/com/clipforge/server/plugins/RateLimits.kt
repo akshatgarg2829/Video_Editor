@@ -8,16 +8,25 @@ import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import kotlin.time.Duration.Companion.seconds
 
-/** Name used to attach the login limit to the login route. */
+/** Names used to attach the limits to the login and sign-up routes. */
 val LoginRateLimit = RateLimitName("login")
+val RegisterRateLimit = RateLimitName("register")
 
 /**
- * Allows only a few login attempts per client address per time window, so nobody can
- * try thousands of passwords. Extra attempts get HTTP 429 "Too Many Requests".
+ * Allows only a few attempts per client address per time window: on login so nobody can
+ * try thousands of passwords, on sign-up so nobody can create thousands of accounts.
+ * Extra attempts get HTTP 429 "Too Many Requests". Each route has its own counter.
  */
 fun Application.configureRateLimits(config: AppConfig) {
     install(RateLimit) {
         register(LoginRateLimit) {
+            rateLimiter(
+                limit = config.loginRateLimit.maxAttempts,
+                refillPeriod = config.loginRateLimit.perSeconds.seconds,
+            )
+            requestKey { call -> call.request.origin.remoteHost }
+        }
+        register(RegisterRateLimit) {
             rateLimiter(
                 limit = config.loginRateLimit.maxAttempts,
                 refillPeriod = config.loginRateLimit.perSeconds.seconds,
