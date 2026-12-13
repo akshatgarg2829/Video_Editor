@@ -10,5 +10,17 @@ actual fun currentHourOfDay(): Int =
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
-    // iOS has no system back button; the swipe-back gesture can be added later.
+    // iOS has no system back button.
 }
+
+@Composable
+actual fun PlatformBackGestureHandler(
+    enabled: Boolean,
+    onProgress: (Float) -> Unit,
+    onCancel: () -> Unit,
+    onBack: () -> Unit,
+) {
+    // iOS has no system back gesture; the app's edge swipe (Modifier.edgeSwipeBack) stands in for it.
+}
+
+actual val platformHasSystemBack: Boolean = false

@@ -12,13 +12,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipforge.app.di.AppContainer
 import com.clipforge.app.domain.usecase.ExportAndPublishUseCase
@@ -28,7 +25,6 @@ import com.clipforge.app.navigation.BackStackEntry
 import com.clipforge.app.navigation.Navigator
 import com.clipforge.app.navigation.Screen
 import com.clipforge.app.navigation.Tab
-import com.clipforge.app.platform.PlatformBackHandler
 import com.clipforge.app.platform.currentHourOfDay
 import com.clipforge.app.presentation.aisettings.AiSettingsViewModel
 import com.clipforge.app.presentation.app.AppViewModel
@@ -43,6 +39,7 @@ import com.clipforge.app.presentation.projects.ProjectsViewModel
 import com.clipforge.app.presentation.reports.ReportsViewModel
 import com.clipforge.app.ui.components.LocalSnackbarHostState
 import com.clipforge.app.ui.components.TabScaffold
+import com.clipforge.app.ui.navigation.AnimatedNavHost
 import com.clipforge.app.ui.screens.AiSettingsRoute
 import com.clipforge.app.ui.screens.DashboardRoute
 import com.clipforge.app.ui.screens.EditorRoute
@@ -63,16 +60,11 @@ fun App(container: AppContainer) {
     ClipforgeTheme {
         val appViewModel = viewModel { AppViewModel(container.authRepository) }
         val navigator = appViewModel.navigator
-        val backStack by navigator.backStack.collectAsStateWithLifecycle()
         val snackbar = remember { SnackbarHostState() }
-
-        PlatformBackHandler(enabled = backStack.size > 1) { navigator.back() }
 
         CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
             Box(Modifier.fillMaxSize()) {
-                val entry = backStack.last()
-                // key() gives every back-stack entry its own composition state.
-                key(entry.id) { Destination(entry, navigator, container) }
+                AnimatedNavHost(navigator) { entry -> Destination(entry, navigator, container) }
                 SnackbarHost(
                     snackbar,
                     Modifier
