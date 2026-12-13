@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,22 +30,18 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -54,75 +51,104 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.clipforge.app.data.MockData
-import com.clipforge.app.theme.CfColors
-import com.clipforge.app.ui.components.CardShape
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clipforge.app.domain.model.EditType
+import com.clipforge.app.domain.model.Report
+import com.clipforge.app.domain.model.ReportPeriod
+import com.clipforge.app.domain.util.oneDecimal
+import com.clipforge.app.presentation.profile.Preference
+import com.clipforge.app.presentation.profile.ProfileEffect
+import com.clipforge.app.presentation.profile.ProfileEvent
+import com.clipforge.app.presentation.profile.ProfileUiState
+import com.clipforge.app.presentation.profile.ProfileViewModel
+import com.clipforge.app.presentation.profile.SettingsLink
+import com.clipforge.app.presentation.projects.ProjectsEffect
+import com.clipforge.app.presentation.projects.ProjectsEvent
+import com.clipforge.app.presentation.projects.ProjectsUiState
+import com.clipforge.app.presentation.projects.ProjectsViewModel
+import com.clipforge.app.presentation.reports.ReportsEvent
+import com.clipforge.app.presentation.reports.ReportsUiState
+import com.clipforge.app.presentation.reports.ReportsViewModel
 import com.clipforge.app.ui.components.CfCard
+import com.clipforge.app.ui.components.CfTextField
+import com.clipforge.app.ui.components.CollectEffects
 import com.clipforge.app.ui.components.FilterChips
+import com.clipforge.app.ui.components.GroupedCard
 import com.clipforge.app.ui.components.IconTile
+import com.clipforge.app.ui.components.LinkText
+import com.clipforge.app.ui.components.LoadingBlock
+import com.clipforge.app.ui.components.LocalSnackbarHostState
+import com.clipforge.app.ui.components.Meter
 import com.clipforge.app.ui.components.ProjectRow
 import com.clipforge.app.ui.components.RowDivider
 import com.clipforge.app.ui.components.ScreenColumn
 import com.clipforge.app.ui.components.ToggleRow
+import com.clipforge.app.ui.theme.CfBrush
+import com.clipforge.app.ui.theme.CfColors
+import com.clipforge.app.ui.theme.color
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- Projects
 
 @Composable
-fun ProjectsScreen(onOpenProject: () -> Unit) {
-    var filter by remember { mutableStateOf("All") }
-    var query by remember { mutableStateOf("") }
-    val projects = MockData.projects
-        .filter { filter == "All" || it.type.shortLabel == filter }
-        .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }
+fun ProjectsRoute(viewModel: ProjectsViewModel, onOpenEditor: (String) -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            is ProjectsEffect.OpenEditor -> onOpenEditor(effect.projectId)
+        }
+    }
+    ProjectsScreen(state, viewModel::onEvent)
+}
 
+@Composable
+fun ProjectsScreen(state: ProjectsUiState, onEvent: (ProjectsEvent) -> Unit) {
     ScreenColumn(spacing = 14.dp, bottomInset = false) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Projects", style = MaterialTheme.typography.headlineMedium)
-            Text("${projects.size} ${if (projects.size == 1) "video" else "videos"}", style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
+            Text("Projects", style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary)
+            if (!state.isLoading) Text(state.countLabel, style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
         }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text("Search projects", color = CfColors.TextTertiary) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = CfColors.TextSecondary) },
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = CfColors.Surface,
-                unfocusedContainerColor = CfColors.Surface,
-                focusedBorderColor = CfColors.Primary,
-                unfocusedBorderColor = CfColors.Border,
-                focusedTextColor = CfColors.TextPrimary,
-                unfocusedTextColor = CfColors.TextPrimary,
-                cursorColor = CfColors.Primary,
-            ),
+        CfTextField(
+            value = state.query,
+            onValueChange = { onEvent(ProjectsEvent.QueryChanged(it)) },
+            placeholder = "Search projects",
+            leadingIcon = Icons.Rounded.Search,
         )
-        FilterChips(listOf("All", "YouTube", "Shorts", "Gaming", "Podcast"), filter) { filter = it }
-        if (projects.isEmpty()) {
-            Text(
-                "No projects match. Try another filter.",
+        val filters: List<EditType?> = listOf(null) + EditType.entries
+        FilterChips(filters, state.filter, { it?.shortLabel ?: "All" }) { onEvent(ProjectsEvent.FilterSelected(it)) }
+        when {
+            state.isLoading -> LoadingBlock()
+            state.isEmpty -> Text(
+                state.emptyMessage,
                 style = MaterialTheme.typography.bodyMedium,
                 color = CfColors.TextSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
             )
+            else -> state.visible.forEach { project ->
+                ProjectRow(project, onClick = { onEvent(ProjectsEvent.ProjectClicked(project)) })
+            }
         }
-        projects.forEach { ProjectRow(it, onClick = onOpenProject) }
     }
 }
 
 // ---------------------------------------------------------------- Reports
 
 @Composable
-fun ReportsScreen() {
-    var periodIndex by remember { mutableIntStateOf(1) }
-    var hovered by remember { mutableIntStateOf(-1) }
-    var showTable by remember { mutableStateOf(false) }
-    val period = MockData.periods[periodIndex]
+fun ReportsRoute(viewModel: ReportsViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    ReportsScreen(state, viewModel::onEvent)
+}
 
+@Composable
+fun ReportsScreen(state: ReportsUiState, onEvent: (ReportsEvent) -> Unit) {
     ScreenColumn(spacing = 16.dp, bottomInset = false) {
-        Text("Reports", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Reports", style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
+            if (state.isLoading && state.report != null) {
+                CircularProgressIndicator(color = CfColors.PrimaryText, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            }
+        }
 
         // Period switch
         Row(
@@ -130,121 +156,136 @@ fun ReportsScreen() {
                 .border(1.dp, CfColors.Border, RoundedCornerShape(14.dp)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            MockData.periods.forEachIndexed { i, p ->
-                val on = i == periodIndex
+            ReportPeriod.entries.forEach { p ->
+                val on = p == state.period
                 Box(
-                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp))
-                        .background(if (on) CfColors.Primary else Color.Transparent)
-                        .clickable(role = Role.Tab) { periodIndex = i; hovered = -1 },
+                    Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(10.dp))
+                        .background(if (on) CfColors.PrimaryStrong else Color.Transparent)
+                        .clickable(role = Role.Tab) { onEvent(ReportsEvent.PeriodSelected(p)) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(p.name, color = if (on) Color.White else CfColors.TextSecondary, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(p.label, color = if (on) CfColors.OnColor else CfColors.TextSecondary, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }
 
-        // KPI grid
-        period.kpis.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (label, value, note) ->
-                    CfCard(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
-                        Text(label, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
-                        Text(value, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(note, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
-                    }
+        val report = state.report
+        if (report == null) {
+            LoadingBlock()
+            return@ScreenColumn
+        }
+        // Dim the old numbers slightly while the next period loads.
+        Column(Modifier.alpha(if (state.isLoading) 0.6f else 1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            KpiGrid(report)
+            ChartCard(report, state, onEvent)
+            EditsByType(report)
+            StorageCard(report)
+        }
+    }
+}
+
+@Composable
+private fun KpiGrid(report: Report) {
+    report.kpis.chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { kpi ->
+                CfCard(Modifier.weight(1f), contentPadding = PaddingValues(14.dp)) {
+                    Text(kpi.label, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                    Text(kpi.value, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = CfColors.TextPrimary)
+                    Text(kpi.note, style = MaterialTheme.typography.labelSmall, color = if (kpi.note.startsWith("+")) CfColors.Success else CfColors.TextSecondary)
                 }
             }
         }
+    }
+}
 
-        // Bar chart (single series, so no legend) with a table view for accessibility
-        CfCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(period.chartTitle, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    if (showTable) "Show chart" else "Show table",
-                    color = CfColors.PrimaryText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                    modifier = Modifier.clickable(role = Role.Button) { showTable = !showTable }.padding(vertical = 6.dp),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            val max = period.values.max().toFloat()
-            if (showTable) {
-                period.labels.zip(period.values).forEachIndexed { i, (label, v) ->
-                    if (i > 0) RowDivider()
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(label, style = MaterialTheme.typography.bodyMedium)
-                        Text("$v videos", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
-                    }
+/** Single-series bar chart (so no legend), with a table view for accessibility. */
+@Composable
+private fun ChartCard(report: Report, state: ReportsUiState, onEvent: (ReportsEvent) -> Unit) {
+    CfCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(report.chartTitle, style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary)
+            LinkText(if (state.showTable) "Show chart" else "Show table", { onEvent(ReportsEvent.ToggleTable) }, style = MaterialTheme.typography.labelSmall)
+        }
+        Spacer(Modifier.height(8.dp))
+        val max = (report.chart.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1).toFloat()
+        if (state.showTable) {
+            report.chart.forEachIndexed { i, point ->
+                if (i > 0) RowDivider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(point.label, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextPrimary)
+                    Text("${point.value} videos", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = CfColors.TextPrimary)
                 }
-            } else {
-                Text(
-                    if (hovered >= 0) "${period.labels[hovered]} · ${period.values[hovered]} videos" else "Tap a bar to see the number",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                    color = Color(0xFFC9C9D6),
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.fillMaxWidth().height(130.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    period.values.forEachIndexed { i, v ->
+            }
+        } else {
+            Text(state.selectedLabel, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().height(130.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                report.chart.forEachIndexed { i, point ->
+                    val selected = state.selectedBar == i
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .clickable(role = Role.Button) { onEvent(ReportsEvent.BarSelected(i)) }
+                            .semantics { contentDescription = "${point.label}: ${point.value} videos" },
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
                         Box(
-                            Modifier.weight(1f).fillMaxHeight()
-                                .clickable(role = Role.Button) { hovered = i }
-                                .semantics { contentDescription = "${period.labels[i]}: $v videos" },
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            Box(
-                                Modifier.width(22.dp).fillMaxHeight(v / max)
-                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                    .background(if (hovered == i) CfColors.PrimaryText else CfColors.Primary),
-                            )
-                        }
-                    }
-                }
-                RowDivider()
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    period.labels.forEach {
-                        Text(it, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = CfColors.TextSecondary)
+                            Modifier.width(22.dp).fillMaxHeight(point.value / max)
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .background(if (selected) CfColors.PrimaryText else CfColors.Primary),
+                        )
                     }
                 }
             }
+            RowDivider()
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                report.chart.forEach {
+                    Text(it.label, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CfColors.TextSecondary)
+                }
+            }
         }
+    }
+}
 
-        // Edits by type
-        CfCard(Modifier.fillMaxWidth()) {
-            Text("Edits by type", style = MaterialTheme.typography.titleSmall)
-            val total = period.byType.sumOf { it.second }
-            val top = period.byType.maxOf { it.second }.toFloat()
-            period.byType.forEach { (type, n) ->
-                Spacer(Modifier.height(12.dp))
+@Composable
+private fun EditsByType(report: Report) {
+    CfCard(Modifier.fillMaxWidth()) {
+        Text("Edits by type", style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary)
+        val total = report.editsByType.sumOf { it.second }.coerceAtLeast(1)
+        val top = (report.editsByType.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1).toFloat()
+        report.editsByType.forEach { (type, n) ->
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(type.label, style = MaterialTheme.typography.labelMedium, color = CfColors.TextPrimary)
+                Text("$n · ${n * 100 / total}%", style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
+            }
+            Spacer(Modifier.height(6.dp))
+            // One measure, one color: identity is carried by the row label, not by hue.
+            Meter(n / top, CfColors.Primary)
+        }
+    }
+}
+
+@Composable
+private fun StorageCard(report: Report) {
+    CfCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.Storage, CfColors.Cyan)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(type.label, style = MaterialTheme.typography.labelMedium)
-                    Text("$n · ${n * 100 / total}%", style = MaterialTheme.typography.labelMedium, color = Color(0xFFC9C9D6))
+                    Text("Cloud storage", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = CfColors.TextPrimary)
+                    Text(
+                        "${oneDecimal(report.storageUsedGb)} of ${oneDecimal(report.storageTotalGb)} GB",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CfColors.TextSecondary,
+                    )
                 }
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(CfColors.Elevated)) {
-                    Box(Modifier.fillMaxWidth(n / top).height(8.dp).clip(RoundedCornerShape(4.dp)).background(CfColors.Primary))
-                }
-            }
-        }
-
-        // Storage
-        CfCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Icons.Rounded.Storage, CfColors.Cyan)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Cloud storage", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                        Text("12.4 of 50 GB", style = MaterialTheme.typography.labelMedium, color = Color(0xFFC9C9D6))
-                    }
-                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(CfColors.Elevated)) {
-                        Box(Modifier.fillMaxWidth(0.25f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(CfColors.Cyan))
-                    }
-                }
+                Meter((report.storageUsedGb / report.storageTotalGb).toFloat(), CfColors.Cyan)
             }
         }
     }
@@ -252,94 +293,155 @@ fun ReportsScreen() {
 
 // ---------------------------------------------------------------- Profile
 
+private val SettingsLink.icon: ImageVector
+    get() = when (this) {
+        SettingsLink.ConnectedAccounts -> Icons.Rounded.Link
+        SettingsLink.ExportQuality -> Icons.Rounded.Movie
+        SettingsLink.Captions -> Icons.Rounded.ClosedCaption
+        SettingsLink.Storage -> Icons.Rounded.Storage
+        SettingsLink.Help -> Icons.AutoMirrored.Rounded.HelpOutline
+    }
+
+private val SettingsLink.tint: Color
+    get() = when (this) {
+        SettingsLink.ConnectedAccounts -> CfColors.AccentText
+        SettingsLink.ExportQuality -> CfColors.Amber
+        SettingsLink.Captions -> CfColors.Lime
+        SettingsLink.Storage -> CfColors.Cyan
+        SettingsLink.Help -> CfColors.PrimaryText
+    }
+
 @Composable
-fun ProfileScreen(onLogout: () -> Unit) {
-    val prefs = remember { mutableStateMapOf("notify" to true, "wifi" to true, "auto" to false) }
+fun ProfileRoute(viewModel: ProfileViewModel, onLoggedOut: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbarHostState.current
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            ProfileEffect.LoggedOut -> onLoggedOut()
+            is ProfileEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+        }
+    }
+    ProfileScreen(state, viewModel::onEvent)
+}
+
+@Composable
+fun ProfileScreen(state: ProfileUiState, onEvent: (ProfileEvent) -> Unit) {
+    if (state.confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { onEvent(ProfileEvent.LogoutDismissed) },
+            containerColor = CfColors.Elevated,
+            titleContentColor = CfColors.TextPrimary,
+            textContentColor = CfColors.TextSecondary,
+            title = { Text("Log out?") },
+            text = { Text("Edits that are still rendering keep going on our servers.") },
+            confirmButton = {
+                TextButton(onClick = { onEvent(ProfileEvent.LogoutConfirmed) }) {
+                    Text("Log out", color = CfColors.Error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { onEvent(ProfileEvent.LogoutDismissed) }) {
+                    Text("Cancel", color = CfColors.TextPrimary)
+                }
+            },
+        )
+    }
 
     ScreenColumn(spacing = 16.dp, bottomInset = false) {
-        Text("Profile", style = MaterialTheme.typography.headlineMedium)
+        Text("Profile", style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(64.dp).clip(CircleShape).background(Brush.linearGradient(listOf(CfColors.Cyan, CfColors.Primary))),
+                Modifier.size(64.dp).clip(CircleShape).background(CfBrush.BrandDiagonal),
                 contentAlignment = Alignment.Center,
-            ) { Text("AG", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold) }
+            ) { Text(state.user?.initials.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Akshat Garg", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
-                Text("you@creator.studio", style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
+                Text(state.user?.name.orEmpty(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = CfColors.TextPrimary)
+                Text(state.user?.email.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
             }
-            Text("Edit", color = CfColors.PrimaryText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.clickable(role = Role.Button) { }.padding(8.dp))
+            LinkText("Edit", { onEvent(ProfileEvent.EditProfileClicked) })
         }
 
         // Plan card
-        Column(
-            Modifier.fillMaxWidth().clip(CardShape)
-                .background(Brush.linearGradient(listOf(CfColors.Primary.copy(alpha = 0.22f), CfColors.AccentDeep.copy(alpha = 0.18f))))
-                .border(1.dp, CfColors.Primary.copy(alpha = 0.45f), CardShape)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = CfColors.Amber, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Free plan", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), modifier = Modifier.weight(1f))
-                Text("Renews 1 Jan", style = MaterialTheme.typography.bodySmall, color = Color(0xFFC9C9D6))
+        val plan = state.plan
+        if (plan != null) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .background(CfColors.Elevated)
+                    .border(1.dp, CfColors.Primary.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = CfColors.Amber, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(plan.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
+                    Text(plan.renewsLabel, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("AI edit minutes", style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary)
+                    Text(state.planUsage, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                }
+                Meter(state.planFraction, CfColors.PrimaryText, track = CfColors.Background)
+                Text(
+                    "Upgrade to Pro — 4K, unlimited exports",
+                    color = CfColors.OnColor,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CfBrush.Brand)
+                        .clickable(role = Role.Button) { onEvent(ProfileEvent.UpgradeClicked) }.padding(vertical = 13.dp),
+                )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("AI edit minutes", style = MaterialTheme.typography.bodySmall)
-                Text("84 of 120 used", style = MaterialTheme.typography.bodySmall, color = Color(0xFFC9C9D6))
-            }
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.35f))) {
-                Box(Modifier.fillMaxWidth(0.7f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(CfColors.TextPrimary))
-            }
-            Text(
-                "Upgrade to Pro — 4K, unlimited exports",
-                color = CfColors.Background,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CfColors.TextPrimary)
-                    .clickable(role = Role.Button) { }.padding(vertical = 13.dp),
-            )
         }
 
         SettingsLabel("PREFERENCES")
-        Column(Modifier.fillMaxWidth().clip(CardShape).background(CfColors.Surface).border(1.dp, CfColors.Border, CardShape)) {
-            ToggleRow(Icons.Rounded.Notifications, CfColors.PrimaryText, "Notify when edit is ready", null, prefs["notify"] == true) { prefs["notify"] = it }
+        GroupedCard {
+            val prefs = state.preferences
+            ToggleRow(Icons.Rounded.Notifications, CfColors.PrimaryText, "Notify when edit is ready", null, prefs.notifyWhenReady) {
+                onEvent(ProfileEvent.PreferenceToggled(Preference.NotifyWhenReady, it))
+            }
             RowDivider()
-            ToggleRow(Icons.Rounded.CloudUpload, CfColors.Cyan, "Upload on Wi-Fi only", null, prefs["wifi"] == true) { prefs["wifi"] = it }
+            ToggleRow(Icons.Rounded.CloudUpload, CfColors.Cyan, "Upload on Wi-Fi only", null, prefs.uploadOnWifiOnly) {
+                onEvent(ProfileEvent.PreferenceToggled(Preference.UploadOnWifiOnly, it))
+            }
             RowDivider()
-            ToggleRow(Icons.Rounded.Bolt, CfColors.Lime, "Auto-publish when ready", null, prefs["auto"] == true) { prefs["auto"] = it }
+            ToggleRow(Icons.Rounded.Bolt, CfColors.Lime, "Auto-publish when ready", null, prefs.autoPublish) {
+                onEvent(ProfileEvent.PreferenceToggled(Preference.AutoPublish, it))
+            }
         }
 
         SettingsLabel("ACCOUNT")
-        Column(Modifier.fillMaxWidth().clip(CardShape).background(CfColors.Surface).border(1.dp, CfColors.Border, CardShape)) {
-            SettingsLink(Icons.Rounded.Link, CfColors.Accent, "Connected accounts", "YouTube, Instagram")
-            RowDivider()
-            SettingsLink(Icons.Rounded.Movie, CfColors.Amber, "Default export quality", "1080p 60")
-            RowDivider()
-            SettingsLink(Icons.Rounded.ClosedCaption, CfColors.Lime, "Caption style & language", "Bold · English")
-            RowDivider()
-            SettingsLink(Icons.Rounded.Storage, CfColors.Cyan, "Storage", "12.4 GB")
-            RowDivider()
-            SettingsLink(Icons.AutoMirrored.Rounded.HelpOutline, CfColors.PrimaryText, "Help & feedback", "")
+        GroupedCard {
+            SettingsLink.entries.forEachIndexed { i, link ->
+                if (i > 0) RowDivider()
+                SettingsRow(link, state.linkValue(link)) { onEvent(ProfileEvent.LinkClicked(link)) }
+            }
         }
 
         Row(
             Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp))
-                .background(CfColors.Error.copy(alpha = 0.1f))
-                .border(1.dp, CfColors.Error.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                .clickable(role = Role.Button, onClick = onLogout),
+                .background(CfColors.Error.copy(alpha = 0.12f))
+                .border(1.dp, CfColors.Error.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                .clickable(enabled = !state.isLoggingOut, role = Role.Button) { onEvent(ProfileEvent.LogoutClicked) },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = CfColors.Error, modifier = Modifier.size(18.dp))
+            if (state.isLoggingOut) {
+                CircularProgressIndicator(color = CfColors.Error, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            } else {
+                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = CfColors.Error, modifier = Modifier.size(18.dp))
+            }
             Spacer(Modifier.width(8.dp))
             Text("Log out", color = CfColors.Error, style = MaterialTheme.typography.titleSmall)
         }
-        Text("Clipforge AI · version 1.0.0", style = MaterialTheme.typography.labelSmall, color = CfColors.TextTertiary,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Text(
+            "Clipforge AI · version 1.0.0",
+            style = MaterialTheme.typography.labelSmall,
+            color = CfColors.TextTertiary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -349,14 +451,14 @@ private fun SettingsLabel(text: String) {
 }
 
 @Composable
-private fun SettingsLink(icon: ImageVector, color: Color, title: String, value: String) {
+private fun SettingsRow(link: SettingsLink, value: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { }.padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon, color, size = 32.dp, iconSize = 17.dp, corner = 10.dp)
+        IconTile(link.icon, link.tint, size = 32.dp, iconSize = 17.dp, corner = 10.dp)
         Spacer(Modifier.width(14.dp))
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(link.title, style = MaterialTheme.typography.bodyLarge, color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
         if (value.isNotEmpty()) {
             Text(value, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
             Spacer(Modifier.width(4.dp))

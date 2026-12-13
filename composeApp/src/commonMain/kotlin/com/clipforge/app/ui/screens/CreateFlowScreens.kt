@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,144 +18,215 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.clipforge.app.data.EditType
-import com.clipforge.app.data.MockData
-import com.clipforge.app.theme.CfBrush
-import com.clipforge.app.theme.CfColors
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clipforge.app.domain.model.AiTool
+import com.clipforge.app.domain.model.AspectRatio
+import com.clipforge.app.domain.model.EditType
+import com.clipforge.app.domain.model.TargetLength
+import com.clipforge.app.presentation.aisettings.AiSettingsEffect
+import com.clipforge.app.presentation.aisettings.AiSettingsEvent
+import com.clipforge.app.presentation.aisettings.AiSettingsUiState
+import com.clipforge.app.presentation.aisettings.AiSettingsViewModel
+import com.clipforge.app.presentation.newproject.NewProjectEffect
+import com.clipforge.app.presentation.newproject.NewProjectEvent
+import com.clipforge.app.presentation.newproject.NewProjectUiState
+import com.clipforge.app.presentation.newproject.NewProjectViewModel
+import com.clipforge.app.presentation.newproject.UploadSource
+import com.clipforge.app.presentation.newproject.UploadUi
+import com.clipforge.app.presentation.processing.ProcessingEffect
+import com.clipforge.app.presentation.processing.ProcessingEvent
+import com.clipforge.app.presentation.processing.ProcessingUiState
+import com.clipforge.app.presentation.processing.ProcessingViewModel
+import com.clipforge.app.presentation.processing.StepStatus
 import com.clipforge.app.ui.components.CardShape
+import com.clipforge.app.ui.components.CfTextField
 import com.clipforge.app.ui.components.ChoicePills
+import com.clipforge.app.ui.components.CollectEffects
+import com.clipforge.app.ui.components.ErrorText
+import com.clipforge.app.ui.components.FieldLabel
 import com.clipforge.app.ui.components.GradientProgress
+import com.clipforge.app.ui.components.GroupedCard
 import com.clipforge.app.ui.components.HeaderIconButton
 import com.clipforge.app.ui.components.IconTile
+import com.clipforge.app.ui.components.LocalSnackbarHostState
 import com.clipforge.app.ui.components.PrimaryButton
 import com.clipforge.app.ui.components.RowDivider
 import com.clipforge.app.ui.components.ScreenHeader
 import com.clipforge.app.ui.components.ScreenWithBottomBar
 import com.clipforge.app.ui.components.SecondaryButton
 import com.clipforge.app.ui.components.ToggleRow
-import kotlinx.coroutines.delay
+import com.clipforge.app.ui.theme.CfBrush
+import com.clipforge.app.ui.theme.CfColors
+import com.clipforge.app.ui.theme.color
+import com.clipforge.app.ui.theme.icon
+import com.clipforge.app.ui.theme.thumbnailColors
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- New project
 
 @Composable
-fun NewProjectScreen(onBack: () -> Unit, onContinue: (EditType) -> Unit) {
-    var selected by remember { mutableStateOf(EditType.Gaming) }
+fun NewProjectRoute(viewModel: NewProjectViewModel, onBack: () -> Unit, onContinue: (EditType, String) -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbarHostState.current
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            is NewProjectEffect.OpenAiSettings -> onContinue(effect.type, effect.mediaId)
+            is NewProjectEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+        }
+    }
+    NewProjectScreen(state, viewModel::onEvent, onBack)
+}
 
+@Composable
+fun NewProjectScreen(state: NewProjectUiState, onEvent: (NewProjectEvent) -> Unit, onBack: () -> Unit) {
     ScreenWithBottomBar(
         spacing = 16.dp,
-        bottomBar = { PrimaryButton("Continue", { onContinue(selected) }) },
+        bottomBar = {
+            if (state.continueHint.isNotEmpty()) {
+                Text(
+                    state.continueHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CfColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            PrimaryButton("Continue", { onEvent(NewProjectEvent.Continue) }, enabled = state.canContinue)
+        },
     ) {
         ScreenHeader("New project", onBack)
 
-        // Upload drop zone
-        // TODO: open the platform picker (Android: PickVisualMedia, iOS: PHPicker) via expect/actual.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(CfColors.Primary.copy(alpha = 0.07f))
-                .drawBehind {
-                    drawRoundRect(
-                        color = CfColors.Primary.copy(alpha = 0.6f),
-                        cornerRadius = CornerRadius(24.dp.toPx()),
-                        style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f))),
-                    )
-                }
-                .clickable(role = Role.Button) { }
-                .padding(vertical = 18.dp, horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(CfBrush.BrandDiagonal),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp)) }
-            Text("Tap to upload footage", style = MaterialTheme.typography.titleMedium)
-            Text("MP4, MOV, MKV · up to 4 GB · 4K", style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                listOf("Gallery", "Files", "Drive", "Record").forEach { source ->
-                    Text(
-                        source,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                        color = Color(0xFFC9C9D6),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(CfColors.Elevated)
-                            .border(1.dp, CfColors.Border, CircleShape)
-                            .clickable(role = Role.Button) { }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    )
-                }
-            }
+        val upload = state.upload
+        if (upload == null) {
+            DropZone(isPicking = state.isPicking, onEvent = onEvent)
+        } else {
+            UploadCard(upload, onCancel = { onEvent(NewProjectEvent.CancelUpload) })
         }
 
-        // Upload in progress
-        Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
-                .border(1.dp, CfColors.Border, RoundedCornerShape(16.dp)).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF1F6B3B), Color(0xFF2B1F6B)))),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Movie, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("gameplay_raw_0412.mp4", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp))
-                GradientProgress(0.76f)
-                Text("1.8 of 2.4 GB · 42 min footage", style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
-            }
-            Spacer(Modifier.width(12.dp))
-            Text("76%", color = CfColors.PrimaryText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-        }
-
-        Text("What are you making?", style = MaterialTheme.typography.titleMedium)
+        Text("What are you making?", style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
         EditType.entries.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { type ->
-                    PresetCard(type, selected == type, Modifier.weight(1f)) { selected = type }
+                    PresetCard(type, state.selectedType == type, Modifier.weight(1f)) {
+                        onEvent(NewProjectEvent.TypeSelected(type))
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DropZone(isPicking: Boolean, onEvent: (NewProjectEvent) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(CfColors.Primary.copy(alpha = 0.08f))
+            .drawBehind {
+                drawRoundRect(
+                    color = CfColors.Primary.copy(alpha = 0.7f),
+                    cornerRadius = CornerRadius(24.dp.toPx()),
+                    style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f))),
+                )
+            }
+            .clickable(enabled = !isPicking, role = Role.Button) { onEvent(NewProjectEvent.PickVideo()) }
+            .padding(vertical = 20.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(CfBrush.BrandDiagonal),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isPicking) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
+            } else {
+                Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+        }
+        Text("Tap to upload footage", style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
+        Text("MP4, MOV, MKV · up to 4 GB · 4K", style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            UploadSource.entries.forEach { source ->
+                Text(
+                    source.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CfColors.TextPrimary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(CfColors.Elevated)
+                        .border(1.dp, CfColors.BorderStrong, CircleShape)
+                        .clickable(enabled = !isPicking, role = Role.Button) { onEvent(NewProjectEvent.PickVideo(source)) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UploadCard(upload: UploadUi, onCancel: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
+            .border(1.dp, if (upload.isDone) CfColors.Success.copy(alpha = 0.6f) else CfColors.Border, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(thumbnailColors(0))),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Movie, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                upload.fileName,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                color = CfColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            GradientProgress(upload.fraction)
+            Text(upload.detail, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+        }
+        Spacer(Modifier.width(8.dp))
+        if (upload.isDone) {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = "Uploaded", tint = CfColors.Success, modifier = Modifier.size(24.dp))
+        } else {
+            Text("${upload.percent}%", color = CfColors.PrimaryText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+            IconButton(onClick = onCancel) {
+                Icon(Icons.Rounded.Close, contentDescription = "Cancel upload", tint = CfColors.TextSecondary)
             }
         }
     }
@@ -167,114 +236,109 @@ fun NewProjectScreen(onBack: () -> Unit, onContinue: (EditType) -> Unit) {
 private fun PresetCard(type: EditType, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
-            .heightIn(min = 140.dp)
+            .heightIn(min = 148.dp)
             .clip(CardShape)
-            .background(if (selected) type.color.copy(alpha = 0.08f) else CfColors.Surface)
+            .background(if (selected) type.color.copy(alpha = 0.10f) else CfColors.Surface)
             .border(if (selected) 2.dp else 1.dp, if (selected) type.color else CfColors.Border, CardShape)
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconTile(type.icon(), type.color, size = 44.dp, iconSize = 22.dp, corner = 14.dp)
-        Text(type.label, style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            IconTile(type.icon, type.color, size = 44.dp, iconSize = 22.dp, corner = 14.dp)
+            if (selected) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(type.color), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = CfColors.Background, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+        Text(type.label, style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary)
         Text(type.description, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
     }
 }
 
 // ---------------------------------------------------------------- AI settings
 
-private fun toolIcon(id: String): ImageVector = when (id) {
-    "silence" -> Icons.Rounded.ContentCut
-    "captions" -> Icons.Rounded.ClosedCaption
-    "fx" -> Icons.Rounded.Bolt
-    "music" -> Icons.Rounded.MusicNote
-    "broll" -> Icons.Rounded.Movie
-    "color" -> Icons.Rounded.Palette
-    else -> Icons.Rounded.AutoFixHigh
+@Composable
+fun AiSettingsRoute(viewModel: AiSettingsViewModel, onBack: () -> Unit, onStarted: (String) -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbarHostState.current
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            is AiSettingsEffect.OpenProcessing -> onStarted(effect.jobId)
+            is AiSettingsEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+        }
+    }
+    AiSettingsScreen(state, viewModel::onEvent, onBack)
 }
 
 @Composable
-fun AiSettingsScreen(type: EditType, onBack: () -> Unit, onGenerate: () -> Unit) {
-    var brief by remember {
-        mutableStateOf(
-            when (type) {
-                EditType.Gaming -> "Make a 10-minute highlight video. Keep all the clutch fights, cut the looting and menus, add hype music and big captions."
-                EditType.Shorts -> "Find the 5 most engaging moments and turn each into a 45-second vertical Short with captions."
-                EditType.YouTube -> "Tighten the pacing, remove mistakes, add chapters and B-roll where I mention products."
-                EditType.Podcast -> "Remove filler words and long pauses, keep the camera on whoever is speaking."
-            },
-        )
-    }
-    var format by remember { mutableStateOf(if (type == EditType.Shorts) "9:16" else "16:9") }
-    var length by remember { mutableStateOf(if (type == EditType.Shorts) "60 s" else "10 min") }
-    val tools = remember { mutableStateMapOf<String, Boolean>().apply { MockData.aiTools.forEach { put(it.id, it.enabledByDefault) } } }
-    val enabledCount = tools.values.count { it }
-
+fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Unit, onBack: () -> Unit) {
+    val settings = state.settings
     ScreenWithBottomBar(
         spacing = 18.dp,
         bottomBar = {
             Text(
-                "$enabledCount AI tools on · $format · $length · about 4 min to render",
+                state.summary,
                 style = MaterialTheme.typography.bodySmall,
                 color = CfColors.TextSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
-            PrimaryButton("Generate AI edit", onGenerate, icon = Icons.Rounded.AutoAwesome)
+            PrimaryButton(
+                "Generate AI edit",
+                { onEvent(AiSettingsEvent.Generate) },
+                icon = Icons.Rounded.AutoAwesome,
+                loading = state.isStarting,
+            )
         },
     ) {
         ScreenHeader("AI edit settings", onBack, trailing = {
             Text(
-                type.shortLabel,
-                color = type.color,
-                fontSize = 11.sp,
+                state.type.shortLabel,
+                color = state.type.color,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(CircleShape).background(type.color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.clip(CircleShape).background(state.type.color.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp),
             )
         })
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Tell the AI what you want", style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
-            OutlinedTextField(
-                value = brief,
-                onValueChange = { brief = it },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
-                shape = RoundedCornerShape(16.dp),
-                supportingText = { Text("AI understands plain language", color = CfColors.PrimaryText) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = CfColors.Surface,
-                    unfocusedContainerColor = CfColors.Surface,
-                    focusedBorderColor = CfColors.Primary,
-                    unfocusedBorderColor = CfColors.Border,
-                    focusedTextColor = CfColors.TextPrimary,
-                    unfocusedTextColor = CfColors.TextPrimary,
-                    cursorColor = CfColors.Primary,
-                ),
+            FieldLabel("Tell the AI what you want")
+            CfTextField(
+                value = settings.brief,
+                onValueChange = { onEvent(AiSettingsEvent.BriefChanged(it)) },
+                modifier = Modifier.heightIn(min = 120.dp),
+                singleLine = false,
+                minLines = 4,
+                placeholder = "e.g. Keep the funny moments, cut the menus, add captions",
+                error = state.briefError,
+                supportingText = "AI understands plain language",
             )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Output format", style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
-            ChoicePills(listOf("16:9", "9:16", "1:1"), format) { format = it }
+            FieldLabel("Output format")
+            ChoicePills(AspectRatio.entries, settings.aspectRatio, { it.label }) { onEvent(AiSettingsEvent.AspectRatioSelected(it)) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Target length", style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
-            ChoicePills(listOf("Auto", "60 s", "10 min", "Full"), length) { length = it }
+            FieldLabel("Target length")
+            ChoicePills(TargetLength.entries, settings.targetLength, { it.label }) { onEvent(AiSettingsEvent.TargetLengthSelected(it)) }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("AI tools", style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
-            Column(Modifier.fillMaxWidth().clip(CardShape).background(CfColors.Surface).border(1.dp, CfColors.Border, CardShape)) {
-                MockData.aiTools.forEachIndexed { i, tool ->
+            FieldLabel("AI tools")
+            ErrorText(state.toolsError)
+            GroupedCard {
+                AiTool.entries.forEachIndexed { i, tool ->
                     if (i > 0) RowDivider()
                     ToggleRow(
-                        icon = toolIcon(tool.id),
+                        icon = tool.icon,
                         color = tool.color,
                         title = tool.title,
                         description = tool.description,
-                        checked = tools[tool.id] == true,
-                        onCheckedChange = { tools[tool.id] = it },
+                        checked = tool in settings.tools,
+                        onCheckedChange = { onEvent(AiSettingsEvent.ToolToggled(tool, it)) },
                     )
                 }
             }
@@ -284,57 +348,54 @@ fun AiSettingsScreen(type: EditType, onBack: () -> Unit, onGenerate: () -> Unit)
 
 // ---------------------------------------------------------------- Processing
 
-private val processingSteps = listOf(
-    "Uploading & analysing footage" to 0.12f,
-    "Transcribing speech" to 0.28f,
-    "Finding highlights & clutch moments" to 0.50f,
-    "Cutting silences & menus" to 0.66f,
-    "Captions, music & FX" to 0.86f,
-    "Rendering 1080p" to 1.00f,
-)
-
 @Composable
-fun ProcessingScreen(onClose: () -> Unit, onPreview: () -> Unit) {
-    // Simulated progress — replace with real job status from the backend.
-    var progress by remember { mutableFloatStateOf(0.08f) }
-    LaunchedEffect(Unit) {
-        while (progress < 1f) {
-            delay(180)
-            progress = (progress + 0.02f).coerceAtMost(1f)
+fun ProcessingRoute(viewModel: ProcessingViewModel, onOpenEditor: (String) -> Unit, onHome: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            is ProcessingEffect.OpenEditor -> onOpenEditor(effect.projectId)
+            ProcessingEffect.GoHome -> onHome()
         }
     }
-    val done = progress >= 1f
+    ProcessingScreen(state, viewModel::onEvent)
+}
 
+@Composable
+fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Unit) {
     ScreenWithBottomBar(
         spacing = 18.dp,
         bottomBar = {
-            if (done) {
-                PrimaryButton("Preview your edit", onPreview)
+            if (state.isDone) {
+                PrimaryButton("Preview your edit", { onEvent(ProcessingEvent.PreviewClicked) })
             } else {
-                SecondaryButton("Keep editing in background", onClose, Modifier.fillMaxWidth())
+                SecondaryButton("Keep editing in background", { onEvent(ProcessingEvent.KeepInBackgroundClicked) }, Modifier.fillMaxWidth())
+                Text(
+                    "We'll notify you when it's ready — you can close the app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CfColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            Text(
-                "We'll notify you when it's ready — you can close the app.",
-                style = MaterialTheme.typography.bodySmall,
-                color = CfColors.TextSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
         },
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            HeaderIconButton(Icons.Rounded.Close, "Close", onClose)
-            Text("AI is editing", style = MaterialTheme.typography.titleMedium)
+            HeaderIconButton(Icons.Rounded.Close, "Close", { onEvent(ProcessingEvent.KeepInBackgroundClicked) })
+            Text(if (state.isDone) "Your edit is ready" else "AI is editing", style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
             Spacer(Modifier.size(44.dp))
         }
 
+        if (state.error != null) {
+            ErrorText(state.error)
+            return@ScreenWithBottomBar
+        }
+
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            ProgressRing(progress, Modifier.size(200.dp))
+            ProgressRing(state.progress, Modifier.size(200.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${(progress * 100).toInt()}%", fontSize = 48.sp, fontWeight = FontWeight.ExtraBold)
-                val minsLeft = ((1f - progress) * 4f).toInt() + 1
+                Text("${state.percent}%", fontSize = 48.sp, fontWeight = FontWeight.ExtraBold, color = CfColors.TextPrimary)
                 Text(
-                    if (done) "Ready to preview" else "About $minsLeft min left",
+                    if (state.isDone) "Ready to preview" else "About ${state.minutesLeft} min left",
                     style = MaterialTheme.typography.labelMedium,
                     color = CfColors.TextSecondary,
                 )
@@ -342,49 +403,42 @@ fun ProcessingScreen(onClose: () -> Unit, onPreview: () -> Unit) {
         }
 
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Minecraft Hardcore Ep. 4", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
-            Text("Gaming · 16:9 · 10 min from 42 min", style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
+            Text(state.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = CfColors.TextPrimary)
+            Text(state.subtitle, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary, textAlign = TextAlign.Center)
         }
 
         Column(
             Modifier.fillMaxWidth().clip(CardShape).background(CfColors.Surface).border(1.dp, CfColors.Border, CardShape)
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
-            var start = 0f
-            processingSteps.forEachIndexed { i, (label, end) ->
+            state.steps.forEachIndexed { i, step ->
                 if (i > 0) RowDivider()
-                val stepDone = progress >= end
-                val active = !stepDone && progress >= start
-                val local = if (active) (((progress - start) / (end - start)) * 100).toInt() else 0
-                start = end
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                val done = step.status == StepStatus.Done
+                val active = step.status == StepStatus.Active
+                Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(24.dp).clip(CircleShape)
-                            .background(if (stepDone) CfColors.Success else Color.Transparent)
-                            .border(
-                                if (stepDone) 0.dp else 2.dp,
-                                if (active) CfColors.PrimaryText else CfColors.Border,
-                                CircleShape,
-                            ),
+                            .background(if (done) CfColors.Success else Color.Transparent)
+                            .border(if (done) 0.dp else 2.dp, if (active) CfColors.PrimaryText else CfColors.BorderStrong, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (stepDone) Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Background, modifier = Modifier.size(16.dp))
+                        if (done) Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Background, modifier = Modifier.size(16.dp))
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        label,
+                        step.label,
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
-                        color = if (stepDone || active) CfColors.TextPrimary else CfColors.TextTertiary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (done || active) CfColors.TextPrimary else CfColors.TextTertiary,
                     )
                     Text(
-                        when {
-                            stepDone -> "Done"
-                            active -> "$local%"
-                            else -> ""
+                        when (step.status) {
+                            StepStatus.Done -> "Done"
+                            StepStatus.Active -> "${step.percent}%"
+                            StepStatus.Pending -> ""
                         },
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (stepDone) CfColors.Success else CfColors.PrimaryText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (done) CfColors.Success else CfColors.PrimaryText,
                     )
                 }
             }
@@ -397,17 +451,9 @@ private fun ProgressRing(progress: Float, modifier: Modifier) {
     Canvas(modifier) {
         val stroke = 14.dp.toPx()
         val inset = stroke / 2
-        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
-        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
-        drawArc(
-            color = CfColors.Elevated,
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(stroke),
-        )
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        val topLeft = Offset(inset, inset)
+        drawArc(color = CfColors.Elevated, startAngle = 0f, sweepAngle = 360f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke))
         rotate(-90f) {
             drawArc(
                 brush = Brush.sweepGradient(listOf(CfColors.Primary, CfColors.Accent, CfColors.Primary)),

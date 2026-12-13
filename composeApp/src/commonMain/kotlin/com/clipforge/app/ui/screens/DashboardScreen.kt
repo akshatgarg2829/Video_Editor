@@ -1,11 +1,11 @@
 package com.clipforge.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,65 +21,90 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.clipforge.app.data.EditType
-import com.clipforge.app.data.MockData
-import com.clipforge.app.theme.CfBrush
-import com.clipforge.app.theme.CfColors
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clipforge.app.domain.model.EditType
+import com.clipforge.app.domain.model.Kpi
+import com.clipforge.app.presentation.dashboard.DashboardEffect
+import com.clipforge.app.presentation.dashboard.DashboardEvent
+import com.clipforge.app.presentation.dashboard.DashboardUiState
+import com.clipforge.app.presentation.dashboard.DashboardViewModel
 import com.clipforge.app.ui.components.CfCard
+import com.clipforge.app.ui.components.CollectEffects
+import com.clipforge.app.ui.components.HeaderIconButton
 import com.clipforge.app.ui.components.IconTile
+import com.clipforge.app.ui.components.LoadingBlock
+import com.clipforge.app.ui.components.LocalSnackbarHostState
 import com.clipforge.app.ui.components.ProjectRow
 import com.clipforge.app.ui.components.ScreenColumn
 import com.clipforge.app.ui.components.SectionHeader
+import com.clipforge.app.ui.theme.CfBrush
+import com.clipforge.app.ui.theme.CfColors
+import com.clipforge.app.ui.theme.color
+import com.clipforge.app.ui.theme.icon
+import kotlinx.coroutines.launch
 
 @Composable
-fun DashboardScreen(
-    onCreate: () -> Unit,
-    onOpenProject: () -> Unit,
-    onSeeAllProjects: () -> Unit,
-    onViewReport: () -> Unit,
+fun DashboardRoute(
+    viewModel: DashboardViewModel,
+    onNewProject: (EditType?) -> Unit,
+    onOpenEditor: (String) -> Unit,
+    onOpenProjects: () -> Unit,
+    onOpenReports: () -> Unit,
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbarHostState.current
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            is DashboardEffect.OpenNewProject -> onNewProject(effect.preset)
+            is DashboardEffect.OpenEditor -> onOpenEditor(effect.projectId)
+            DashboardEffect.OpenProjects -> onOpenProjects()
+            DashboardEffect.OpenReports -> onOpenReports()
+            is DashboardEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+        }
+    }
+    DashboardScreen(state, viewModel::onEvent)
+}
+
+@Composable
+fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) {
     ScreenColumn(spacing = 22.dp, bottomInset = false) {
         // Greeting
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(CfColors.Cyan, CfColors.Primary))),
+                Modifier.size(44.dp).clip(CircleShape).background(CfBrush.BrandDiagonal),
                 contentAlignment = Alignment.Center,
-            ) { Text("AG", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+            ) { Text(state.userInitials, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Good evening", style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
-                Text("Ready to create?", style = MaterialTheme.typography.headlineSmall)
+                Text(state.greeting, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
+                Text("Ready to create?", style = MaterialTheme.typography.headlineSmall, color = CfColors.TextPrimary)
             }
-            Box(
-                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(CfColors.Surface)
-                    .border(1.dp, CfColors.Border, RoundedCornerShape(14.dp))
-                    .clickable(role = Role.Button, onClickLabel = "Notifications") { },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", tint = CfColors.TextPrimary, modifier = Modifier.size(20.dp))
-                Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(8.dp).clip(CircleShape).background(CfColors.Accent))
-            }
+            HeaderIconButton(
+                Icons.Rounded.Notifications,
+                if (state.hasUnreadNotifications) "Notifications, unread" else "Notifications",
+                { onEvent(DashboardEvent.NotificationsClicked) },
+                badge = state.hasUnreadNotifications,
+            )
         }
 
         // Create CTA
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(24.dp, RoundedCornerShape(24.dp), ambientColor = CfColors.Primary, spotColor = CfColors.Primary)
+                .shadow(20.dp, RoundedCornerShape(24.dp), ambientColor = CfColors.Primary, spotColor = CfColors.Primary)
                 .clip(RoundedCornerShape(24.dp))
                 .background(CfBrush.BrandDiagonal)
-                .clickable(role = Role.Button, onClick = onCreate)
+                .clickable(role = Role.Button) { onEvent(DashboardEvent.CreateClicked) }
                 .padding(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -88,7 +113,7 @@ fun DashboardScreen(
                 Text(
                     "Upload footage — AI cuts, captions and exports it for you.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = Color.White,
                 )
             }
             Spacer(Modifier.width(16.dp))
@@ -99,11 +124,13 @@ fun DashboardScreen(
         }
 
         // Stats
-        SectionHeader("This month", "View report", onViewReport)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard("Videos edited", "48", "+12 vs last", CfColors.Success, Modifier.weight(1f))
-            StatCard("Hours saved", "36h", "45 min / video", CfColors.Cyan, Modifier.weight(1f))
-            StatCard("Shorts made", "112", "+38 vs last", CfColors.Success, Modifier.weight(1f))
+        SectionHeader("This month", "View report") { onEvent(DashboardEvent.ViewReportClicked) }
+        if (state.isLoadingStats) {
+            LoadingBlock()
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                state.stats.forEach { StatCard(it, Modifier.weight(1f)) }
+            }
         }
 
         // Quick presets
@@ -112,33 +139,49 @@ fun DashboardScreen(
             EditType.entries.forEach { type ->
                 CfCard(
                     modifier = Modifier.weight(1f),
-                    onClick = onCreate,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 14.dp, bottom = 12.dp),
+                    onClick = { onEvent(DashboardEvent.PresetClicked(type)) },
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 12.dp),
                 ) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconTile(type.icon(), type.color)
+                        IconTile(type.icon, type.color)
                         Spacer(Modifier.size(8.dp))
-                        Text(type.shortLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp))
+                        Text(type.shortLabel, style = MaterialTheme.typography.labelSmall, color = CfColors.TextPrimary)
                     }
                 }
             }
         }
 
         // Recent projects
-        SectionHeader("Recent projects", "See all", onSeeAllProjects)
-        MockData.projects.take(3).forEach { project ->
-            ProjectRow(project, onClick = onOpenProject)
+        SectionHeader("Recent projects", "See all") { onEvent(DashboardEvent.SeeAllProjectsClicked) }
+        when {
+            state.isLoadingProjects -> LoadingBlock()
+            state.recentProjects.isEmpty() -> Text(
+                "No projects yet — start your first AI edit above.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = CfColors.TextSecondary,
+            )
+            else -> state.recentProjects.forEach { project ->
+                ProjectRow(project, onClick = { onEvent(DashboardEvent.ProjectClicked(project)) })
+            }
         }
     }
 }
 
 @Composable
-private fun StatCard(label: String, value: String, delta: String, deltaColor: Color, modifier: Modifier) {
-    CfCard(modifier = modifier, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 14.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary, maxLines = 1)
+private fun StatCard(kpi: Kpi, modifier: Modifier) {
+    CfCard(modifier = modifier, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)) {
+        Text(kpi.label, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary, maxLines = 1)
         Spacer(Modifier.size(6.dp))
-        Text(value, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+        Text(kpi.value, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = CfColors.TextPrimary)
         Spacer(Modifier.size(6.dp))
-        Text(delta, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = deltaColor, maxLines = 1)
+        Text(
+            kpi.note,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            // Only real gains are green; plain notes stay neutral.
+            color = if (kpi.note.startsWith("+")) CfColors.Success else CfColors.TextSecondary,
+            maxLines = 2,
+        )
     }
 }

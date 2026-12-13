@@ -1,0 +1,92 @@
+package com.clipforge.app.presentation.processing
+
+import androidx.lifecycle.viewModelScope
+import com.clipforge.app.domain.model.EditJob
+import com.clipforge.app.domain.model.JobStage
+import com.clipforge.app.domain.repository.EditJobRepository
+import com.clipforge.app.domain.util.formatDuration
+import com.clipforge.app.presentation.common.MviViewModel
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
+import kotlin.math.ceil
+
+enum class StepStatus { Pending, Active, Done }
+
+data class StepUi(val label: String, val status: StepStatus, val percent: Int)
+
+data class ProcessingUiState(
+    val progress: Float = 0f,
+    val projectId: String? = null,
+    val title: String = "",
+    val subtitle: String = "",
+    val minutesLeft: Int = 0,
+    val steps: List<StepUi> = JobStage.entries.map { StepUi(it.label, StepStatus.Pending, 0) },
+    val error: String? = null,
+) {
+    val percent: Int get() = (progress * 100).toInt()
+    val isDone: Boolean get() = progress >= 1f
+}
+
+sealed interface ProcessingEvent {
+    data object PreviewClicked : ProcessingEvent
+    data object KeepInBackgroundClicked : ProcessingEvent
+}
+
+sealed interface ProcessingEffect {
+    data class OpenEditor(val projectId: String) : ProcessingEffect
+    data object GoHome : ProcessingEffect
+}
+
+class ProcessingViewModel(
+    jobId: String,
+    jobs: EditJobRepository,
+) : MviViewModel<ProcessingUiState, ProcessingEvent, ProcessingEffect>(ProcessingUiState()) {
+
+    init {
+        viewModelScope.launch {
+            jobs.observeJob(jobId)
+                .catch { setState { copy(error = it.message ?: "Lost track of this edit.") } }
+                .collect { job -> setState { job.toUi() } }
+        }
+    }
+
+    override fun onEvent(event: ProcessingEvent) {
+        when (event) {
+            ProcessingEvent.PreviewClicked -> currentState.projectId
+                ?.takeIf { currentState.isDone }
+                ?.let { sendEffect(ProcessingEffect.OpenEditor(it)) }
+            ProcessingEvent.KeepInBackgroundClicked -> sendEffect(ProcessingEffect.GoHome)
+        }
+    }
+
+    companion object {
+        /** Expected total render time used for the countdown, in minutes. */
+        private const val TOTAL_MINUTES = 4f
+
+        fun stepsFor(progress: Float): List<StepUi> = JobStage.entries.map { stage ->
+            when {
+                progress >= stage.endsAt -> StepUi(stage.label, StepStatus.Done, 100)
+                progress >= stage.startsAt -> StepUi(
+                    stage.label,
+                    StepStatus.Active,
+                    (((progress - stage.startsAt) / (stage.endsAt - stage.startsAt)) * 100).toInt(),
+                )
+                else -> StepUi(stage.label, StepStatus.Pending, 0)
+            }
+        }
+
+        fun EditJob.toUi(): ProcessingUiState {
+            val target = settings.targetLength.seconds
+            val output = if (target != null) "${formatDuration(target)} from ${formatDuration(sourceDurationSeconds)}"
+            else "from ${formatDuration(sourceDurationSeconds)} of footage"
+            return ProcessingUiState(
+                progress = progress,
+                projectId = projectId,
+                title = projectTitle,
+                subtitle = "${settings.type.shortLabel} · ${settings.aspectRatio.label} · $output",
+                minutesLeft = if (isComplete) 0 else ceil((1f - progress) * TOTAL_MINUTES).toInt().coerceAtLeast(1),
+                steps = stepsFor(progress),
+            )
+        }
+    }
+}

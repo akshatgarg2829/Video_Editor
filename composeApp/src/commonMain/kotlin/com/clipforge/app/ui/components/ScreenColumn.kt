@@ -20,7 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.clipforge.app.theme.CfColors
+import com.clipforge.app.ui.theme.CfColors
 
 /**
  * Standard screen body: safe-area padding, 24 dp side margins, vertical rhythm.

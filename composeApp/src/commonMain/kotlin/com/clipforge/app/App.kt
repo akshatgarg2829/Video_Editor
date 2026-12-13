@@ -1,77 +1,181 @@
 package com.clipforge.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.clipforge.app.di.AppContainer
+import com.clipforge.app.domain.usecase.ExportAndPublishUseCase
+import com.clipforge.app.domain.usecase.LoginUseCase
+import com.clipforge.app.domain.usecase.StartAiEditUseCase
+import com.clipforge.app.navigation.BackStackEntry
 import com.clipforge.app.navigation.Navigator
 import com.clipforge.app.navigation.Screen
 import com.clipforge.app.navigation.Tab
-import com.clipforge.app.theme.CfColors
-import com.clipforge.app.theme.ClipforgeTheme
+import com.clipforge.app.platform.PlatformBackHandler
+import com.clipforge.app.platform.currentHourOfDay
+import com.clipforge.app.presentation.aisettings.AiSettingsViewModel
+import com.clipforge.app.presentation.app.AppViewModel
+import com.clipforge.app.presentation.auth.LoginViewModel
+import com.clipforge.app.presentation.dashboard.DashboardViewModel
+import com.clipforge.app.presentation.editor.EditorViewModel
+import com.clipforge.app.presentation.export.ExportViewModel
+import com.clipforge.app.presentation.newproject.NewProjectViewModel
+import com.clipforge.app.presentation.processing.ProcessingViewModel
+import com.clipforge.app.presentation.profile.ProfileViewModel
+import com.clipforge.app.presentation.projects.ProjectsViewModel
+import com.clipforge.app.presentation.reports.ReportsViewModel
+import com.clipforge.app.ui.components.LocalSnackbarHostState
 import com.clipforge.app.ui.components.TabScaffold
-import com.clipforge.app.ui.screens.AiSettingsScreen
-import com.clipforge.app.ui.screens.DashboardScreen
-import com.clipforge.app.ui.screens.EditorScreen
-import com.clipforge.app.ui.screens.ExportScreen
-import com.clipforge.app.ui.screens.LoginScreen
-import com.clipforge.app.ui.screens.NewProjectScreen
+import com.clipforge.app.ui.screens.AiSettingsRoute
+import com.clipforge.app.ui.screens.DashboardRoute
+import com.clipforge.app.ui.screens.EditorRoute
+import com.clipforge.app.ui.screens.ExportRoute
+import com.clipforge.app.ui.screens.LoginRoute
+import com.clipforge.app.ui.screens.NewProjectRoute
 import com.clipforge.app.ui.screens.OnboardingScreen
-import com.clipforge.app.ui.screens.ProcessingScreen
-import com.clipforge.app.ui.screens.ProfileScreen
-import com.clipforge.app.ui.screens.ProjectsScreen
-import com.clipforge.app.ui.screens.ReportsScreen
+import com.clipforge.app.ui.screens.ProcessingRoute
+import com.clipforge.app.ui.screens.ProfileRoute
+import com.clipforge.app.ui.screens.ProjectsRoute
+import com.clipforge.app.ui.screens.ReportsRoute
+import com.clipforge.app.ui.theme.CfColors
+import com.clipforge.app.ui.theme.ClipforgeTheme
 
+/** Root of the shared UI, used by both Android (MainActivity) and iOS (MainViewController). */
 @Composable
-fun App(navigator: Navigator = remember { Navigator(Screen.Onboarding) }) {
+fun App(container: AppContainer) {
     ClipforgeTheme {
-        Box(Modifier.fillMaxSize().background(CfColors.Background)) {
-            when (val screen = navigator.current) {
-                Screen.Onboarding -> OnboardingScreen(
-                    onGetStarted = { navigator.push(Screen.Login) },
-                    onHaveAccount = { navigator.push(Screen.Login) },
-                )
-                Screen.Login -> LoginScreen(onLoggedIn = { navigator.reset(Screen.Dashboard) })
-                Screen.NewProject -> NewProjectScreen(
-                    onBack = navigator::back,
-                    onContinue = { type -> navigator.push(Screen.AiSettings(type)) },
-                )
-                is Screen.AiSettings -> AiSettingsScreen(
+        val appViewModel = viewModel { AppViewModel(container.authRepository) }
+        val navigator = appViewModel.navigator
+        val backStack by navigator.backStack.collectAsStateWithLifecycle()
+        val snackbar = remember { SnackbarHostState() }
+
+        PlatformBackHandler(enabled = backStack.size > 1) { navigator.back() }
+
+        CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
+            Box(Modifier.fillMaxSize()) {
+                val entry = backStack.last()
+                // key() gives every back-stack entry its own composition state.
+                key(entry.id) { Destination(entry, navigator, container) }
+                SnackbarHost(
+                    snackbar,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
+                ) { data ->
+                    Snackbar(
+                        data,
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = CfColors.Elevated,
+                        contentColor = CfColors.TextPrimary,
+                        actionColor = CfColors.PrimaryText,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Maps each [Screen] to its route; every ViewModel is scoped to its back-stack entry. */
+@Composable
+private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) {
+    val openEditor: (String) -> Unit = { nav.push(Screen.Editor(it)) }
+
+    when (val screen = entry.screen) {
+        Screen.Onboarding -> OnboardingScreen(
+            onGetStarted = { nav.push(Screen.Login) },
+            onHaveAccount = { nav.push(Screen.Login) },
+        )
+
+        Screen.Login -> LoginRoute(
+            viewModel = viewModel(entry) { LoginViewModel(LoginUseCase(c.authRepository), c.authRepository) },
+            onLoggedIn = { nav.reset(Screen.Dashboard) },
+        )
+
+        is Screen.NewProject -> NewProjectRoute(
+            viewModel = viewModel(entry) { NewProjectViewModel(c.mediaRepository, screen.preset) },
+            onBack = { nav.back() },
+            onContinue = { type, mediaId -> nav.push(Screen.AiSettings(type, mediaId)) },
+        )
+
+        is Screen.AiSettings -> AiSettingsRoute(
+            viewModel = viewModel(entry) {
+                AiSettingsViewModel(
                     type = screen.type,
-                    onBack = navigator::back,
-                    onGenerate = { navigator.push(Screen.Processing) },
+                    mediaId = screen.mediaId,
+                    media = c.mediaRepository,
+                    startAiEdit = StartAiEditUseCase(c.projectRepository, c.editJobRepository),
                 )
-                Screen.Processing -> ProcessingScreen(
-                    onClose = { navigator.reset(Screen.Dashboard) },
-                    onPreview = { navigator.reset(Screen.Dashboard); navigator.push(Screen.Editor) },
-                )
-                Screen.Editor -> EditorScreen(onBack = navigator::back, onExport = { navigator.push(Screen.Export) })
-                Screen.Export -> ExportScreen(
-                    onBack = navigator::back,
-                    onHome = { navigator.reset(Screen.Dashboard) },
-                    onProjects = { navigator.selectTab(Tab.Projects) },
-                )
-                Screen.Dashboard, Screen.Projects, Screen.Reports, Screen.Profile -> {
-                    val tab = Tab.entries.first { it.screen == screen }
-                    TabScaffold(
-                        current = tab,
-                        onSelect = navigator::selectTab,
-                        onCreate = { navigator.push(Screen.NewProject) },
-                    ) {
-                        when (tab) {
-                            Tab.Home -> DashboardScreen(
-                                onCreate = { navigator.push(Screen.NewProject) },
-                                onOpenProject = { navigator.push(Screen.Editor) },
-                                onSeeAllProjects = { navigator.selectTab(Tab.Projects) },
-                                onViewReport = { navigator.selectTab(Tab.Reports) },
-                            )
-                            Tab.Projects -> ProjectsScreen(onOpenProject = { navigator.push(Screen.Editor) })
-                            Tab.Reports -> ReportsScreen()
-                            Tab.Profile -> ProfileScreen(onLogout = { navigator.reset(Screen.Onboarding) })
-                        }
-                    }
+            },
+            onBack = { nav.back() },
+            // The create flow is finished: Back from Processing returns home, not to the settings.
+            onStarted = { jobId -> nav.selectTab(Tab.Home); nav.push(Screen.Processing(jobId)) },
+        )
+
+        is Screen.Processing -> ProcessingRoute(
+            viewModel = viewModel(entry) { ProcessingViewModel(screen.jobId, c.editJobRepository) },
+            onOpenEditor = { nav.replace(Screen.Editor(it)) },
+            onHome = { nav.selectTab(Tab.Home) },
+        )
+
+        is Screen.Editor -> EditorRoute(
+            viewModel = viewModel(entry) { EditorViewModel(screen.projectId, c.projectRepository) },
+            onBack = { nav.back() },
+            onExport = { nav.push(Screen.Export(it)) },
+        )
+
+        is Screen.Export -> ExportRoute(
+            viewModel = viewModel(entry) {
+                ExportViewModel(screen.projectId, c.projectRepository, ExportAndPublishUseCase(c.exportRepository))
+            },
+            onBack = { nav.back() },
+            onHome = { nav.selectTab(Tab.Home) },
+            onProjects = { nav.selectTab(Tab.Projects) },
+        )
+
+        Screen.Dashboard, Screen.Projects, Screen.Reports, Screen.Profile -> {
+            val tab = Tab.of(screen) ?: Tab.Home
+            TabScaffold(
+                current = tab,
+                onSelect = nav::selectTab,
+                onCreate = { nav.push(Screen.NewProject()) },
+            ) {
+                when (tab) {
+                    Tab.Home -> DashboardRoute(
+                        viewModel = viewModel(entry) {
+                            DashboardViewModel(c.authRepository, c.projectRepository, c.reportRepository, ::currentHourOfDay)
+                        },
+                        onNewProject = { nav.push(Screen.NewProject(it)) },
+                        onOpenEditor = openEditor,
+                        onOpenProjects = { nav.selectTab(Tab.Projects) },
+                        onOpenReports = { nav.selectTab(Tab.Reports) },
+                    )
+                    Tab.Projects -> ProjectsRoute(
+                        viewModel = viewModel(entry) { ProjectsViewModel(c.projectRepository) },
+                        onOpenEditor = openEditor,
+                    )
+                    Tab.Reports -> ReportsRoute(viewModel(entry) { ReportsViewModel(c.reportRepository) })
+                    Tab.Profile -> ProfileRoute(
+                        viewModel = viewModel(entry) { ProfileViewModel(c.authRepository, c.settingsRepository) },
+                        onLoggedOut = { nav.reset(Screen.Onboarding) },
+                    )
                 }
             }
         }

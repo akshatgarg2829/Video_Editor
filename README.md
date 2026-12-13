@@ -6,21 +6,53 @@ Kotlin Multiplatform app with a shared **Compose Multiplatform** UI. You upload 
 
 ## Status
 
-The UI for the full flow runs on **mock data**. There is no backend yet: login, upload, AI editing, rendering and publishing are simulated.
+All 11 screens are built and wired end to end with **clean MVVM**:
+login → dashboard → upload → AI settings → AI processing → editor → export & publish, plus Projects, Reports and Profile.
+The backend is simulated by in-memory fake repositories (with realistic delays), so every button works; swapping in the real API later only touches `data/` and `di/`.
 
-| # | Screen | File |
-|---|--------|------|
-| 1 | Onboarding | `ui/screens/AuthScreens.kt` |
-| 2 | Login | `ui/screens/AuthScreens.kt` |
-| 3 | Dashboard (stats, quick presets, recent projects) | `ui/screens/DashboardScreen.kt` |
-| 4 | New project (upload + edit type) | `ui/screens/CreateFlowScreens.kt` |
-| 5 | AI edit settings (prompt, format, length, AI tools) | `ui/screens/CreateFlowScreens.kt` |
-| 6 | AI processing (live progress) | `ui/screens/CreateFlowScreens.kt` |
-| 7 | Editor & preview (timeline, AI suggestions) | `ui/screens/EditorScreens.kt` |
-| 8 | Export & share | `ui/screens/EditorScreens.kt` |
-| 9 | Projects (search + filters) | `ui/screens/TabScreens.kt` |
-| 10 | Reports (charts, table view) | `ui/screens/TabScreens.kt` |
-| 11 | Profile & settings | `ui/screens/TabScreens.kt` |
+Demo login: any email and a password of 8+ characters. `wrong@clipforge.ai` simulates a wrong password.
+
+| # | Screen | ViewModel | UI |
+|---|--------|-----------|----|
+| 1 | Onboarding | – (static) | `ui/screens/AuthScreens.kt` |
+| 2 | Login | `presentation/auth` | `ui/screens/AuthScreens.kt` |
+| 3 | Dashboard | `presentation/dashboard` | `ui/screens/DashboardScreen.kt` |
+| 4 | New project (upload + edit type) | `presentation/newproject` | `ui/screens/CreateFlowScreens.kt` |
+| 5 | AI edit settings | `presentation/aisettings` | `ui/screens/CreateFlowScreens.kt` |
+| 6 | AI processing | `presentation/processing` | `ui/screens/CreateFlowScreens.kt` |
+| 7 | Editor & preview | `presentation/editor` | `ui/screens/EditorScreens.kt` |
+| 8 | Export & share | `presentation/export` | `ui/screens/EditorScreens.kt` |
+| 9 | Projects | `presentation/projects` | `ui/screens/TabScreens.kt` |
+| 10 | Reports | `presentation/reports` | `ui/screens/TabScreens.kt` |
+| 11 | Profile & settings | `presentation/profile` | `ui/screens/TabScreens.kt` |
+
+## Architecture
+
+```
+UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  ──▶  Repository (interface)
+     ▲                       │                                     ▲
+     └──── UiState (StateFlow) + Effect (one-off: navigate, message)   └── data/fake today, API client later
+```
+
+- **domain/** – pure Kotlin: models, repository interfaces, use cases (validation, filtering, estimates), formatters. No Compose, no platform code.
+- **data/** – repository implementations. `data/fake` simulates the backend; `data/sample` holds sample content.
+- **di/AppContainer.kt** – manual dependency injection: the one place that picks implementations.
+- **presentation/** – one ViewModel per screen, extending `MviViewModel<UiState, Event, Effect>`:
+  - `state: StateFlow<UiState>` – everything the screen shows, immutable.
+  - `onEvent(Event)` – every user action goes in here.
+  - `effects: Flow<Effect>` – one-off actions (navigation, snackbar).
+- **navigation/Navigator.kt** – back stack as a `StateFlow`; each entry owns a `ViewModelStore`, so a screen's ViewModel lives exactly as long as the screen is on the stack.
+- **ui/** – stateless `XScreen(state, onEvent)` composables plus thin `XRoute` wrappers that connect them to the ViewModel.
+
+## Tests
+
+102 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, navigator and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
+
+```bash
+./gradlew :composeApp:testDebugUnitTest
+```
+
+In Android Studio you can also right-click `composeApp/src/commonTest` → **Run Tests**. On a Mac, `./gradlew :composeApp:iosSimulatorArm64Test` runs the same tests on iOS.
 
 ## Open and run on Android
 
@@ -45,22 +77,27 @@ iOS builds need macOS with Xcode. The shared Kotlin UI is already set up for iOS
 ```
 composeApp/src/
 ├── commonMain/kotlin/com/clipforge/app/   ← shared code (Android + iOS)
-│   ├── App.kt                  app root + screen switching
-│   ├── navigation/Navigator.kt back stack, screens, bottom tabs
-│   ├── theme/                  colors, gradient, typography (design tokens)
-│   ├── data/                   models + mock data
+│   ├── App.kt                  app root: theme, snackbar, screen → route mapping
+│   ├── domain/                 models, repository interfaces, use cases
+│   ├── data/                   fake repositories + sample data
+│   ├── di/                     AppContainer (dependency injection)
+│   ├── presentation/           ViewModels (UiState / Event / Effect)
+│   ├── navigation/             back stack, screens, bottom tabs
+│   ├── platform/               expect/actual helpers (back handler, clock)
 │   └── ui/
-│       ├── components/         buttons, cards, bottom nav, toggles…
+│       ├── theme/              colors, gradient, typography (design tokens)
+│       ├── components/         buttons, cards, fields, bottom nav…
 │       └── screens/            the 11 screens
-├── androidMain/                MainActivity, manifest, resources
+├── commonTest/                 unit tests
+├── androidMain/                Application, MainActivity, manifest, resources
 └── iosMain/                    MainViewController for iOS
 iosApp/                         SwiftUI wrapper for iOS
 ```
 
 ## Design
 
-- Theme: dark "creator studio", violet → pink brand gradient. Tokens live in `theme/Color.kt` and match the Figma file and the clickable prototype.
-- Font: the design uses **Plus Jakarta Sans**. The app currently uses the system font; to switch, add the font files under `composeApp/src/commonMain/composeResources/font/` and update `theme/Theme.kt`.
+- Theme: dark "creator studio", violet → pink brand gradient. Tokens live in `ui/theme/Color.kt` and match the clickable prototype. Every text color meets WCAG AA contrast on its background (ratios are listed in that file).
+- Font: the design uses **Plus Jakarta Sans**. The app currently uses the system font; to switch, add the font files under `composeApp/src/commonMain/composeResources/font/` and update `ui/theme/Theme.kt`.
 
 ## Next steps
 

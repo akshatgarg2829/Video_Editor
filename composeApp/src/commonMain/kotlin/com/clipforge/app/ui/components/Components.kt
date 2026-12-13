@@ -19,57 +19,76 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.clipforge.app.data.Project
-import com.clipforge.app.theme.CfBrush
-import com.clipforge.app.theme.CfColors
+import com.clipforge.app.domain.model.Project
+import com.clipforge.app.domain.model.ProjectStatus
+import com.clipforge.app.domain.util.formatDuration
+import com.clipforge.app.ui.theme.CfBrush
+import com.clipforge.app.ui.theme.CfColors
+import com.clipforge.app.ui.theme.color
+import com.clipforge.app.ui.theme.thumbnailColors
 
 val CardShape = RoundedCornerShape(20.dp)
 
-/** Gradient call-to-action button (56 dp tall). */
+/** Gradient call-to-action button (56 dp tall), with disabled and loading states. */
 @Composable
 fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    enabled: Boolean = true,
+    loading: Boolean = false,
 ) {
+    val clickable = enabled && !loading
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(CfBrush.Brand)
-            .clickable(role = Role.Button, onClick = onClick),
+            .background(if (enabled) CfBrush.Brand else Brush.horizontalGradient(listOf(CfColors.Elevated, CfColors.Elevated)))
+            .clickable(enabled = clickable, role = Role.Button, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        val content = if (enabled) CfColors.OnColor else CfColors.TextTertiary
+        if (loading) {
+            CircularProgressIndicator(color = content, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+        } else if (icon != null) {
+            Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge)
+        Text(text, color = content, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -79,25 +98,44 @@ fun SecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    loading: Boolean = false,
+    enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
             .height(52.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(CfColors.Surface)
-            .border(1.dp, CfColors.Border, RoundedCornerShape(14.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .background(CfColors.Elevated)
+            .border(1.dp, CfColors.BorderStrong, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leading != null) {
+        if (loading) {
+            CircularProgressIndicator(color = CfColors.TextPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        } else if (leading != null) {
             leading()
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+        Text(text, color = CfColors.TextPrimary, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
     }
+}
+
+/** Text-only button, e.g. "Forgot password?". */
+@Composable
+fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.labelMedium) {
+    Text(
+        text,
+        color = CfColors.PrimaryText,
+        style = style.copy(fontWeight = FontWeight.Bold),
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+    )
 }
 
 /** Surface card with the standard border. */
@@ -118,6 +156,15 @@ fun CfCard(
     )
 }
 
+/** Card holding rows separated by [RowDivider]s. */
+@Composable
+fun GroupedCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxWidth().clip(CardShape).background(CfColors.Surface).border(1.dp, CfColors.Border, CardShape),
+        content = content,
+    )
+}
+
 /** Square icon on a soft tint of its own color. */
 @Composable
 fun IconTile(icon: ImageVector, color: Color, size: Dp = 40.dp, iconSize: Dp = 20.dp, corner: Dp = 12.dp) {
@@ -125,7 +172,7 @@ fun IconTile(icon: ImageVector, color: Color, size: Dp = 40.dp, iconSize: Dp = 2
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(corner))
-            .background(color.copy(alpha = 0.16f)),
+            .background(color.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(iconSize))
@@ -134,17 +181,25 @@ fun IconTile(icon: ImageVector, color: Color, size: Dp = 40.dp, iconSize: Dp = 2
 
 /** 44 dp square icon button used in headers. */
 @Composable
-fun HeaderIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
+fun HeaderIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    badge: Boolean = false,
+) {
     Box(
         modifier = Modifier
             .size(44.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(CfColors.Surface)
             .border(1.dp, CfColors.Border, RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = contentDescription, tint = CfColors.TextPrimary, modifier = Modifier.size(20.dp))
+        if (badge) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(8.dp).clip(CircleShape).background(CfColors.Accent))
     }
 }
 
@@ -161,7 +216,7 @@ fun ScreenHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         HeaderIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
         trailing()
     }
 }
@@ -173,15 +228,21 @@ fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = 
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (action != null) {
-            Text(
-                action,
-                color = CfColors.PrimaryText,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.clickable(role = Role.Button, onClick = onAction).padding(vertical = 6.dp),
-            )
-        }
+        Text(title, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
+        if (action != null) LinkText(action, onAction)
+    }
+}
+
+/** Small label above an input or option group. */
+@Composable
+fun FieldLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
+}
+
+@Composable
+fun ErrorText(text: String?, modifier: Modifier = Modifier) {
+    if (text != null) {
+        Text(text, color = CfColors.Error, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), modifier = modifier)
     }
 }
 
@@ -190,44 +251,104 @@ fun StatusBadge(text: String, color: Color) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.15f))
+            .background(color.copy(alpha = 0.16f))
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(5.dp))
-        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/** Shared text field: dark fill, visible border, readable placeholder and error. */
+@Composable
+fun CfTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    leadingIcon: ImageVector? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    error: String? = null,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    enabled: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    supportingText: String? = null,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = minLines,
+        isError = error != null,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = CfColors.TextPrimary),
+        placeholder = { Text(placeholder, color = CfColors.TextTertiary, style = MaterialTheme.typography.bodyLarge) },
+        leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null, tint = CfColors.TextSecondary) } },
+        trailingIcon = trailing,
+        supportingText = when {
+            error != null -> ({ Text(error, color = CfColors.Error, style = MaterialTheme.typography.bodySmall) })
+            supportingText != null -> ({ Text(supportingText, color = CfColors.PrimaryText, style = MaterialTheme.typography.bodySmall) })
+            else -> null
+        },
+        visualTransformation = visualTransformation,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = CfColors.Surface,
+            unfocusedContainerColor = CfColors.Surface,
+            disabledContainerColor = CfColors.Surface,
+            errorContainerColor = CfColors.Surface,
+            focusedBorderColor = CfColors.Primary,
+            unfocusedBorderColor = CfColors.BorderStrong,
+            errorBorderColor = CfColors.Error,
+            focusedTextColor = CfColors.TextPrimary,
+            unfocusedTextColor = CfColors.TextPrimary,
+            disabledTextColor = CfColors.TextSecondary,
+            cursorColor = CfColors.PrimaryText,
+            errorCursorColor = CfColors.Error,
+        ),
+    )
 }
 
 /** Gradient placeholder thumbnail with a play glyph and duration. */
 @Composable
-fun VideoThumb(colors: List<Color>, duration: String, modifier: Modifier = Modifier) {
+fun VideoThumb(thumbnailIndex: Int, duration: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Brush.linearGradient(colors)),
+            .background(Brush.linearGradient(thumbnailColors(thumbnailIndex))),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+            Modifier.size(30.dp).clip(CircleShape).background(CfColors.Scrim),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
         Text(
             duration,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(6.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color.Black.copy(alpha = 0.6f))
+                .background(CfColors.Scrim)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
+}
+
+fun Project.subtitle(): String = when (status) {
+    ProjectStatus.Editing -> "${type.shortLabel} · AI editing $progressPercent%"
+    ProjectStatus.Draft -> "${type.shortLabel} · Not started"
+    ProjectStatus.Ready -> "${type.shortLabel} · $updatedLabel"
 }
 
 @Composable
@@ -242,36 +363,42 @@ fun ProjectRow(project: Project, onClick: () -> Unit, modifier: Modifier = Modif
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VideoThumb(project.thumbnail, project.duration, Modifier.width(104.dp).height(72.dp))
+        VideoThumb(project.thumbnailIndex, formatDuration(project.durationSeconds), Modifier.width(104.dp).height(72.dp))
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(project.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(project.meta, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                project.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = CfColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(project.subtitle(), style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary, maxLines = 1)
             StatusBadge(project.status.label, project.status.color)
         }
-        Icon(Icons.Rounded.MoreVert, contentDescription = "More options", tint = CfColors.TextTertiary)
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CfColors.TextTertiary)
     }
 }
 
 /** A row of single-choice pills, e.g. 16:9 / 9:16 / 1:1. */
 @Composable
-fun ChoicePills(options: List<String>, selected: String, onSelect: (String) -> Unit) {
+fun <T> ChoicePills(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
             val on = option == selected
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(46.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (on) CfColors.Primary.copy(alpha = 0.16f) else CfColors.Surface)
-                    .border(if (on) 1.5.dp else 1.dp, if (on) CfColors.Primary else CfColors.Border, RoundedCornerShape(12.dp))
+                    .background(if (on) CfColors.PrimaryStrong else CfColors.Surface)
+                    .border(1.dp, if (on) CfColors.PrimaryStrong else CfColors.BorderStrong, RoundedCornerShape(12.dp))
                     .clickable(role = Role.RadioButton) { onSelect(option) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    option,
-                    color = if (on) CfColors.TextPrimary else CfColors.TextSecondary,
+                    label(option),
+                    color = if (on) CfColors.OnColor else CfColors.TextSecondary,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 )
             }
@@ -281,7 +408,7 @@ fun ChoicePills(options: List<String>, selected: String, onSelect: (String) -> U
 
 /** Scrollable filter chips. */
 @Composable
-fun FilterChips(options: List<String>, selected: String, onSelect: (String) -> Unit) {
+fun <T> FilterChips(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -289,15 +416,15 @@ fun FilterChips(options: List<String>, selected: String, onSelect: (String) -> U
         options.forEach { option ->
             val on = option == selected
             Text(
-                option,
-                color = if (on) Color.White else Color(0xFFC9C9D6),
+                label(option),
+                color = if (on) CfColors.OnColor else CfColors.TextSecondary,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (on) CfColors.Primary else CfColors.Elevated)
-                    .border(1.dp, if (on) CfColors.Primary else CfColors.Border, CircleShape)
+                    .background(if (on) CfColors.PrimaryStrong else CfColors.Elevated)
+                    .border(1.dp, if (on) CfColors.PrimaryStrong else CfColors.Border, CircleShape)
                     .clickable(role = Role.Tab) { onSelect(option) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
             )
         }
     }
@@ -323,21 +450,22 @@ fun ToggleRow(
         IconTile(icon, color, size = 36.dp, iconSize = 18.dp, corner = 10.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp))
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp), color = CfColors.TextPrimary)
             if (description != null) {
                 Text(description, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
             }
         }
+        Spacer(Modifier.width(8.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = CfColors.Primary,
-                checkedBorderColor = CfColors.Primary,
-                uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = CfColors.Border,
-                uncheckedBorderColor = CfColors.Border,
+                checkedTrackColor = CfColors.PrimaryStrong,
+                checkedBorderColor = CfColors.PrimaryStrong,
+                uncheckedThumbColor = CfColors.TextSecondary,
+                uncheckedTrackColor = CfColors.Elevated,
+                uncheckedBorderColor = CfColors.BorderStrong,
             ),
         )
     }
@@ -351,20 +479,36 @@ fun RowDivider() {
 
 /** Horizontal progress bar with the brand gradient. */
 @Composable
-fun GradientProgress(fraction: Float, modifier: Modifier = Modifier, brush: Brush = CfBrush.Brand) {
+fun GradientProgress(fraction: Float, modifier: Modifier = Modifier, height: Dp = 6.dp, brush: Brush = CfBrush.Brand) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(6.dp)
-            .clip(RoundedCornerShape(3.dp))
+            .height(height)
+            .clip(RoundedCornerShape(height / 2))
             .background(CfColors.Elevated),
     ) {
         Box(
             Modifier
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
+                .height(height)
+                .clip(RoundedCornerShape(height / 2))
                 .background(brush),
         )
+    }
+}
+
+/** Solid-color meter (storage, plan usage, edits by type). */
+@Composable
+fun Meter(fraction: Float, color: Color, modifier: Modifier = Modifier, track: Color = CfColors.Elevated) {
+    Box(modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(track)) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
+    }
+}
+
+/** Centered spinner for content that is still loading. */
+@Composable
+fun LoadingBlock(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = CfColors.PrimaryText, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
     }
 }

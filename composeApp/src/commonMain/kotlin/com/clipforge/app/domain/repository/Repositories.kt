@@ -1,0 +1,67 @@
+package com.clipforge.app.domain.repository
+
+import com.clipforge.app.domain.model.AiSuggestion
+import com.clipforge.app.domain.model.AuthProvider
+import com.clipforge.app.domain.model.EditJob
+import com.clipforge.app.domain.model.EditSettings
+import com.clipforge.app.domain.model.ExportResult
+import com.clipforge.app.domain.model.ExportSettings
+import com.clipforge.app.domain.model.MediaFile
+import com.clipforge.app.domain.model.Plan
+import com.clipforge.app.domain.model.Preferences
+import com.clipforge.app.domain.model.Project
+import com.clipforge.app.domain.model.PublishMetadata
+import com.clipforge.app.domain.model.Report
+import com.clipforge.app.domain.model.ReportPeriod
+import com.clipforge.app.domain.model.UploadState
+import com.clipforge.app.domain.model.User
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/*
+ * Repository contracts. The app only depends on these interfaces; today they are
+ * backed by in-memory fakes (data/fake), later by the real API client.
+ */
+
+interface AuthRepository {
+    val currentUser: StateFlow<User?>
+    suspend fun login(email: String, password: String): Result<User>
+    suspend fun loginWith(provider: AuthProvider): Result<User>
+    suspend fun logout()
+}
+
+interface ProjectRepository {
+    fun observeProjects(): Flow<List<Project>>
+    suspend fun getProject(id: String): Project?
+    suspend fun createProject(title: String, settings: EditSettings, sourceDurationSeconds: Int): Project
+    suspend fun updateProject(project: Project)
+    suspend fun getSuggestions(projectId: String): List<AiSuggestion>
+    suspend fun getPublishMetadata(projectId: String): PublishMetadata
+}
+
+interface MediaRepository {
+    /** Picks the footage to upload. Replaced by the platform video picker later. */
+    suspend fun pickVideo(): MediaFile?
+    fun upload(file: MediaFile): Flow<UploadState>
+    suspend fun getMedia(id: String): MediaFile?
+}
+
+interface EditJobRepository {
+    /** Starts an AI edit for [project] and returns the job id. */
+    suspend fun startJob(project: Project, settings: EditSettings): String
+    fun observeJob(jobId: String): Flow<EditJob>
+}
+
+interface ExportRepository {
+    suspend fun export(projectId: String, settings: ExportSettings): Result<ExportResult>
+}
+
+interface ReportRepository {
+    suspend fun getReport(period: ReportPeriod): Report
+}
+
+interface SettingsRepository {
+    val preferences: StateFlow<Preferences>
+    suspend fun updatePreferences(transform: (Preferences) -> Preferences)
+    suspend fun getPlan(): Plan
+}

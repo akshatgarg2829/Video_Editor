@@ -37,8 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clipforge.app.navigation.Tab
-import com.clipforge.app.theme.CfBrush
-import com.clipforge.app.theme.CfColors
+import com.clipforge.app.ui.theme.CfBrush
+import com.clipforge.app.ui.theme.CfColors
 
 private fun Tab.icon(): ImageVector = when (this) {
     Tab.Home -> Icons.Rounded.Home
@@ -81,7 +81,7 @@ fun BottomNavBar(current: Tab, onSelect: (Tab) -> Unit, onCreate: () -> Unit) {
 @Composable
 private fun NavItem(tab: Tab, current: Tab, onSelect: (Tab) -> Unit) {
     val on = tab == current
-    val color = if (on) CfColors.PrimaryText else CfColors.TextTertiary
+    val color = if (on) CfColors.PrimaryText else CfColors.TextSecondary
     Column(
         modifier = Modifier
             .widthIn(min = 52.dp)
@@ -92,7 +92,7 @@ private fun NavItem(tab: Tab, current: Tab, onSelect: (Tab) -> Unit) {
     ) {
         Icon(tab.icon(), contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(4.dp))
-        Text(tab.name, color = color, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+        Text(tab.name, color = color, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
     }
 }
 

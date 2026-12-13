@@ -1,0 +1,224 @@
+package com.clipforge.app.data.fake
+
+import com.clipforge.app.data.sample.SampleData
+import com.clipforge.app.domain.model.AiSuggestion
+import com.clipforge.app.domain.model.AuthProvider
+import com.clipforge.app.domain.model.EditJob
+import com.clipforge.app.domain.model.EditSettings
+import com.clipforge.app.domain.model.ExportResult
+import com.clipforge.app.domain.model.ExportSettings
+import com.clipforge.app.domain.model.MediaFile
+import com.clipforge.app.domain.model.Plan
+import com.clipforge.app.domain.model.Preferences
+import com.clipforge.app.domain.model.Project
+import com.clipforge.app.domain.model.ProjectStatus
+import com.clipforge.app.domain.model.PublishMetadata
+import com.clipforge.app.domain.model.Report
+import com.clipforge.app.domain.model.ReportPeriod
+import com.clipforge.app.domain.model.UploadState
+import com.clipforge.app.domain.model.User
+import com.clipforge.app.domain.repository.AuthRepository
+import com.clipforge.app.domain.repository.EditJobRepository
+import com.clipforge.app.domain.repository.ExportRepository
+import com.clipforge.app.domain.repository.MediaRepository
+import com.clipforge.app.domain.repository.ProjectRepository
+import com.clipforge.app.domain.repository.ReportRepository
+import com.clipforge.app.domain.repository.SettingsRepository
+import com.clipforge.app.domain.usecase.EstimateExportSizeUseCase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+
+/*
+ * In-memory stand-ins for the backend. They simulate network latency with
+ * delay() so loading states show up; tests run them on virtual time.
+ */
+
+class FakeAuthRepository(private val latencyMs: Long = 700) : AuthRepository {
+    private val user = MutableStateFlow<User?>(null)
+    override val currentUser: StateFlow<User?> = user.asStateFlow()
+
+    override suspend fun login(email: String, password: String): Result<User> {
+        delay(latencyMs)
+        if (email.equals(SampleData.WRONG_PASSWORD_EMAIL, ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("Wrong email or password."))
+        }
+        val signedIn = SampleData.user.copy(email = email)
+        user.value = signedIn
+        return Result.success(signedIn)
+    }
+
+    override suspend fun loginWith(provider: AuthProvider): Result<User> {
+        delay(latencyMs)
+        user.value = SampleData.user
+        return Result.success(SampleData.user)
+    }
+
+    override suspend fun logout() {
+        user.value = null
+    }
+}
+
+class InMemoryProjectRepository(
+    initial: List<Project> = SampleData.projects,
+    private val latencyMs: Long = 300,
+) : ProjectRepository {
+    private val projects = MutableStateFlow(initial)
+    private var nextId = (initial.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1
+
+    override fun observeProjects(): Flow<List<Project>> = projects.asStateFlow()
+
+    override suspend fun getProject(id: String): Project? = projects.value.firstOrNull { it.id == id }
+
+    override suspend fun createProject(title: String, settings: EditSettings, sourceDurationSeconds: Int): Project {
+        val project = Project(
+            id = (nextId++).toString(),
+            title = title,
+            type = settings.type,
+            status = ProjectStatus.Editing,
+            durationSeconds = settings.targetLength.seconds?.coerceAtMost(sourceDurationSeconds) ?: sourceDurationSeconds,
+            sourceDurationSeconds = sourceDurationSeconds,
+            updatedLabel = "Just now",
+            progressPercent = 0,
+            aspectRatio = settings.aspectRatio,
+            thumbnailIndex = nextId % 6,
+        )
+        projects.update { listOf(project) + it }
+        return project
+    }
+
+    override suspend fun updateProject(project: Project) {
+        projects.update { list -> list.map { if (it.id == project.id) project else it } }
+    }
+
+    override suspend fun getSuggestions(projectId: String): List<AiSuggestion> {
+        delay(latencyMs)
+        val project = getProject(projectId) ?: return emptyList()
+        return SampleData.suggestionsFor(project.type)
+    }
+
+    override suspend fun getPublishMetadata(projectId: String): PublishMetadata {
+        delay(latencyMs)
+        val project = requireNotNull(getProject(projectId)) { "Unknown project $projectId" }
+        return SampleData.metadataFor(project)
+    }
+}
+
+class FakeMediaRepository(
+    private val sample: MediaFile = SampleData.pickedVideo,
+    private val chunkBytes: Long = 60_000_000,
+    private val chunkDelayMs: Long = 50,
+) : MediaRepository {
+    private val known = mutableMapOf<String, MediaFile>()
+
+    override suspend fun pickVideo(): MediaFile = sample.also { known[it.id] = it }
+
+    override fun upload(file: MediaFile): Flow<UploadState> = flow {
+        known[file.id] = file
+        var sent = 0L
+        while (sent < file.sizeBytes) {
+            emit(UploadState.InProgress(file, sent))
+            delay(chunkDelayMs)
+            sent = (sent + chunkBytes).coerceAtMost(file.sizeBytes)
+        }
+        emit(UploadState.Done(file))
+    }
+
+    override suspend fun getMedia(id: String): MediaFile? = known[id]
+}
+
+/**
+ * Simulates the server-side AI pipeline. Jobs run in [scope] (the app's scope),
+ * so they keep going when the user leaves the Processing screen — like a real
+ * backend job — and the project's status and progress stay in sync.
+ */
+class FakeEditJobRepository(
+    private val projects: ProjectRepository,
+    private val scope: CoroutineScope,
+    private val tickMs: Long = 180,
+    private val step: Float = 0.02f,
+) : EditJobRepository {
+    private val jobs = mutableMapOf<String, MutableStateFlow<EditJob>>()
+    private var nextId = 1
+
+    override suspend fun startJob(project: Project, settings: EditSettings): String {
+        val id = "job-${nextId++}"
+        val state = MutableStateFlow(EditJob(id, project.id, project.title, settings, project.sourceDurationSeconds, 0f))
+        jobs[id] = state
+        scope.launch {
+            while (!state.value.isComplete) {
+                delay(tickMs)
+                val job = state.updateAndGet { it.copy(progress = (it.progress + step).coerceAtMost(1f)) }
+                projects.getProject(project.id)?.let { current ->
+                    projects.updateProject(
+                        current.copy(
+                            status = if (job.isComplete) ProjectStatus.Ready else ProjectStatus.Editing,
+                            progressPercent = (job.progress * 100).toInt(),
+                            updatedLabel = "Just now",
+                        ),
+                    )
+                }
+            }
+        }
+        return id
+    }
+
+    /** Emits progress updates and completes once the job is done. */
+    override fun observeJob(jobId: String): Flow<EditJob> {
+        val state = jobs[jobId] ?: return flow { error("Unknown job $jobId") }
+        return state.transformWhile { job ->
+            emit(job)
+            !job.isComplete
+        }
+    }
+}
+
+class FakeExportRepository(
+    private val projects: ProjectRepository,
+    private val latencyMs: Long = 1200,
+    private val estimateSize: EstimateExportSizeUseCase = EstimateExportSizeUseCase(),
+) : ExportRepository {
+    override suspend fun export(projectId: String, settings: ExportSettings): Result<ExportResult> {
+        delay(latencyMs)
+        val project = projects.getProject(projectId)
+            ?: return Result.failure(IllegalStateException("This project no longer exists."))
+        projects.updateProject(project.copy(status = ProjectStatus.Ready, updatedLabel = "Just now"))
+        return Result.success(
+            ExportResult(
+                projectId = projectId,
+                quality = settings.quality,
+                sizeGigabytes = estimateSize(project.durationSeconds, settings.quality, settings.frameRate),
+                publishedTo = settings.destinations,
+            ),
+        )
+    }
+}
+
+class FakeReportRepository(private val latencyMs: Long = 250) : ReportRepository {
+    override suspend fun getReport(period: ReportPeriod): Report {
+        delay(latencyMs)
+        return SampleData.report(period)
+    }
+}
+
+class InMemorySettingsRepository(
+    initial: Preferences = Preferences(),
+    private val plan: Plan = SampleData.plan,
+) : SettingsRepository {
+    private val prefs = MutableStateFlow(initial)
+    override val preferences: StateFlow<Preferences> = prefs.asStateFlow()
+
+    override suspend fun updatePreferences(transform: (Preferences) -> Preferences) {
+        prefs.update(transform)
+    }
+
+    override suspend fun getPlan(): Plan = plan
+}

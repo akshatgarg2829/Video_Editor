@@ -1,0 +1,246 @@
+package com.clipforge.app.presentation
+
+import app.cash.turbine.test
+import com.clipforge.app.data.fake.FakeEditJobRepository
+import com.clipforge.app.data.fake.FakeMediaRepository
+import com.clipforge.app.data.fake.InMemoryProjectRepository
+import com.clipforge.app.domain.model.AiTool
+import com.clipforge.app.domain.model.AspectRatio
+import com.clipforge.app.domain.model.EditType
+import com.clipforge.app.domain.model.JobStage
+import com.clipforge.app.domain.model.ProjectStatus
+import com.clipforge.app.domain.model.TargetLength
+import com.clipforge.app.domain.usecase.DefaultEditSettingsUseCase
+import com.clipforge.app.domain.usecase.StartAiEditUseCase
+import com.clipforge.app.domain.usecase.StartEditResult
+import com.clipforge.app.presentation.aisettings.AiSettingsEffect
+import com.clipforge.app.presentation.aisettings.AiSettingsEvent
+import com.clipforge.app.presentation.aisettings.AiSettingsViewModel
+import com.clipforge.app.presentation.newproject.NewProjectEffect
+import com.clipforge.app.presentation.newproject.NewProjectEvent
+import com.clipforge.app.presentation.newproject.NewProjectViewModel
+import com.clipforge.app.presentation.newproject.UploadSource
+import com.clipforge.app.presentation.processing.ProcessingEffect
+import com.clipforge.app.presentation.processing.ProcessingEvent
+import com.clipforge.app.presentation.processing.ProcessingViewModel
+import com.clipforge.app.presentation.processing.StepStatus
+import com.clipforge.app.testutil.MainDispatcherRule
+import com.clipforge.app.testutil.sampleMedia
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class NewProjectViewModelTest {
+    private val main = MainDispatcherRule()
+    @BeforeTest fun setUp() = main.setUp()
+    @AfterTest fun tearDown() = main.tearDown()
+
+    private val media = FakeMediaRepository(sample = sampleMedia, chunkBytes = 600_000_000, chunkDelayMs = 100)
+
+    @Test fun presetIsPreselected() {
+        assertEquals(EditType.Podcast, NewProjectViewModel(media, EditType.Podcast).state.value.selectedType)
+        assertEquals(EditType.Gaming, NewProjectViewModel(media).state.value.selectedType)
+    }
+
+    @Test fun uploadProgressesToDone() = runTest {
+        val vm = NewProjectViewModel(media)
+        assertFalse(vm.state.value.canContinue)
+        vm.onEvent(NewProjectEvent.PickVideo())
+        runCurrent()
+        val start = assertNotNull(vm.state.value.upload)
+        assertEquals("gameplay_raw_0412.mp4", start.fileName)
+        assertEquals(0, start.percent)
+        advanceTimeBy(201)
+        assertEquals(50, vm.state.value.upload!!.percent)
+        assertEquals("1.2 GB of 2.4 GB · 42:06 footage", vm.state.value.upload!!.detail)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.upload!!.isDone)
+        assertTrue(vm.state.value.canContinue)
+    }
+
+    @Test fun continueBeforeUploadShowsHint() = runTest {
+        val vm = NewProjectViewModel(media)
+        vm.effects.test {
+            vm.onEvent(NewProjectEvent.Continue)
+            assertEquals(NewProjectEffect.ShowMessage("Upload a video to continue"), awaitItem())
+        }
+    }
+
+    @Test fun continueAfterUploadOpensSettingsWithType() = runTest {
+        val vm = NewProjectViewModel(media)
+        vm.onEvent(NewProjectEvent.PickVideo())
+        advanceUntilIdle()
+        vm.onEvent(NewProjectEvent.TypeSelected(EditType.Shorts))
+        vm.effects.test {
+            vm.onEvent(NewProjectEvent.Continue)
+            assertEquals(NewProjectEffect.OpenAiSettings(EditType.Shorts, sampleMedia.id), awaitItem())
+        }
+    }
+
+    @Test fun cancelRemovesUpload() = runTest {
+        val vm = NewProjectViewModel(media)
+        vm.onEvent(NewProjectEvent.PickVideo())
+        advanceTimeBy(150)
+        vm.onEvent(NewProjectEvent.CancelUpload)
+        advanceUntilIdle()
+        assertNull(vm.state.value.upload)
+    }
+
+    @Test fun unsupportedSourceExplainsFallback() = runTest {
+        val vm = NewProjectViewModel(media)
+        vm.effects.test {
+            vm.onEvent(NewProjectEvent.PickVideo(UploadSource.Drive))
+            assertIs<NewProjectEffect.ShowMessage>(awaitItem())
+        }
+    }
+}
+
+class AiSettingsViewModelTest {
+    private val main = MainDispatcherRule()
+    @BeforeTest fun setUp() = main.setUp()
+    @AfterTest fun tearDown() = main.tearDown()
+
+    private val media = FakeMediaRepository(sample = sampleMedia)
+
+    private suspend fun TestScope.vm(type: EditType = EditType.Gaming): Pair<AiSettingsViewModel, InMemoryProjectRepository> {
+        media.pickVideo()
+        val projects = InMemoryProjectRepository(emptyList(), latencyMs = 0)
+        val jobs = FakeEditJobRepository(projects, backgroundScope)
+        val vm = AiSettingsViewModel(type, sampleMedia.id, media, StartAiEditUseCase(projects, jobs))
+        advanceUntilIdle()
+        return vm to projects
+    }
+
+    @Test fun startsWithDefaultsForType() = runTest {
+        val (vm, _) = vm(EditType.Shorts)
+        with(vm.state.value) {
+            assertEquals(AspectRatio.Portrait, settings.aspectRatio)
+            assertEquals(TargetLength.OneMinute, settings.targetLength)
+            assertEquals(sampleMedia, media)
+            assertTrue(estimatedMinutes >= 1)
+            assertTrue(summary.startsWith("5 AI tools on · 9:16 · 60 s"))
+        }
+    }
+
+    @Test fun changingOptionsUpdatesSettingsAndEstimate() = runTest {
+        val (vm, _) = vm()
+        val before = vm.state.value.estimatedMinutes
+        vm.onEvent(AiSettingsEvent.ToolToggled(AiTool.BRoll, true))
+        vm.onEvent(AiSettingsEvent.AspectRatioSelected(AspectRatio.Square))
+        vm.onEvent(AiSettingsEvent.TargetLengthSelected(TargetLength.Full))
+        with(vm.state.value) {
+            assertTrue(AiTool.BRoll in settings.tools)
+            assertEquals(AspectRatio.Square, settings.aspectRatio)
+            assertEquals(TargetLength.Full, settings.targetLength)
+            assertTrue(estimatedMinutes > before)
+        }
+        vm.onEvent(AiSettingsEvent.ToolToggled(AiTool.BRoll, false))
+        assertFalse(AiTool.BRoll in vm.state.value.settings.tools)
+    }
+
+    @Test fun shortBriefShowsError() = runTest {
+        val (vm, projects) = vm()
+        vm.onEvent(AiSettingsEvent.BriefChanged("cut it"))
+        vm.onEvent(AiSettingsEvent.Generate)
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.briefError)
+        vm.onEvent(AiSettingsEvent.BriefChanged("cut it short please"))
+        assertNull(vm.state.value.briefError)
+        assertTrue(projects.getProject("1") == null)
+    }
+
+    @Test fun noToolsShowsError() = runTest {
+        val (vm, _) = vm()
+        AiTool.entries.forEach { vm.onEvent(AiSettingsEvent.ToolToggled(it, false)) }
+        vm.onEvent(AiSettingsEvent.Generate)
+        assertEquals("Turn on at least one AI tool", vm.state.value.toolsError)
+    }
+
+    @Test fun generateCreatesProjectAndOpensProcessing() = runTest {
+        val (vm, projects) = vm()
+        vm.effects.test {
+            vm.onEvent(AiSettingsEvent.Generate)
+            val effect = assertIs<AiSettingsEffect.OpenProcessing>(awaitItem())
+            assertTrue(effect.jobId.isNotBlank())
+        }
+        assertEquals("Gameplay raw 0412", projects.getProject("1")?.title)
+    }
+}
+
+class ProcessingViewModelTest {
+    private val main = MainDispatcherRule()
+    @BeforeTest fun setUp() = main.setUp()
+    @AfterTest fun tearDown() = main.tearDown()
+
+    @Test fun stepStatesFollowProgress() {
+        val steps = ProcessingViewModel.stepsFor(0.4f)
+        assertEquals(listOf(StepStatus.Done, StepStatus.Done, StepStatus.Active, StepStatus.Pending, StepStatus.Pending, StepStatus.Pending), steps.map { it.status })
+        // Highlights runs 0.28 → 0.50, so 0.40 is ~54% of the way.
+        assertEquals(54, steps[2].percent)
+        assertTrue(ProcessingViewModel.stepsFor(1f).all { it.status == StepStatus.Done })
+        assertEquals(StepStatus.Active, ProcessingViewModel.stepsFor(0f).first().status)
+        assertEquals(JobStage.entries.size, steps.size)
+    }
+
+    @Test fun followsJobUntilDoneThenOpensEditor() = runTest {
+        val projects = InMemoryProjectRepository(emptyList(), latencyMs = 0)
+        val jobs = FakeEditJobRepository(projects, backgroundScope, tickMs = 100, step = 0.25f)
+        val result = StartAiEditUseCase(projects, jobs)(sampleMedia, DefaultEditSettingsUseCase()(EditType.Gaming))
+        val started = assertIs<StartEditResult.Started>(result)
+
+        val vm = ProcessingViewModel(started.jobId, jobs)
+        runCurrent()
+        assertEquals(0, vm.state.value.percent)
+        assertEquals("Gameplay raw 0412", vm.state.value.title)
+        assertEquals("Gaming · 16:9 · 10:00 from 42:06", vm.state.value.subtitle)
+        assertEquals(4, vm.state.value.minutesLeft)
+
+        advanceTimeBy(201)
+        assertEquals(50, vm.state.value.percent)
+        assertFalse(vm.state.value.isDone)
+
+        advanceTimeBy(1_000) // the job runs in backgroundScope
+        runCurrent()
+        assertTrue(vm.state.value.isDone)
+        assertEquals(0, vm.state.value.minutesLeft)
+        assertEquals(ProjectStatus.Ready, projects.getProject(started.projectId)!!.status)
+
+        vm.effects.test {
+            vm.onEvent(ProcessingEvent.PreviewClicked)
+            assertEquals(ProcessingEffect.OpenEditor(started.projectId), awaitItem())
+            vm.onEvent(ProcessingEvent.KeepInBackgroundClicked)
+            assertEquals(ProcessingEffect.GoHome, awaitItem())
+        }
+    }
+
+    @Test fun previewIsIgnoredUntilDone() = runTest {
+        val projects = InMemoryProjectRepository(emptyList(), latencyMs = 0)
+        val jobs = FakeEditJobRepository(projects, backgroundScope, tickMs = 100, step = 0.25f)
+        val started = StartAiEditUseCase(projects, jobs)(sampleMedia, DefaultEditSettingsUseCase()(EditType.Gaming))
+            as StartEditResult.Started
+        val vm = ProcessingViewModel(started.jobId, jobs)
+        runCurrent()
+        vm.effects.test {
+            vm.onEvent(ProcessingEvent.PreviewClicked)
+            expectNoEvents()
+        }
+    }
+
+    @Test fun unknownJobShowsError() = runTest {
+        val projects = InMemoryProjectRepository(emptyList(), latencyMs = 0)
+        val vm = ProcessingViewModel("missing", FakeEditJobRepository(projects, backgroundScope))
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.error)
+    }
+}

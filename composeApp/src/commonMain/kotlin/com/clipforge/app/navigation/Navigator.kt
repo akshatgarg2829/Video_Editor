@@ -1,18 +1,22 @@
 package com.clipforge.app.navigation
 
-import androidx.compose.runtime.mutableStateListOf
-import com.clipforge.app.data.EditType
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import com.clipforge.app.domain.model.EditType
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/** Every destination in the app. */
+/** Every destination in the app, with the arguments it needs. */
 sealed interface Screen {
     data object Onboarding : Screen
     data object Login : Screen
     data object Dashboard : Screen
-    data object NewProject : Screen
-    data class AiSettings(val type: EditType) : Screen
-    data object Processing : Screen
-    data object Editor : Screen
-    data object Export : Screen
+    data class NewProject(val preset: EditType? = null) : Screen
+    data class AiSettings(val type: EditType, val mediaId: String) : Screen
+    data class Processing(val jobId: String) : Screen
+    data class Editor(val projectId: String) : Screen
+    data class Export(val projectId: String) : Screen
     data object Projects : Screen
     data object Reports : Screen
     data object Profile : Screen
@@ -24,36 +28,77 @@ enum class Tab(val screen: Screen) {
     Projects(Screen.Projects),
     Reports(Screen.Reports),
     Profile(Screen.Profile),
+    ;
+
+    companion object {
+        fun of(screen: Screen): Tab? = entries.firstOrNull { it.screen == screen }
+    }
 }
 
 /**
- * A tiny back-stack navigator, kept dependency-free so it works the same on
- * Android and iOS. Swap for a navigation library later if needed.
+ * One screen on the back stack. It owns a [ViewModelStore], so a screen's
+ * ViewModels live exactly as long as the screen is on the stack and are
+ * cleared when it is popped.
+ */
+class BackStackEntry internal constructor(val id: Long, val screen: Screen) : ViewModelStoreOwner {
+    override val viewModelStore: ViewModelStore = ViewModelStore()
+}
+
+/**
+ * A small, dependency-free back-stack navigator shared by Android and iOS.
+ * It is plain Kotlin (StateFlow, no Compose), so it is unit-tested directly.
  */
 class Navigator(start: Screen) {
-    private val stack = mutableStateListOf(start)
+    private var nextId = 0L
+    private val _backStack = MutableStateFlow(listOf(entry(start)))
+    val backStack: StateFlow<List<BackStackEntry>> = _backStack.asStateFlow()
 
-    val current: Screen get() = stack.last()
-    val canGoBack: Boolean get() = stack.size > 1
+    val current: BackStackEntry get() = _backStack.value.last()
+    val canGoBack: Boolean get() = _backStack.value.size > 1
 
     fun push(screen: Screen) {
-        stack.add(screen)
+        _backStack.value = _backStack.value + entry(screen)
     }
 
-    fun back() {
-        if (canGoBack) stack.removeAt(stack.lastIndex)
+    /** Returns false when already at the root. */
+    fun back(): Boolean {
+        val stack = _backStack.value
+        if (stack.size <= 1) return false
+        _backStack.value = stack.dropLast(1)
+        stack.last().viewModelStore.clear()
+        return true
     }
 
-    /** Clears history, e.g. after login or logout. */
+    /** Clears history and starts again at [screen], e.g. after login or logout. */
     fun reset(screen: Screen) {
-        stack.clear()
-        stack.add(screen)
+        val old = _backStack.value
+        _backStack.value = listOf(entry(screen))
+        old.forEach { it.viewModelStore.clear() }
     }
 
-    /** Tabs keep Home at the root so Back always returns to the dashboard. */
+    /**
+     * Tabs keep Home at the root, so Back from any tab returns to the dashboard.
+     * The dashboard entry (and its ViewModel) is reused when it is already the root.
+     */
     fun selectTab(tab: Tab) {
-        stack.clear()
-        stack.add(Screen.Dashboard)
-        if (tab != Tab.Home) stack.add(tab.screen)
+        val stack = _backStack.value
+        val root = stack.first().takeIf { it.screen == Screen.Dashboard } ?: entry(Screen.Dashboard)
+        val newStack = if (tab == Tab.Home) listOf(root) else listOf(root, entry(tab.screen))
+        _backStack.value = newStack
+        stack.filter { it !in newStack }.forEach { it.viewModelStore.clear() }
     }
+
+    /** Replaces the current screen, e.g. Processing → Editor, so Back skips the finished step. */
+    fun replace(screen: Screen) {
+        val stack = _backStack.value
+        _backStack.value = stack.dropLast(1) + entry(screen)
+        stack.last().viewModelStore.clear()
+    }
+
+    /** Releases every screen's ViewModels; call when the app's root is destroyed. */
+    fun clear() {
+        _backStack.value.forEach { it.viewModelStore.clear() }
+    }
+
+    private fun entry(screen: Screen) = BackStackEntry(nextId++, screen)
 }
