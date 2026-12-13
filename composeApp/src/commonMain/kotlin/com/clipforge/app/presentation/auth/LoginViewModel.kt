@@ -6,6 +6,7 @@ import com.clipforge.app.domain.usecase.CredentialError
 import com.clipforge.app.domain.usecase.LoginResult
 import com.clipforge.app.domain.usecase.LoginUseCase
 import com.clipforge.app.domain.usecase.ValidateCredentialsUseCase
+import com.clipforge.app.domain.usecase.ValidateSignUpUseCase
 import com.clipforge.app.presentation.common.MviViewModel
 import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.launch
@@ -23,7 +24,7 @@ class LoginViewModel(
             LoginEvent.Submit -> submit()
             is LoginEvent.ContinueWith -> continueWith(event)
             LoginEvent.ForgotPassword -> sendEffect(LoginEffect.ShowMessage(Strings.Login.FORGOT_PASSWORD_SOON))
-            LoginEvent.SignUp -> sendEffect(LoginEffect.ShowMessage(Strings.Login.SIGN_UP_SOON))
+            LoginEvent.SignUp -> sendEffect(LoginEffect.NavigateToSignUp)
         }
     }
 
@@ -65,6 +66,8 @@ class LoginViewModel(
 }
 
 internal fun CredentialError.message(): String = when (this) {
+    CredentialError.NameBlank -> Strings.SignUp.ERROR_NAME_BLANK
+    CredentialError.NameTooLong -> Strings.SignUp.errorNameTooLong(ValidateSignUpUseCase.MAX_NAME_LENGTH)
     CredentialError.EmailBlank -> Strings.Login.ERROR_EMAIL_BLANK
     CredentialError.EmailInvalid -> Strings.Login.ERROR_EMAIL_INVALID
     CredentialError.PasswordBlank -> Strings.Login.ERROR_PASSWORD_BLANK

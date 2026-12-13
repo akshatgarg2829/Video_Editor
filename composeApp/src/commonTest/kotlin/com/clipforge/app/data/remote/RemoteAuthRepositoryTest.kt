@@ -170,4 +170,33 @@ class RemoteAuthRepositoryTest {
         assertEquals(Strings.Errors.providerNotAvailable(AuthProvider.Google.label), result.exceptionOrNull()?.message)
         assertTrue(requests.isEmpty())
     }
+
+    // ---------------------------------------------------------------- Sign-up
+
+    @Test
+    fun signUpSendsNameEmailAndPasswordAndSignsIn() = runTest {
+        val repo = repository { json(HttpStatusCode.Created, successBody) }
+
+        val result = repo.register("Asha Rao", "asha@clipforge.ai", "Clipforge@123")
+
+        assertEquals(User("usr_1", "Asha Rao", "asha@clipforge.ai"), result.getOrNull())
+        assertEquals("header.payload.signature", tokens.accessToken)
+        val request = requests.single()
+        assertEquals("http://test.local:8080/api/v1/auth/register", request.url.toString())
+        val sent = Json.decodeFromString<RegisterRequestDto>(request.body.toByteArray().decodeToString())
+        assertEquals(RegisterRequestDto("Asha Rao", "asha@clipforge.ai", "Clipforge@123"), sent)
+    }
+
+    @Test
+    fun signUpWithAUsedEmailShowsEmailTakenMessage() = runTest {
+        val repo = repository {
+            json(HttpStatusCode.Conflict, """{"code":"EMAIL_TAKEN","message":"An account with this email already exists."}""")
+        }
+
+        val result = repo.register("Asha Rao", "asha@clipforge.ai", "Clipforge@123")
+
+        assertEquals(Strings.Errors.EMAIL_TAKEN, result.exceptionOrNull()?.message)
+        assertNull(repo.currentUser.value)
+        assertNull(tokens.accessToken)
+    }
 }

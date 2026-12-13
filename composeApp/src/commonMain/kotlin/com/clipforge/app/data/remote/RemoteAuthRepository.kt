@@ -23,8 +23,16 @@ class RemoteAuthRepository(
     private val user = MutableStateFlow<User?>(null)
     override val currentUser: StateFlow<User?> = user.asStateFlow()
 
-    override suspend fun login(email: String, password: String): Result<User> = try {
-        val response = api.login(email, password)
+    override suspend fun login(email: String, password: String): Result<User> =
+        signIn { api.login(email, password) }
+
+    /** Sign-up answers like login (token + user), so the new user is signed in straight away. */
+    override suspend fun register(name: String, email: String, password: String): Result<User> =
+        signIn { api.register(name, email, password) }
+
+    /** Calls the API, then keeps the token and the user. */
+    private suspend fun signIn(call: suspend () -> LoginResponseDto): Result<User> = try {
+        val response = call()
         tokens.accessToken = response.accessToken
         val signedIn = response.user.toDomain()
         user.value = signedIn

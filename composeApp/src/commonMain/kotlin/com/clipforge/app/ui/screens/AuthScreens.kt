@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Visibility
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +59,10 @@ import com.clipforge.app.presentation.auth.LoginEffect
 import com.clipforge.app.presentation.auth.LoginEvent
 import com.clipforge.app.presentation.auth.LoginUiState
 import com.clipforge.app.presentation.auth.LoginViewModel
+import com.clipforge.app.presentation.auth.SignUpEffect
+import com.clipforge.app.presentation.auth.SignUpEvent
+import com.clipforge.app.presentation.auth.SignUpUiState
+import com.clipforge.app.presentation.auth.SignUpViewModel
 import com.clipforge.app.strings.Strings
 import com.clipforge.app.ui.components.CfTextField
 import com.clipforge.app.ui.components.CollectEffects
@@ -162,12 +168,13 @@ private fun FeatureChip(text: String, icon: ImageVector, color: Color, modifier:
 // ---------------------------------------------------------------- Login
 
 @Composable
-fun LoginRoute(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
+fun LoginRoute(viewModel: LoginViewModel, onLoggedIn: () -> Unit, onSignUp: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             LoginEffect.NavigateToDashboard -> onLoggedIn()
+            LoginEffect.NavigateToSignUp -> onSignUp()
             is LoginEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }
@@ -264,6 +271,113 @@ fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Text(Strings.Login.NO_ACCOUNT, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
             LinkText(Strings.Login.SIGN_UP, { onEvent(LoginEvent.SignUp) }, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Sign-up
+
+@Composable
+fun SignUpRoute(viewModel: SignUpViewModel, onSignedUp: () -> Unit, onLogIn: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    CollectEffects(viewModel.effects) { effect ->
+        when (effect) {
+            SignUpEffect.NavigateToDashboard -> onSignedUp()
+            SignUpEffect.NavigateToLogin -> onLogIn()
+        }
+    }
+    SignUpScreen(state, viewModel::onEvent)
+}
+
+@Composable
+fun SignUpScreen(state: SignUpUiState, onEvent: (SignUpEvent) -> Unit) {
+    val focus = LocalFocusManager.current
+    val emailField = remember { FocusRequester() }
+    val passwordField = remember { FocusRequester() }
+    val submit = {
+        focus.clearFocus()
+        onEvent(SignUpEvent.Submit)
+    }
+    ScreenColumn(spacing = 18.dp) {
+        Box(
+            Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(CfBrush.BrandDiagonal),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(Strings.SignUp.TITLE, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp), color = CfColors.TextPrimary)
+            Text(Strings.SignUp.SUBTITLE, style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldLabel(Strings.SignUp.NAME)
+            CfTextField(
+                value = state.name,
+                onValueChange = { onEvent(SignUpEvent.NameChanged(it)) },
+                placeholder = Strings.SignUp.NAME_PLACEHOLDER,
+                leadingIcon = Icons.Rounded.Person,
+                capitalization = KeyboardCapitalization.Words,
+                error = state.nameError,
+                enabled = !state.isLoading,
+                imeAction = ImeAction.Next,
+                onImeAction = { emailField.requestFocus() },
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldLabel(Strings.Login.EMAIL)
+            CfTextField(
+                value = state.email,
+                onValueChange = { onEvent(SignUpEvent.EmailChanged(it)) },
+                placeholder = Strings.Login.EMAIL_PLACEHOLDER,
+                leadingIcon = Icons.Rounded.Email,
+                modifier = Modifier.focusRequester(emailField),
+                keyboardType = KeyboardType.Email,
+                error = state.emailError,
+                enabled = !state.isLoading,
+                imeAction = ImeAction.Next,
+                onImeAction = { passwordField.requestFocus() },
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldLabel(Strings.Login.PASSWORD)
+            CfTextField(
+                value = state.password,
+                onValueChange = { onEvent(SignUpEvent.PasswordChanged(it)) },
+                placeholder = Strings.Login.PASSWORD_PLACEHOLDER,
+                leadingIcon = Icons.Rounded.Lock,
+                modifier = Modifier.focusRequester(passwordField),
+                keyboardType = KeyboardType.Password,
+                error = state.passwordError,
+                enabled = !state.isLoading,
+                // Keyboard "Done" creates the account.
+                imeAction = ImeAction.Done,
+                onImeAction = submit,
+                visualTransformation = if (state.passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                trailing = {
+                    IconButton(onClick = { onEvent(SignUpEvent.TogglePasswordVisibility) }) {
+                        Icon(
+                            if (state.passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (state.passwordVisible) Strings.Login.HIDE_PASSWORD else Strings.Login.SHOW_PASSWORD,
+                            tint = CfColors.TextSecondary,
+                        )
+                    }
+                },
+            )
+        }
+
+        ErrorText(state.formError)
+        PrimaryButton(Strings.SignUp.CREATE_ACCOUNT, submit, loading = state.isLoading)
+        Text(
+            Strings.SignUp.TERMS,
+            style = MaterialTheme.typography.bodySmall,
+            color = CfColors.TextSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text(Strings.SignUp.HAVE_ACCOUNT, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
+            LinkText(Strings.SignUp.LOG_IN, { onEvent(SignUpEvent.LogIn) }, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

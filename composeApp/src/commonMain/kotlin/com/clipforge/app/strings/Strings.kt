@@ -162,6 +162,9 @@ object Strings {
         const val WRONG_CREDENTIALS = "Wrong email or password."
         const val LOGIN_FAILED = "Couldn't log in. Try again."
         const val SIGN_IN_FAILED = "Couldn't sign in."
+        const val SIGN_UP_FAILED = "Couldn't create your account. Try again."
+        const val REQUEST_FAILED = "Something went wrong. Please try again."
+        const val EMAIL_TAKEN = "An account with this email already exists. Try logging in."
         const val PROJECT_GONE = "This project no longer exists."
         const val EXPORT_FAILED = "Export failed. Try again."
         const val JOB_LOST = "Lost track of this edit."
@@ -199,12 +202,25 @@ object Strings {
         const val NO_ACCOUNT = "Don't have an account?"
         const val SIGN_UP = "Sign up"
         const val FORGOT_PASSWORD_SOON = "Password reset arrives with the backend."
-        const val SIGN_UP_SOON = "Sign-up is coming soon. For now, log in with demo@clipforge.ai and Clipforge@123."
 
         const val ERROR_EMAIL_BLANK = "Enter your email"
         const val ERROR_EMAIL_INVALID = "Enter a valid email, like you@example.com"
         const val ERROR_PASSWORD_BLANK = "Enter your password"
         fun errorPasswordTooShort(min: Int) = "Password must be at least $min characters"
+    }
+
+    object SignUp {
+        const val TITLE = "Create your account"
+        const val SUBTITLE = "Start editing with ${App.NAME} in a minute."
+        const val NAME = "Name"
+        const val NAME_PLACEHOLDER = "Your name"
+        const val CREATE_ACCOUNT = "Create account"
+        const val HAVE_ACCOUNT = "Already have an account?"
+        const val LOG_IN = "Log in"
+        const val TERMS = "By creating an account you agree to the Terms and Privacy Policy."
+
+        const val ERROR_NAME_BLANK = "Enter your name"
+        fun errorNameTooLong(max: Int) = "Name must be $max characters or fewer"
     }
 
     object Dashboard {

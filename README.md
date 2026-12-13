@@ -11,7 +11,7 @@ login → dashboard → upload → AI settings → AI processing → editor → 
 The backend is simulated by in-memory fake repositories (with realistic delays), so every button works; swapping in the real API later only touches `data/` and `di/`.
 
 Login uses the real API in `server/`, so start the server first (`./gradlew :server:run`), then log in with
-`demo@clipforge.ai` / `Clipforge@123`. The rest of the app still runs on sample data. See "Connecting the app to the server" below.
+`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). The rest of the app still runs on sample data. See "Connecting the app to the server" below.
 
 | # | Screen | ViewModel | UI |
 |---|--------|-----------|----|
@@ -48,7 +48,7 @@ UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  �
 
 ## Tests
 
-124 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
+145 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
 
 ```bash
 ./gradlew :composeApp:testDebugUnitTest

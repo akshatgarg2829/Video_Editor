@@ -13,6 +13,14 @@ data class LoginRequestDto(
 )
 
 @Serializable
+data class RegisterRequestDto(
+    val name: String,
+    val email: String,
+    val password: String,
+)
+
+/** Reply to both login (200) and sign-up (201). */
+@Serializable
 data class LoginResponseDto(
     val accessToken: String,
     val tokenType: String,
@@ -39,6 +47,7 @@ data class ApiErrorDto(
 object ApiErrorCodes {
     const val VALIDATION_FAILED = "VALIDATION_FAILED"
     const val INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
+    const val EMAIL_TAKEN = "EMAIL_TAKEN"
     const val TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
 }
 

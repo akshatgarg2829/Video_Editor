@@ -23,6 +23,9 @@ import com.clipforge.app.domain.usecase.ExportOutcome
 import com.clipforge.app.domain.usecase.FilterProjectsUseCase
 import com.clipforge.app.domain.usecase.LoginResult
 import com.clipforge.app.domain.usecase.LoginUseCase
+import com.clipforge.app.domain.usecase.SignUpResult
+import com.clipforge.app.domain.usecase.SignUpUseCase
+import com.clipforge.app.domain.usecase.ValidateSignUpUseCase
 import com.clipforge.app.domain.usecase.StartAiEditUseCase
 import com.clipforge.app.domain.usecase.StartEditResult
 import com.clipforge.app.domain.usecase.ValidateCredentialsUseCase
@@ -79,6 +82,50 @@ class LoginUseCaseTest {
         val auth = RecordingAuthRepository(loginResult = Result.failure<User>(IllegalArgumentException(Strings.Errors.WRONG_CREDENTIALS)))
         val result = LoginUseCase(auth)("you@example.com", "password1")
         assertEquals(LoginResult.Failure(Strings.Errors.WRONG_CREDENTIALS), result)
+    }
+}
+
+class ValidateSignUpUseCaseTest {
+    private val validate = ValidateSignUpUseCase()
+
+    @Test fun validInputHasNoErrors() {
+        assertTrue(validate("Ravi", "ravi@example.com", "secret-123").isValid)
+    }
+
+    @Test fun blankNameIsAnError() {
+        assertEquals(CredentialError.NameBlank, validate("   ", "ravi@example.com", "secret-123").name)
+    }
+
+    @Test fun nameLongerThanTheServerAllowsIsAnError() {
+        val long = "a".repeat(ValidateSignUpUseCase.MAX_NAME_LENGTH + 1)
+        assertEquals(CredentialError.NameTooLong, validate(long, "ravi@example.com", "secret-123").name)
+    }
+
+    @Test fun usesTheSameEmailAndPasswordRulesAsLogin() {
+        val errors = validate("Ravi", "nope", "short")
+        assertEquals(CredentialError.EmailInvalid, errors.email)
+        assertEquals(CredentialError.PasswordTooShort, errors.password)
+    }
+}
+
+class SignUpUseCaseTest {
+    @Test fun invalidInputDoesNotCallRepository() = runTest {
+        val auth = RecordingAuthRepository()
+        assertIs<SignUpResult.Invalid>(SignUpUseCase(auth)("", "bad", "123"))
+        assertTrue(auth.registerCalls.isEmpty())
+    }
+
+    @Test fun successTrimsNameAndEmail() = runTest {
+        val auth = RecordingAuthRepository()
+        val result = SignUpUseCase(auth)(" Ravi ", " ravi@example.com ", "secret-123")
+        assertIs<SignUpResult.Success>(result)
+        assertEquals(Triple("Ravi", "ravi@example.com", "secret-123"), auth.registerCalls.single())
+    }
+
+    @Test fun repositoryFailureBecomesFailure() = runTest {
+        val auth = RecordingAuthRepository(loginResult = Result.failure<User>(IllegalStateException(Strings.Errors.EMAIL_TAKEN)))
+        val result = SignUpUseCase(auth)("Ravi", "ravi@example.com", "secret-123")
+        assertEquals(SignUpResult.Failure(Strings.Errors.EMAIL_TAKEN), result)
     }
 }
 

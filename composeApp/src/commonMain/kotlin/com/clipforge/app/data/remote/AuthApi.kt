@@ -22,6 +22,13 @@ class AuthApi(private val client: HttpClient) {
         }
     }
 
+    /** `POST /api/v1/auth/register` */
+    suspend fun register(name: String, email: String, password: String): LoginResponseDto = call {
+        client.post("${ApiConfig.API_PREFIX}/auth/register") {
+            setBody(RegisterRequestDto(name = name, email = email, password = password))
+        }
+    }
+
     /** Runs a request and turns every kind of failure into an [ApiException]. */
     private suspend inline fun <reified T> call(request: () -> HttpResponse): T {
         val response = try {
@@ -52,10 +59,11 @@ class AuthApi(private val client: HttpClient) {
 
     private fun messageFor(status: Int, error: ApiErrorDto?): String = when {
         error?.code == ApiErrorCodes.INVALID_CREDENTIALS || status == 401 -> Strings.Errors.WRONG_CREDENTIALS
+        error?.code == ApiErrorCodes.EMAIL_TAKEN || status == 409 -> Strings.Errors.EMAIL_TAKEN
         error?.code == ApiErrorCodes.TOO_MANY_REQUESTS || status == 429 -> Strings.Errors.TOO_MANY_ATTEMPTS
         error?.code == ApiErrorCodes.VALIDATION_FAILED ->
             error.fieldErrors?.values?.firstOrNull() ?: error.message
         status >= 500 -> Strings.Errors.SERVER_ERROR
-        else -> error?.message ?: Strings.Errors.LOGIN_FAILED
+        else -> error?.message ?: Strings.Errors.REQUEST_FAILED
     }
 }

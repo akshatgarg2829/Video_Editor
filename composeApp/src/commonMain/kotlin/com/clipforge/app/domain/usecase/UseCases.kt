@@ -23,7 +23,7 @@ import kotlin.math.ceil
 
 // ----------------------------------------------------------------- Login
 
-enum class CredentialError { EmailBlank, EmailInvalid, PasswordBlank, PasswordTooShort }
+enum class CredentialError { NameBlank, NameTooLong, EmailBlank, EmailInvalid, PasswordBlank, PasswordTooShort }
 
 data class CredentialErrors(val email: CredentialError? = null, val password: CredentialError? = null) {
     val isValid: Boolean get() = email == null && password == null
@@ -65,6 +65,56 @@ class LoginUseCase(
         return auth.login(email.trim(), password).fold(
             onSuccess = { LoginResult.Success(it) },
             onFailure = { LoginResult.Failure(it.message ?: Strings.Errors.LOGIN_FAILED) },
+        )
+    }
+}
+
+// ---------------------------------------------------------------- Sign-up
+
+data class SignUpErrors(
+    val name: CredentialError? = null,
+    val email: CredentialError? = null,
+    val password: CredentialError? = null,
+) {
+    val isValid: Boolean get() = name == null && email == null && password == null
+}
+
+/** Same rules as the server, checked on the phone first so obvious mistakes need no network trip. */
+class ValidateSignUpUseCase(private val credentials: ValidateCredentialsUseCase = ValidateCredentialsUseCase()) {
+    operator fun invoke(name: String, email: String, password: String): SignUpErrors {
+        val emailAndPassword = credentials(email, password)
+        return SignUpErrors(
+            name = when {
+                name.isBlank() -> CredentialError.NameBlank
+                name.trim().length > MAX_NAME_LENGTH -> CredentialError.NameTooLong
+                else -> null
+            },
+            email = emailAndPassword.email,
+            password = emailAndPassword.password,
+        )
+    }
+
+    companion object {
+        const val MAX_NAME_LENGTH = 100
+    }
+}
+
+sealed interface SignUpResult {
+    data class Success(val user: User) : SignUpResult
+    data class Invalid(val errors: SignUpErrors) : SignUpResult
+    data class Failure(val message: String) : SignUpResult
+}
+
+class SignUpUseCase(
+    private val auth: AuthRepository,
+    private val validate: ValidateSignUpUseCase = ValidateSignUpUseCase(),
+) {
+    suspend operator fun invoke(name: String, email: String, password: String): SignUpResult {
+        val errors = validate(name, email, password)
+        if (!errors.isValid) return SignUpResult.Invalid(errors)
+        return auth.register(name.trim(), email.trim(), password).fold(
+            onSuccess = { SignUpResult.Success(it) },
+            onFailure = { SignUpResult.Failure(it.message ?: Strings.Errors.SIGN_UP_FAILED) },
         )
     }
 }

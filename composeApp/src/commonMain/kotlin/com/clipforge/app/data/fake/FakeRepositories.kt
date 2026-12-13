@@ -57,6 +57,16 @@ class FakeAuthRepository(private val latencyMs: Long = 700) : AuthRepository {
         return Result.success(signedIn)
     }
 
+    override suspend fun register(name: String, email: String, password: String): Result<User> {
+        delay(latencyMs)
+        if (email.equals(SampleData.user.email, ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException(Strings.Errors.EMAIL_TAKEN))
+        }
+        val signedIn = SampleData.user.copy(name = name, email = email)
+        user.value = signedIn
+        return Result.success(signedIn)
+    }
+
     override suspend fun loginWith(provider: AuthProvider): Result<User> {
         delay(latencyMs)
         user.value = SampleData.user

@@ -27,3 +27,13 @@ Content-Type: application/json
   "email": "not-an-email",
   "password": ""
 }
+
+### Sign up a new account (201; run twice to see 409)
+POST http://localhost:8080/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "name": "Ravi Kumar",
+  "email": "ravi@example.com",
+  "password": "secret-123"
+}

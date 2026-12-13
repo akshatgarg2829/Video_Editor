@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 sealed interface Screen {
     data object Onboarding : Screen
     data object Login : Screen
+    data object SignUp : Screen
     data object Dashboard : Screen
     data class NewProject(val preset: EditType? = null) : Screen
     data class AiSettings(val type: EditType, val mediaId: String) : Screen

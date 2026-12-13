@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipforge.app.di.AppContainer
 import com.clipforge.app.domain.usecase.ExportAndPublishUseCase
 import com.clipforge.app.domain.usecase.LoginUseCase
+import com.clipforge.app.domain.usecase.SignUpUseCase
 import com.clipforge.app.domain.usecase.StartAiEditUseCase
 import com.clipforge.app.navigation.BackStackEntry
 import com.clipforge.app.navigation.Navigator
@@ -29,6 +30,7 @@ import com.clipforge.app.platform.currentHourOfDay
 import com.clipforge.app.presentation.aisettings.AiSettingsViewModel
 import com.clipforge.app.presentation.app.AppViewModel
 import com.clipforge.app.presentation.auth.LoginViewModel
+import com.clipforge.app.presentation.auth.SignUpViewModel
 import com.clipforge.app.presentation.dashboard.DashboardViewModel
 import com.clipforge.app.presentation.editor.EditorViewModel
 import com.clipforge.app.presentation.export.ExportViewModel
@@ -45,6 +47,7 @@ import com.clipforge.app.ui.screens.DashboardRoute
 import com.clipforge.app.ui.screens.EditorRoute
 import com.clipforge.app.ui.screens.ExportRoute
 import com.clipforge.app.ui.screens.LoginRoute
+import com.clipforge.app.ui.screens.SignUpRoute
 import com.clipforge.app.ui.screens.NewProjectRoute
 import com.clipforge.app.ui.screens.OnboardingScreen
 import com.clipforge.app.ui.screens.ProcessingRoute
@@ -92,13 +95,21 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
 
     when (val screen = entry.screen) {
         Screen.Onboarding -> OnboardingScreen(
-            onGetStarted = { nav.push(Screen.Login) },
+            onGetStarted = { nav.push(Screen.SignUp) },
             onHaveAccount = { nav.push(Screen.Login) },
         )
 
         Screen.Login -> LoginRoute(
             viewModel = viewModel(entry) { LoginViewModel(LoginUseCase(c.authRepository), c.authRepository) },
             onLoggedIn = { nav.reset(Screen.Dashboard) },
+            // replace (not push): Login and Sign-up swap places, so Back returns to the welcome screen.
+            onSignUp = { nav.replace(Screen.SignUp) },
+        )
+
+        Screen.SignUp -> SignUpRoute(
+            viewModel = viewModel(entry) { SignUpViewModel(SignUpUseCase(c.authRepository)) },
+            onSignedUp = { nav.reset(Screen.Dashboard) },
+            onLogIn = { nav.replace(Screen.Login) },
         )
 
         is Screen.NewProject -> NewProjectRoute(

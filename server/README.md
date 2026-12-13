@@ -1,8 +1,8 @@
 # Clipforge API (server)
 
 The backend for the Clipforge app, written in Kotlin with [Ktor](https://ktor.io).
-Right now it has one real endpoint: **login**, with users stored in a **PostgreSQL**
-database. It is written to be read and learned from, so every file is small and commented.
+Right now it has two endpoints, **sign-up** and **login**, with users stored in a
+**PostgreSQL** database. It is written to be read and learned from, so every file is small and commented.
 
 ## Set up the database (once)
 
@@ -103,6 +103,29 @@ See your data in pgAdmin: *Servers → PostgreSQL → Databases → clipforge �
 Tables → users*, right-click → **View/Edit Data → All Rows**. The password column holds a
 bcrypt hash, never the password.
 
+## Try the sign-up API
+
+```bash
+curl -X POST http://localhost:8080/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Ravi Kumar","email":"ravi@example.com","password":"secret-123"}'
+```
+
+| Status | Body / `code` | When |
+|---|---|---|
+| **201 Created** | Same as a login: `accessToken`, `user`... The new user is logged in straight away. | Account created |
+| 400 | `VALIDATION_FAILED` + `fieldErrors` | Empty name, bad email, password shorter than 8 or longer than 72 characters |
+| 409 Conflict | `EMAIL_TAKEN` | An account with this email already exists (any upper/lower case) |
+| 429 | `TOO_MANY_REQUESTS` | More than 5 sign-ups in 60 seconds from the same address |
+
+Rules worth knowing:
+- The name is trimmed and the email is lowercased before saving.
+- The duplicate check happens twice: once in `AuthService` (quick, gives a clear answer) and
+  once by the database's `UNIQUE` rule on `users.email` (catches two sign-ups at the same
+  moment). `DatabaseUserRepository` turns the database's "unique violation" error (SQL code
+  `23505`) into `EmailAlreadyRegisteredException`.
+- New user ids look like `usr_8bd55ede98ff48cd8425130f4b861fd5` (a random UUID).
+
 ## How a request flows through the code
 
 ```
@@ -132,8 +155,8 @@ so each can be tested and replaced on its own.
 | `Application.kt` | `main()` starts the server; `module()` installs plugins, wires the objects together, adds routes |
 | `config/AppConfig.kt` | All settings, read from environment variables |
 | `auth/AuthModels.kt` | `User` (stored, has the hash) and the JSON DTOs `LoginRequest`, `LoginResponse`, `UserDto` |
-| `auth/LoginResult.kt` | Sealed result: `Success`, `InvalidInput`, `InvalidCredentials` |
-| `auth/AuthService.kt` | The login rules |
+| `auth/LoginResult.kt` | Sealed results: `LoginResult` and `RegisterResult` (`Success`, `InvalidInput`, `EmailTaken`) |
+| `auth/AuthService.kt` | The login and sign-up rules |
 | `auth/UserRepository.kt` | Interface + in-memory implementation (used in unit tests) |
 | `auth/DatabaseUserRepository.kt` | Reads and saves users in the `users` table |
 | `auth/DemoUser.kt` | Adds the demo account on start if it's missing |
@@ -143,7 +166,7 @@ so each can be tested and replaced on its own.
 | `auth/PasswordHasher.kt` | bcrypt hashing |
 | `auth/TokenService.kt` | JWT creation |
 | `routes/Routing.kt` | The URL map (`/health`, `/api/v1/...`) |
-| `routes/AuthRoutes.kt` | `POST /api/v1/auth/login` |
+| `routes/AuthRoutes.kt` | `POST /api/v1/auth/login` and `POST /api/v1/auth/register` |
 | `routes/ApiError.kt` | The shared error JSON and error codes |
 | `plugins/*.kt` | JSON, request logging, error pages, rate limiting |
 
@@ -204,7 +227,7 @@ setting when we connect it.
 ## Not done yet (next lessons)
 
 1. A protected endpoint (`GET /api/v1/auth/me`) that **checks** the token.
-2. Sign-up (`POST /api/v1/auth/register`), saving new users in the database.
+2. Keep users logged in after restarting the app (save the token on the phone).
 3. Refresh tokens, so users stay logged in longer than an hour.
 4. Connecting the app's login screen to this API.
 

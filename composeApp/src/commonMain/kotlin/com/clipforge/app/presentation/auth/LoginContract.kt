@@ -29,5 +29,6 @@ sealed interface LoginEvent {
 
 sealed interface LoginEffect {
     data object NavigateToDashboard : LoginEffect
+    data object NavigateToSignUp : LoginEffect
     data class ShowMessage(val message: String) : LoginEffect
 }

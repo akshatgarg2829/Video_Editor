@@ -17,10 +17,16 @@ class RecordingAuthRepository(
     private val user = MutableStateFlow(signedIn)
     override val currentUser: StateFlow<User?> = user
     val loginCalls = mutableListOf<Pair<String, String>>()
+    val registerCalls = mutableListOf<Triple<String, String, String>>()
     var logoutCalls = 0
 
     override suspend fun login(email: String, password: String): Result<User> {
         loginCalls += email to password
+        return loginResult.onSuccess { user.value = it }
+    }
+
+    override suspend fun register(name: String, email: String, password: String): Result<User> {
+        registerCalls += Triple(name, email, password)
         return loginResult.onSuccess { user.value = it }
     }
 

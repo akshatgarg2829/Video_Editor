@@ -107,4 +107,12 @@ class LoginViewModelTest {
             assertIs<LoginEffect.ShowMessage>(awaitItem())
         }
     }
+
+    @Test fun signUpLinkOpensSignUp() = runTest {
+        val vm = vm()
+        vm.effects.test {
+            vm.onEvent(LoginEvent.SignUp)
+            assertEquals(LoginEffect.NavigateToSignUp, awaitItem())
+        }
+    }
 }

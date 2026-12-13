@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
 interface AuthRepository {
     val currentUser: StateFlow<User?>
     suspend fun login(email: String, password: String): Result<User>
+    /** Creates an account and signs the new user in. */
+    suspend fun register(name: String, email: String, password: String): Result<User>
     suspend fun loginWith(provider: AuthProvider): Result<User>
     suspend fun logout()
 }

@@ -33,6 +33,12 @@ class FakeAuthRepositoryTest {
         assertNull(auth.currentUser.value)
     }
 
+    @Test fun registerSignsInWithTheGivenName() = runTest {
+        val auth = FakeAuthRepository(latencyMs = 0)
+        assertEquals("Ravi", auth.register("Ravi", "ravi@example.com", "secret-123").getOrNull()?.name)
+        assertEquals("ravi@example.com", auth.currentUser.value?.email)
+    }
+
     @Test fun wrongPasswordAccountFails() = runTest {
         val auth = FakeAuthRepository(latencyMs = 0)
         assertTrue(auth.login(SampleData.WRONG_PASSWORD_EMAIL, "password1").isFailure)
