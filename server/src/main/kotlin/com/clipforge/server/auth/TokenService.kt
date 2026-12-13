@@ -9,7 +9,8 @@ import java.util.Date
 /** An access token plus how many seconds it stays valid. */
 data class AccessToken(val value: String, val expiresInSeconds: Long)
 
-/** Creates the token the app sends with every later request ("I am this user"). */
+/** Creates the token the app sends with every later request ("I am this user").
+ * Checking incoming tokens is done by the Authentication plugin (see plugins/Security.kt). */
 interface TokenService {
     fun createAccessToken(user: User): AccessToken
 }

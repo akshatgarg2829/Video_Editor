@@ -40,6 +40,14 @@ class DatabaseUserRepositoryTest {
     }
 
     @Test
+    fun `saved user can be found by id`() = runBlocking<Unit> {
+        repository.create(asha)
+
+        assertEquals("Asha Rao", repository.findById("usr_1")?.name)
+        assertNull(repository.findById("usr_unknown"))
+    }
+
+    @Test
     fun `unknown email finds nobody`() = runBlocking<Unit> {
         assertNull(repository.findByEmail("nobody@clipforge.ai"))
     }

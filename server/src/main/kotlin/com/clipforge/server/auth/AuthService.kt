@@ -90,6 +90,14 @@ class AuthService(
         return RegisterResult.Success(signedInResponse(user))
     }
 
+    // ---------------------------------------------------------------- Current user
+
+    /**
+     * The user a valid token belongs to, or null if that account no longer exists.
+     * The token itself was already checked by the Authentication plugin before we get here.
+     */
+    suspend fun currentUser(userId: String): UserDto? = users.findById(userId)?.toDto()
+
     // ---------------------------------------------------------------- Helpers
 
     private fun signedInResponse(user: User): LoginResponse {

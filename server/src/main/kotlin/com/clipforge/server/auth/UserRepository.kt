@@ -11,6 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
 interface UserRepository {
     suspend fun findByEmail(email: String): User?
 
+    suspend fun findById(id: String): User?
+
     /**
      * Saves a new user. Emails are stored in lowercase.
      * @throws EmailAlreadyRegisteredException if the email is already used.
@@ -29,6 +31,8 @@ class InMemoryUserRepository(users: List<User> = emptyList()) : UserRepository {
     }
 
     override suspend fun findByEmail(email: String): User? = usersByEmail[email.lowercase()]
+
+    override suspend fun findById(id: String): User? = usersByEmail.values.firstOrNull { it.id == id }
 
     override suspend fun create(user: User): User {
         val stored = user.copy(email = user.email.lowercase())

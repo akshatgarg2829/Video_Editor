@@ -19,6 +19,7 @@ object ErrorCodes {
     const val VALIDATION_FAILED = "VALIDATION_FAILED"
     const val INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     const val EMAIL_TAKEN = "EMAIL_TAKEN"
+    const val UNAUTHORIZED = "UNAUTHORIZED"
     const val INVALID_BODY = "INVALID_BODY"
     const val TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
     const val NOT_FOUND = "NOT_FOUND"

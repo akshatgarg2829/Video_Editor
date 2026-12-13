@@ -8,11 +8,16 @@ import com.clipforge.server.auth.RegisterResult
 import com.clipforge.server.plugins.LoginRateLimit
 import com.clipforge.server.plugins.RegisterRateLimit
 import io.ktor.http.HttpStatusCode
+import com.clipforge.server.plugins.JWT_AUTH
+import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.jwt.JWTPrincipal
+import io.ktor.server.auth.principal
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingCall
+import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
@@ -40,6 +45,23 @@ fun Route.authRoutes(authService: AuthService) {
                             HttpStatusCode.Unauthorized,
                             ApiError(ErrorCodes.INVALID_CREDENTIALS, "Incorrect email or password."),
                         )
+                }
+            }
+        }
+
+        // Everything inside authenticate { } needs a valid token (see plugins/Security.kt).
+        authenticate(JWT_AUTH) {
+            // GET /api/v1/auth/me  →  who does this token belong to?
+            get("/me") {
+                val userId = call.principal<JWTPrincipal>()!!.subject!!
+
+                when (val user = authService.currentUser(userId)) {
+                    null -> call.respond(
+                        // Valid token, but the account was deleted since it was issued.
+                        HttpStatusCode.Unauthorized,
+                        ApiError(ErrorCodes.UNAUTHORIZED, "This account no longer exists. Please log in again."),
+                    )
+                    else -> call.respond(HttpStatusCode.OK, user)
                 }
             }
         }

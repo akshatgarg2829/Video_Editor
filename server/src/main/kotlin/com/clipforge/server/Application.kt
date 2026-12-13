@@ -9,6 +9,7 @@ import com.clipforge.server.config.AppConfig
 import com.clipforge.server.db.DatabaseFactory
 import com.clipforge.server.plugins.configureMonitoring
 import com.clipforge.server.plugins.configureRateLimits
+import com.clipforge.server.plugins.configureSecurity
 import com.clipforge.server.plugins.configureSerialization
 import com.clipforge.server.plugins.configureStatusPages
 import com.clipforge.server.routes.configureRouting
@@ -42,6 +43,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
     configureMonitoring()
     configureStatusPages()
     configureRateLimits(config)
+    configureSecurity(config.jwt)
 
     // 2. Database: connect, create/update the tables, and close it when the server stops.
     val databaseFactory = DatabaseFactory(config.database)

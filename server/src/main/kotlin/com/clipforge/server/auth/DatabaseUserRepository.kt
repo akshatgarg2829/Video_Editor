@@ -26,6 +26,15 @@ class DatabaseUserRepository(
             .singleOrNull()
     }
 
+    // SQL: SELECT * FROM users WHERE id = ? LIMIT 1
+    override suspend fun findById(id: String): User? = db.query {
+        UsersTable.selectAll()
+            .where { UsersTable.id eq id }
+            .limit(1)
+            .map { it.toUser() }
+            .singleOrNull()
+    }
+
     // SQL: INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)
     override suspend fun create(user: User): User {
         val stored = user.copy(email = user.email.lowercase())
