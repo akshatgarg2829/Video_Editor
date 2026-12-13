@@ -1,0 +1,8 @@
+# Baseline profile: code listed here is compiled ahead of time at install, so the first launch and the
+# first scrolls are fast instead of running in the interpreter. Compose, Lifecycle and the other
+# androidx libraries already ship their own profiles; these rules add the app's own code.
+#
+# To generate a precise profile later, add a :baselineprofile module (androidx.baselineprofile plugin)
+# and run it on a device; it replaces these broad rules.
+Lcom/clipforge/app/**;
+HSPLcom/clipforge/app/**;->**(**)**

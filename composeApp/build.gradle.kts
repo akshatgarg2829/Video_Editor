@@ -67,11 +67,23 @@ android {
     }
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            // R8 shrinks and optimizes the code: smaller APK, faster startup and smoother frames.
+            // Always judge smoothness on a release build; debug builds of Compose are much slower.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signed with the debug key so a release build can be installed for testing.
+            // Replace with a real signing config before publishing to the Play Store.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+}
+
+composeCompiler {
+    // Domain models and read-only lists count as stable, so unchanged parts of a screen skip recomposition.
+    stabilityConfigurationFiles.add(project.layout.projectDirectory.file("compose-stability.conf"))
 }

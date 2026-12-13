@@ -47,13 +47,21 @@ UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  �
 
 ## Tests
 
-109 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, navigator and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
+114 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
 
 ```bash
 ./gradlew :composeApp:testDebugUnitTest
 ```
 
 In Android Studio you can also right-click `composeApp/src/commonTest` → **Run Tests**. On a Mac, `./gradlew :composeApp:iosSimulatorArm64Test` runs the same tests on iOS.
+
+## Motion & performance
+
+- **Navigation** (`ui/navigation/AnimatedNavHost.kt`): push/pop slide, tab switches cross-fade, login/logout fade through. The back gesture is interactive: predictive back on Android 14+, edge swipe on iOS. Each screen keeps its scroll position while it is on the back stack.
+- **Motion** (`ui/components/Motion.kt`): `Modifier.pressable` (press-to-shrink with ripple and optional haptics), eased progress bars and counters, animated selection colors, animated error messages. Haptics on toggles, selections, Generate/Export, success and errors.
+- **Loading** (`ui/components/Skeleton.kt`): shimmer skeletons in the shape of the real content instead of spinners.
+- **Performance**: Projects is a `LazyColumn` with stable keys and item animations; fast-changing values (playhead, progress ring, shimmer, press scale) are read in the draw/layout phase so they don't recompose screens; `compose-stability.conf` marks domain models and read-only lists as stable; release builds use R8 (`isMinifyEnabled`) and `baseline-prof.txt`; the window is dark from the first frame, with an Android 12+ splash icon.
+- **Judge smoothness on a release build** (Build Variants → `release`). It is signed with the debug key so it installs directly; switch to a real signing config before publishing.
 
 ## Open and run on Android
 
