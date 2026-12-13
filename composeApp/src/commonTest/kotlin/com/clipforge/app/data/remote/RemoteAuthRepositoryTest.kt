@@ -1,0 +1,173 @@
+package com.clipforge.app.data.remote
+
+import com.clipforge.app.domain.model.AuthProvider
+import com.clipforge.app.domain.model.User
+import com.clipforge.app.strings.Strings
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Tests the real networking code against fake server replies (Ktor's MockEngine),
+ * so no server has to run. Each test decides what the "server" answers.
+ */
+class RemoteAuthRepositoryTest {
+
+    private val tokens = InMemoryTokenStore()
+    private val requests = mutableListOf<HttpRequestData>()
+
+    private fun repository(
+        reply: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+    ): RemoteAuthRepository {
+        val engine = MockEngine { request ->
+            requests += request
+            reply(request)
+        }
+        val client = HttpClientFactory.create(baseUrl = "http://test.local:8080", engine = engine)
+        return RemoteAuthRepository(AuthApi(client), tokens)
+    }
+
+    private fun MockRequestHandleScope.json(status: HttpStatusCode, body: String) =
+        respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+
+    private val successBody = """
+        {
+          "accessToken": "header.payload.signature",
+          "tokenType": "Bearer",
+          "expiresIn": 3600,
+          "user": { "id": "usr_1", "name": "Asha Rao", "email": "asha@clipforge.ai" },
+          "someFieldAddedLater": true
+        }
+    """.trimIndent()
+
+    @Test
+    fun successfulLoginStoresTokenAndSignsIn() = runTest {
+        val repo = repository { json(HttpStatusCode.OK, successBody) }
+
+        val result = repo.login("asha@clipforge.ai", "Clipforge@123")
+
+        val expected = User("usr_1", "Asha Rao", "asha@clipforge.ai")
+        assertEquals(expected, result.getOrNull())
+        assertEquals(expected, repo.currentUser.value)
+        assertEquals("header.payload.signature", tokens.accessToken)
+    }
+
+    @Test
+    fun sendsEmailAndPasswordAsJsonToTheLoginEndpoint() = runTest {
+        val repo = repository { json(HttpStatusCode.OK, successBody) }
+
+        repo.login("asha@clipforge.ai", "Clipforge@123")
+
+        val request = requests.single()
+        assertEquals(HttpMethod.Post, request.method)
+        assertEquals("http://test.local:8080/api/v1/auth/login", request.url.toString())
+        val sent = Json.decodeFromString<LoginRequestDto>(request.body.toByteArray().decodeToString())
+        assertEquals(LoginRequestDto("asha@clipforge.ai", "Clipforge@123"), sent)
+    }
+
+    @Test
+    fun wrongPasswordShowsWrongCredentialsMessage() = runTest {
+        val repo = repository {
+            json(HttpStatusCode.Unauthorized, """{"code":"INVALID_CREDENTIALS","message":"Incorrect email or password."}""")
+        }
+
+        val result = repo.login("asha@clipforge.ai", "nope-nope")
+
+        val error = assertIs<ApiException.Http>(result.exceptionOrNull())
+        assertEquals(401, error.status)
+        assertEquals(Strings.Errors.WRONG_CREDENTIALS, error.message)
+        assertNull(repo.currentUser.value)
+        assertNull(tokens.accessToken)
+    }
+
+    @Test
+    fun serverValidationErrorShowsTheFieldMessage() = runTest {
+        val repo = repository {
+            json(
+                HttpStatusCode.BadRequest,
+                """{"code":"VALIDATION_FAILED","message":"Please check the highlighted fields.","fieldErrors":{"email":"Enter a valid email address."}}""",
+            )
+        }
+
+        val result = repo.login("bad", "password1")
+
+        assertEquals("Enter a valid email address.", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun tooManyAttemptsShowsWaitMessage() = runTest {
+        val repo = repository {
+            json(HttpStatusCode.TooManyRequests, """{"code":"TOO_MANY_REQUESTS","message":"Too many attempts."}""")
+        }
+
+        val result = repo.login("asha@clipforge.ai", "password1")
+
+        assertEquals(Strings.Errors.TOO_MANY_ATTEMPTS, result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun serverCrashShowsGenericServerError() = runTest {
+        val repo = repository { respond("oops", HttpStatusCode.InternalServerError) }
+
+        val result = repo.login("asha@clipforge.ai", "password1")
+
+        assertEquals(Strings.Errors.SERVER_ERROR, result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun serverNotRunningShowsUnreachableMessage() = runTest {
+        val repo = repository { throw IOException("Connection refused") }
+
+        val result = repo.login("asha@clipforge.ai", "password1")
+
+        val error = assertIs<ApiException.Network>(result.exceptionOrNull())
+        assertEquals(Strings.Errors.SERVER_UNREACHABLE, error.message)
+    }
+
+    @Test
+    fun unexpectedReplyShowsUnexpectedResponseMessage() = runTest {
+        val repo = repository { json(HttpStatusCode.OK, """{"hello":"world"}""") }
+
+        val result = repo.login("asha@clipforge.ai", "password1")
+
+        assertIs<ApiException.UnexpectedResponse>(result.exceptionOrNull())
+        assertNull(repo.currentUser.value)
+    }
+
+    @Test
+    fun logoutForgetsTokenAndUser() = runTest {
+        val repo = repository { json(HttpStatusCode.OK, successBody) }
+        repo.login("asha@clipforge.ai", "Clipforge@123")
+
+        repo.logout()
+
+        assertNull(repo.currentUser.value)
+        assertNull(tokens.accessToken)
+    }
+
+    @Test
+    fun socialSignInSaysItIsNotAvailableYet() = runTest {
+        val repo = repository { error("no request expected") }
+
+        val result = repo.loginWith(AuthProvider.Google)
+
+        assertTrue(result.isFailure)
+        assertEquals(Strings.Errors.providerNotAvailable(AuthProvider.Google.label), result.exceptionOrNull()?.message)
+        assertTrue(requests.isEmpty())
+    }
+}

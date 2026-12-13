@@ -10,7 +10,8 @@
         android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true"
         android:icon="@mipmap/ic_launcher"
-        android:theme="@style/Theme.Clipforge">
+        android:theme="@style/Theme.Clipforge"
+        android:networkSecurityConfig="@xml/network_security_config">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -10,7 +10,8 @@ All 11 screens are built and wired end to end with **clean MVVM**:
 login → dashboard → upload → AI settings → AI processing → editor → export & publish, plus Projects, Reports and Profile.
 The backend is simulated by in-memory fake repositories (with realistic delays), so every button works; swapping in the real API later only touches `data/` and `di/`.
 
-Demo login: any email and a password of 8+ characters. `wrong@clipforge.ai` simulates a wrong password.
+Login uses the real API in `server/`, so start the server first (`./gradlew :server:run`), then log in with
+`demo@clipforge.ai` / `Clipforge@123`. The rest of the app still runs on sample data. See "Connecting the app to the server" below.
 
 | # | Screen | ViewModel | UI |
 |---|--------|-----------|----|
@@ -47,7 +48,7 @@ UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  �
 
 ## Tests
 
-114 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
+124 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
 
 ```bash
 ./gradlew :composeApp:testDebugUnitTest
@@ -110,6 +111,36 @@ server/                         Ktor backend (login API), see server/README.md
 `server/` is the Kotlin/Ktor API. It has `POST /api/v1/auth/login` so far. Run it with
 `./gradlew :server:run` and test it with `./gradlew :server:test`. See
 [server/README.md](server/README.md) for how it works, curl examples and the demo account.
+
+## Connecting the app to the server
+
+Login goes through the network code in `composeApp/.../data/remote/`:
+
+```
+LoginViewModel → LoginUseCase → AuthRepository (interface)
+                                   └─ RemoteAuthRepository → AuthApi → Ktor HttpClient → server
+```
+
+- `ApiConfig.kt`: server addresses. `AppContainer` gets the address from `ClipforgeApplication` (Android)
+  and `MainViewController` (iOS).
+- `HttpClientFactory.kt`: one shared `HttpClient` (JSON, timeouts, base URL). OkHttp on Android, NSURLSession on iOS.
+- `AuthApi.kt`: the HTTP call, and turning every failure (wrong password, server down, 429, 500…) into a readable message.
+- `RemoteAuthRepository.kt`: calls the API, keeps the access token in `TokenStore`, exposes the signed-in user.
+- `ApiModels.kt`: the JSON shapes, matching the server's.
+
+Which address to use:
+
+| Running the app on | Server address |
+|---|---|
+| Android emulator | `http://10.0.2.2:8080` (default) |
+| iOS simulator | `http://localhost:8080` (default) |
+| Real phone | Your computer's Wi-Fi IP, e.g. `http://192.168.1.20:8080`. Same Wi-Fi network; on Android also add the IP to `res/xml/network_security_config.xml`. |
+
+Android only allows plain `http://` to the local addresses listed in `network_security_config.xml`.
+On iOS, add `NSAppTransportSecurity → NSAllowsLocalNetworking = YES` to the Info.plist when the Xcode project is created.
+
+Not yet: the token is kept in memory, so you log in again after restarting the app; Google/Apple
+sign-in shows a "not available yet" message.
 
 ## Design
 

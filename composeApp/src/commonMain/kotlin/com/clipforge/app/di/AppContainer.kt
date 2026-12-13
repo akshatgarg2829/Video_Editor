@@ -1,12 +1,16 @@
 package com.clipforge.app.di
 
-import com.clipforge.app.data.fake.FakeAuthRepository
 import com.clipforge.app.data.fake.FakeEditJobRepository
 import com.clipforge.app.data.fake.FakeExportRepository
 import com.clipforge.app.data.fake.FakeMediaRepository
 import com.clipforge.app.data.fake.FakeReportRepository
 import com.clipforge.app.data.fake.InMemoryProjectRepository
 import com.clipforge.app.data.fake.InMemorySettingsRepository
+import com.clipforge.app.data.remote.AuthApi
+import com.clipforge.app.data.remote.HttpClientFactory
+import com.clipforge.app.data.remote.InMemoryTokenStore
+import com.clipforge.app.data.remote.RemoteAuthRepository
+import com.clipforge.app.data.remote.TokenStore
 import com.clipforge.app.domain.repository.AuthRepository
 import com.clipforge.app.domain.repository.EditJobRepository
 import com.clipforge.app.domain.repository.ExportRepository
@@ -17,19 +21,28 @@ import com.clipforge.app.domain.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import io.ktor.client.HttpClient
 
 /**
  * Manual dependency injection: one place that decides which implementation
- * backs each repository. Swap the fakes for API-backed classes when the
- * backend is ready — nothing else in the app has to change.
+ * backs each repository.
+ *
+ * Login now goes to the real API (`server/` module) at [apiBaseUrl]; the other
+ * repositories are still fakes until their endpoints exist.
  *
  * Created once per app process (Android: [com.clipforge.app.ClipforgeApplication], iOS: MainViewController).
  */
 class AppContainer(
+    /** Address of the Clipforge API, see [com.clipforge.app.data.remote.ApiConfig]. */
+    val apiBaseUrl: String,
     /** Lives as long as the app; used for work that outlives a screen. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) {
-    val authRepository: AuthRepository by lazy { FakeAuthRepository() }
+    // Networking
+    val httpClient: HttpClient by lazy { HttpClientFactory.create(apiBaseUrl) }
+    val tokenStore: TokenStore by lazy { InMemoryTokenStore() }
+
+    val authRepository: AuthRepository by lazy { RemoteAuthRepository(AuthApi(httpClient), tokenStore) }
     val projectRepository: ProjectRepository by lazy { InMemoryProjectRepository() }
     val mediaRepository: MediaRepository by lazy { FakeMediaRepository() }
     val editJobRepository: EditJobRepository by lazy { FakeEditJobRepository(projectRepository, appScope) }

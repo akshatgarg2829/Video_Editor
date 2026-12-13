@@ -165,6 +165,11 @@ object Strings {
         const val PROJECT_GONE = "This project no longer exists."
         const val EXPORT_FAILED = "Export failed. Try again."
         const val JOB_LOST = "Lost track of this edit."
+        const val SERVER_UNREACHABLE = "Can't reach the server. Check your connection and that the server is running."
+        const val TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a minute and try again."
+        const val SERVER_ERROR = "Something went wrong on our side. Please try again."
+        const val UNEXPECTED_RESPONSE = "Got an unexpected reply from the server. Please try again."
+        fun providerNotAvailable(provider: String) = "$provider sign-in isn't available yet. Use your email for now."
     }
 
     // ---------------------------------------------------------------- Screens
@@ -194,7 +199,7 @@ object Strings {
         const val NO_ACCOUNT = "Don't have an account?"
         const val SIGN_UP = "Sign up"
         const val FORGOT_PASSWORD_SOON = "Password reset arrives with the backend."
-        const val SIGN_UP_SOON = "Sign-up arrives with the backend. Any email and an 8+ character password works for now."
+        const val SIGN_UP_SOON = "Sign-up is coming soon. For now, log in with demo@clipforge.ai and Clipforge@123."
 
         const val ERROR_EMAIL_BLANK = "Enter your email"
         const val ERROR_EMAIL_INVALID = "Enter a valid email, like you@example.com"
