@@ -152,27 +152,33 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
 
         Screen.Dashboard, Screen.Projects, Screen.Reports, Screen.Profile -> {
             val tab = Tab.of(screen) ?: Tab.Home
-            TabScaffold(
-                current = tab,
-                onSelect = nav::selectTab,
-                onCreate = { nav.push(Screen.NewProject()) },
-            ) {
-                when (tab) {
-                    Tab.Home -> DashboardRoute(
-                        viewModel = viewModel(entry) {
-                            DashboardViewModel(c.authRepository, c.projectRepository, c.reportRepository, ::currentHourOfDay)
-                        },
-                        onNewProject = { nav.push(Screen.NewProject(it)) },
-                        onOpenEditor = openEditor,
-                        onOpenProjects = { nav.selectTab(Tab.Projects) },
-                        onOpenReports = { nav.selectTab(Tab.Reports) },
-                    )
-                    Tab.Projects -> ProjectsRoute(
+            val frame: @Composable (@Composable () -> Unit) -> Unit = { content ->
+                TabScaffold(current = tab, onSelect = nav::selectTab, onCreate = { nav.push(Screen.NewProject()) }, content = content)
+            }
+            when (tab) {
+                Tab.Home -> DashboardRoute(
+                    viewModel = viewModel(entry) {
+                        DashboardViewModel(
+                            c.authRepository, c.projectRepository, c.reportRepository, c.settingsRepository, ::currentHourOfDay,
+                        )
+                    },
+                    onNewProject = { nav.push(Screen.NewProject(it)) },
+                    onOpenEditor = openEditor,
+                    onOpenProjects = { nav.selectTab(Tab.Projects) },
+                    onOpenReports = { nav.selectTab(Tab.Reports) },
+                    onOpenProfile = { nav.selectTab(Tab.Profile) },
+                    onLoggedOut = { nav.reset(Screen.Onboarding) },
+                    frame = frame,
+                )
+                Tab.Projects -> frame {
+                    ProjectsRoute(
                         viewModel = viewModel(entry) { ProjectsViewModel(c.projectRepository) },
                         onOpenEditor = openEditor,
                     )
-                    Tab.Reports -> ReportsRoute(viewModel(entry) { ReportsViewModel(c.reportRepository) })
-                    Tab.Profile -> ProfileRoute(
+                }
+                Tab.Reports -> frame { ReportsRoute(viewModel(entry) { ReportsViewModel(c.reportRepository) }) }
+                Tab.Profile -> frame {
+                    ProfileRoute(
                         viewModel = viewModel(entry) { ProfileViewModel(c.authRepository, c.settingsRepository) },
                         onLoggedOut = { nav.reset(Screen.Onboarding) },
                     )

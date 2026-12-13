@@ -3,12 +3,15 @@ package com.clipforge.app.presentation
 import app.cash.turbine.test
 import com.clipforge.app.data.fake.FakeReportRepository
 import com.clipforge.app.data.fake.InMemoryProjectRepository
+import com.clipforge.app.data.fake.InMemorySettingsRepository
 import com.clipforge.app.domain.model.EditType
+import com.clipforge.app.domain.model.Plan
 import com.clipforge.app.domain.model.User
 import com.clipforge.app.domain.usecase.DefaultEditSettingsUseCase
 import com.clipforge.app.presentation.dashboard.DashboardEffect
 import com.clipforge.app.presentation.dashboard.DashboardEvent
 import com.clipforge.app.presentation.dashboard.DashboardViewModel
+import com.clipforge.app.presentation.dashboard.DrawerItem
 import com.clipforge.app.presentation.projects.ProjectsEffect
 import com.clipforge.app.presentation.projects.ProjectsEvent
 import com.clipforge.app.presentation.projects.ProjectsViewModel
@@ -31,10 +34,13 @@ class DashboardViewModelTest {
     @AfterTest fun tearDown() = main.tearDown()
 
     private val projects = InMemoryProjectRepository((1..5).map { project("$it") }, latencyMs = 0)
+    private val auth = RecordingAuthRepository(User("u", "Alex Rivera", "a@b.co"))
+
     private fun vm(hour: Int = 9) = DashboardViewModel(
-        RecordingAuthRepository(User("u", "Alex Rivera", "a@b.co")),
+        auth,
         projects,
         FakeReportRepository(latencyMs = 0),
+        InMemorySettingsRepository(plan = Plan("Free plan", minutesUsed = 30, minutesTotal = 120, renewsLabel = "")),
         hourOfDay = { hour },
     )
 
@@ -84,6 +90,92 @@ class DashboardViewModelTest {
         val vm = vm()
         vm.onEvent(DashboardEvent.NotificationsClicked)
         assertFalse(vm.state.value.hasUnreadNotifications)
+    }
+
+    // ---------------------------------------------------------------- Drawer
+
+    @Test fun drawerShowsUserPlanAndProjectCount() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        with(vm.state.value) {
+            assertEquals("Alex Rivera", user?.name)
+            assertEquals(5, projectCount)
+            assertEquals(Strings.Drawer.planUsage(30, 120), planUsage)
+            assertEquals(0.25f, planFraction)
+        }
+    }
+
+    @Test fun avatarOpensDrawerAndDismissClosesIt() {
+        val vm = vm()
+        assertFalse(vm.state.value.isDrawerOpen)
+        vm.onEvent(DashboardEvent.AvatarClicked)
+        assertTrue(vm.state.value.isDrawerOpen)
+        vm.onEvent(DashboardEvent.DrawerDismissed)
+        assertFalse(vm.state.value.isDrawerOpen)
+    }
+
+    @Test fun drawerItemsCloseTheDrawerAndNavigate() = runTest {
+        val vm = vm()
+        vm.effects.test {
+            vm.onEvent(DashboardEvent.AvatarClicked)
+            vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Projects))
+            assertFalse(vm.state.value.isDrawerOpen)
+            assertEquals(DashboardEffect.OpenProjects, awaitItem())
+
+            vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Reports))
+            assertEquals(DashboardEffect.OpenReports, awaitItem())
+            vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Profile))
+            assertEquals(DashboardEffect.OpenProfile, awaitItem())
+            vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.NewEdit))
+            assertEquals(DashboardEffect.OpenNewProject(null), awaitItem())
+            vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Help))
+            assertEquals(DashboardEffect.ShowMessage(Strings.Profile.linkSoon(Strings.Drawer.HELP)), awaitItem())
+            vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Upgrade))
+            assertEquals(DashboardEffect.ShowMessage(Strings.Profile.UPGRADE_SOON), awaitItem())
+        }
+    }
+
+    @Test fun homeItemOnlyClosesTheDrawer() = runTest {
+        val vm = vm()
+        vm.effects.test {
+            vm.onEvent(DashboardEvent.AvatarClicked)
+            vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Home))
+            assertFalse(vm.state.value.isDrawerOpen)
+            expectNoEvents()
+        }
+    }
+
+    @Test fun notificationsFromDrawerClearTheBadge() = runTest {
+        val vm = vm()
+        vm.effects.test {
+            vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Notifications))
+            assertFalse(vm.state.value.hasUnreadNotifications)
+            assertEquals(DashboardEffect.ShowMessage(Strings.Dashboard.ALL_CAUGHT_UP), awaitItem())
+        }
+    }
+
+    @Test fun logoutAsksFirstThenLogsOut() = runTest {
+        val vm = vm()
+        vm.effects.test {
+            vm.onEvent(DashboardEvent.AvatarClicked)
+            vm.onEvent(DashboardEvent.LogoutClicked)
+            assertFalse(vm.state.value.isDrawerOpen)
+            assertTrue(vm.state.value.confirmLogout)
+            assertEquals(0, auth.logoutCalls)
+
+            vm.onEvent(DashboardEvent.LogoutConfirmed)
+            assertEquals(DashboardEffect.LoggedOut, awaitItem())
+            assertEquals(1, auth.logoutCalls)
+            assertFalse(vm.state.value.confirmLogout)
+        }
+    }
+
+    @Test fun cancellingLogoutKeepsTheUserSignedIn() {
+        val vm = vm()
+        vm.onEvent(DashboardEvent.LogoutClicked)
+        vm.onEvent(DashboardEvent.LogoutDismissed)
+        assertFalse(vm.state.value.confirmLogout)
+        assertEquals(0, auth.logoutCalls)
     }
 }
 

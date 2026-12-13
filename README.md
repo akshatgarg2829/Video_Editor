@@ -16,7 +16,7 @@ Demo login: any email and a password of 8+ characters. `wrong@clipforge.ai` simu
 |---|--------|-----------|----|
 | 1 | Onboarding | – (static) | `ui/screens/AuthScreens.kt` |
 | 2 | Login | `presentation/auth` | `ui/screens/AuthScreens.kt` |
-| 3 | Dashboard | `presentation/dashboard` | `ui/screens/DashboardScreen.kt` |
+| 3 | Dashboard (+ side drawer from the avatar) | `presentation/dashboard` | `ui/screens/DashboardScreen.kt`, `ui/screens/HomeDrawer.kt` |
 | 4 | New project (upload + edit type) | `presentation/newproject` | `ui/screens/CreateFlowScreens.kt` |
 | 5 | AI edit settings | `presentation/aisettings` | `ui/screens/CreateFlowScreens.kt` |
 | 6 | AI processing | `presentation/processing` | `ui/screens/CreateFlowScreens.kt` |
@@ -47,7 +47,7 @@ UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  �
 
 ## Tests
 
-102 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, navigator and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
+109 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, navigator and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
 
 ```bash
 ./gradlew :composeApp:testDebugUnitTest

@@ -3,25 +3,56 @@ package com.clipforge.app.presentation.dashboard
 import androidx.lifecycle.viewModelScope
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.Kpi
+import com.clipforge.app.domain.model.Plan
 import com.clipforge.app.domain.model.Project
 import com.clipforge.app.domain.model.ReportPeriod
+import com.clipforge.app.domain.model.User
 import com.clipforge.app.domain.repository.AuthRepository
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.repository.ReportRepository
+import com.clipforge.app.domain.repository.SettingsRepository
 import com.clipforge.app.domain.util.greetingFor
 import com.clipforge.app.presentation.common.MviViewModel
 import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.launch
 
+/** Entries of the side drawer that opens from the avatar on the home screen. */
+enum class DrawerItem(val title: String) {
+    Home(Strings.Drawer.HOME),
+    Projects(Strings.Drawer.PROJECTS),
+    Reports(Strings.Drawer.REPORTS),
+    Notifications(Strings.Drawer.NOTIFICATIONS),
+    NewEdit(Strings.Drawer.NEW_EDIT),
+    Profile(Strings.Drawer.PROFILE),
+    ConnectedAccounts(Strings.Drawer.CONNECTED_ACCOUNTS),
+    Upgrade(Strings.Drawer.UPGRADE),
+    Help(Strings.Drawer.HELP),
+    ;
+
+    companion object {
+        val workspace = listOf(Home, Projects, Reports, Notifications, NewEdit)
+        val account = listOf(Profile, ConnectedAccounts, Help)
+    }
+}
+
 data class DashboardUiState(
     val greeting: String = "",
-    val userInitials: String = "",
+    val user: User? = null,
     val hasUnreadNotifications: Boolean = true,
     val stats: List<Kpi> = emptyList(),
     val isLoadingStats: Boolean = true,
     val recentProjects: List<Project> = emptyList(),
+    val projectCount: Int = 0,
     val isLoadingProjects: Boolean = true,
-)
+    val plan: Plan? = null,
+    val isDrawerOpen: Boolean = false,
+    val confirmLogout: Boolean = false,
+    val isLoggingOut: Boolean = false,
+) {
+    val userInitials: String get() = user?.initials.orEmpty()
+    val planUsage: String get() = plan?.let { Strings.Drawer.planUsage(it.minutesUsed, it.minutesTotal) }.orEmpty()
+    val planFraction: Float get() = plan?.let { it.minutesUsed.toFloat() / it.minutesTotal } ?: 0f
+}
 
 sealed interface DashboardEvent {
     data object CreateClicked : DashboardEvent
@@ -30,6 +61,14 @@ sealed interface DashboardEvent {
     data object SeeAllProjectsClicked : DashboardEvent
     data object ViewReportClicked : DashboardEvent
     data object NotificationsClicked : DashboardEvent
+
+    // Drawer
+    data object AvatarClicked : DashboardEvent
+    data object DrawerDismissed : DashboardEvent
+    data class DrawerItemClicked(val item: DrawerItem) : DashboardEvent
+    data object LogoutClicked : DashboardEvent
+    data object LogoutConfirmed : DashboardEvent
+    data object LogoutDismissed : DashboardEvent
 }
 
 sealed interface DashboardEffect {
@@ -38,30 +77,36 @@ sealed interface DashboardEffect {
     data class OpenEditor(val projectId: String) : DashboardEffect
     data object OpenProjects : DashboardEffect
     data object OpenReports : DashboardEffect
+    data object OpenProfile : DashboardEffect
+    data object LoggedOut : DashboardEffect
     data class ShowMessage(val message: String) : DashboardEffect
 }
 
 class DashboardViewModel(
-    auth: AuthRepository,
+    private val auth: AuthRepository,
     private val projects: ProjectRepository,
     private val reports: ReportRepository,
+    private val settings: SettingsRepository,
     hourOfDay: () -> Int,
 ) : MviViewModel<DashboardUiState, DashboardEvent, DashboardEffect>(
-    DashboardUiState(
-        greeting = greetingFor(hourOfDay()),
-        userInitials = auth.currentUser.value?.initials.orEmpty(),
-    ),
+    DashboardUiState(greeting = greetingFor(hourOfDay()), user = auth.currentUser.value),
 ) {
     init {
         viewModelScope.launch {
             projects.observeProjects().collect { list ->
-                setState { copy(recentProjects = list.take(RECENT_COUNT), isLoadingProjects = false) }
+                setState {
+                    copy(recentProjects = list.take(RECENT_COUNT), projectCount = list.size, isLoadingProjects = false)
+                }
             }
         }
         viewModelScope.launch {
             val month = reports.getReport(ReportPeriod.Month)
             // Dashboard shows the three headline numbers; the full set lives in Reports.
             setState { copy(stats = month.kpis.take(3), isLoadingStats = false) }
+        }
+        viewModelScope.launch {
+            val plan = settings.getPlan()
+            setState { copy(plan = plan) }
         }
     }
 
@@ -72,10 +117,44 @@ class DashboardViewModel(
             is DashboardEvent.ProjectClicked -> sendEffect(DashboardEffect.OpenEditor(event.project.id))
             DashboardEvent.SeeAllProjectsClicked -> sendEffect(DashboardEffect.OpenProjects)
             DashboardEvent.ViewReportClicked -> sendEffect(DashboardEffect.OpenReports)
-            DashboardEvent.NotificationsClicked -> {
-                setState { copy(hasUnreadNotifications = false) }
-                sendEffect(DashboardEffect.ShowMessage(Strings.Dashboard.ALL_CAUGHT_UP))
-            }
+            DashboardEvent.NotificationsClicked -> openNotifications()
+
+            DashboardEvent.AvatarClicked -> setState { copy(isDrawerOpen = true) }
+            DashboardEvent.DrawerDismissed -> setState { copy(isDrawerOpen = false) }
+            is DashboardEvent.DrawerItemClicked -> onDrawerItem(event.item)
+            DashboardEvent.LogoutClicked -> setState { copy(isDrawerOpen = false, confirmLogout = true) }
+            DashboardEvent.LogoutDismissed -> setState { copy(confirmLogout = false) }
+            DashboardEvent.LogoutConfirmed -> logout()
+        }
+    }
+
+    private fun onDrawerItem(item: DrawerItem) {
+        setState { copy(isDrawerOpen = false) }
+        when (item) {
+            DrawerItem.Home -> Unit // Already here; closing the drawer is enough.
+            DrawerItem.Projects -> sendEffect(DashboardEffect.OpenProjects)
+            DrawerItem.Reports -> sendEffect(DashboardEffect.OpenReports)
+            DrawerItem.Notifications -> openNotifications()
+            DrawerItem.NewEdit -> sendEffect(DashboardEffect.OpenNewProject(null))
+            DrawerItem.Profile -> sendEffect(DashboardEffect.OpenProfile)
+            DrawerItem.ConnectedAccounts, DrawerItem.Help ->
+                sendEffect(DashboardEffect.ShowMessage(Strings.Profile.linkSoon(item.title)))
+            DrawerItem.Upgrade -> sendEffect(DashboardEffect.ShowMessage(Strings.Profile.UPGRADE_SOON))
+        }
+    }
+
+    private fun openNotifications() {
+        setState { copy(hasUnreadNotifications = false) }
+        sendEffect(DashboardEffect.ShowMessage(Strings.Dashboard.ALL_CAUGHT_UP))
+    }
+
+    private fun logout() {
+        if (currentState.isLoggingOut) return
+        setState { copy(confirmLogout = false, isLoggingOut = true) }
+        viewModelScope.launch {
+            auth.logout()
+            setState { copy(isLoggingOut = false) }
+            sendEffect(DashboardEffect.LoggedOut)
         }
     }
 

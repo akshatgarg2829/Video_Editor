@@ -28,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +56,10 @@ import com.clipforge.app.ui.theme.color
 import com.clipforge.app.ui.theme.icon
 import kotlinx.coroutines.launch
 
+/**
+ * Home tab. [frame] wraps the screen in the tab scaffold (bottom navigation); the side drawer goes
+ * around that frame so it covers the bottom navigation as well.
+ */
 @Composable
 fun DashboardRoute(
     viewModel: DashboardViewModel,
@@ -61,6 +67,9 @@ fun DashboardRoute(
     onOpenEditor: (String) -> Unit,
     onOpenProjects: () -> Unit,
     onOpenReports: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onLoggedOut: () -> Unit,
+    frame: @Composable (content: @Composable () -> Unit) -> Unit = { it() },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
@@ -70,10 +79,14 @@ fun DashboardRoute(
             is DashboardEffect.OpenEditor -> onOpenEditor(effect.projectId)
             DashboardEffect.OpenProjects -> onOpenProjects()
             DashboardEffect.OpenReports -> onOpenReports()
+            DashboardEffect.OpenProfile -> onOpenProfile()
+            DashboardEffect.LoggedOut -> onLoggedOut()
             is DashboardEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }
-    DashboardScreen(state, viewModel::onEvent)
+    HomeDrawer(state, viewModel::onEvent) {
+        frame { DashboardScreen(state, viewModel::onEvent) }
+    }
 }
 
 @Composable
@@ -82,7 +95,12 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
         // Greeting
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(CfBrush.BrandDiagonal),
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(CfBrush.BrandDiagonal)
+                    .clickable(role = Role.Button, onClickLabel = Strings.Drawer.OPEN_MENU) { onEvent(DashboardEvent.AvatarClicked) }
+                    .semantics { contentDescription = Strings.Drawer.OPEN_MENU },
                 contentAlignment = Alignment.Center,
             ) { Text(state.userInitials, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White) }
             Spacer(Modifier.width(12.dp))

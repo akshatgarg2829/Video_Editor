@@ -216,6 +216,26 @@ object Strings {
         const val NO_PROJECTS = "No projects yet — start your first AI edit above."
     }
 
+    object Drawer {
+        const val OPEN_MENU = "Open menu"
+        const val SECTION_WORKSPACE = "WORKSPACE"
+        const val SECTION_ACCOUNT = "ACCOUNT"
+        const val HOME = "Home"
+        const val PROJECTS = "My projects"
+        const val REPORTS = "Reports & analytics"
+        const val NOTIFICATIONS = "Notifications"
+        const val NEW_EDIT = "New AI edit"
+        const val PROFILE = "Profile & settings"
+        const val CONNECTED_ACCOUNTS = "Connected accounts"
+        const val UPGRADE = "Upgrade to Pro"
+        const val UPGRADE_NOTE = "4K exports and more AI minutes"
+        const val HELP = "Help & feedback"
+        const val UNREAD = "Unread"
+
+        fun planUsage(used: Int, total: Int) = "$used of $total AI minutes used"
+        fun projectCount(count: Int) = "$count projects"
+    }
+
     object NewProject {
         const val TITLE = Common.NEW_PROJECT
         const val WHAT_ARE_YOU_MAKING = "What are you making?"
