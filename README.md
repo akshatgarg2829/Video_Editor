@@ -48,7 +48,7 @@ UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  �
 
 ## Tests
 
-145 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
+161 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
 
 ```bash
 ./gradlew :composeApp:testDebugUnitTest
@@ -125,7 +125,11 @@ LoginViewModel → LoginUseCase → AuthRepository (interface)
   and `MainViewController` (iOS).
 - `HttpClientFactory.kt`: one shared `HttpClient` (JSON, timeouts, base URL). OkHttp on Android, NSURLSession on iOS.
 - `AuthApi.kt`: the HTTP call, and turning every failure (wrong password, server down, 429, 500…) into a readable message.
-- `RemoteAuthRepository.kt`: calls the API, keeps the access token in `TokenStore`, exposes the signed-in user.
+- `RemoteAuthRepository.kt`: calls the API, saves the login in a `SessionStore`, exposes the signed-in user,
+  and checks the saved login with `GET /auth/me` when the app starts.
+- `SessionStore.kt`: the saved login (token + user). Encrypted on the device: `AndroidSessionStore`
+  (Android Keystore key, AES-GCM) and `KeychainSessionStore` (iOS Keychain).
+- `HttpClientFactory.kt` adds `Authorization: Bearer <token>` to every request once logged in.
 - `ApiModels.kt`: the JSON shapes, matching the server's.
 
 Which address to use:
@@ -139,8 +143,9 @@ Which address to use:
 Android only allows plain `http://` to the local addresses listed in `network_security_config.xml`.
 On iOS, add `NSAppTransportSecurity → NSAllowsLocalNetworking = YES` to the Info.plist when the Xcode project is created.
 
-Not yet: the token is kept in memory, so you log in again after restarting the app; Google/Apple
-sign-in shows a "not available yet" message.
+Staying logged in: the app opens straight to the Dashboard when a login is saved, then asks
+`/auth/me` in the background. An expired token (after 1 hour) sends you to Login with a message;
+no connection keeps you logged in. Google/Apple sign-in shows a "not available yet" message.
 
 ## Design
 

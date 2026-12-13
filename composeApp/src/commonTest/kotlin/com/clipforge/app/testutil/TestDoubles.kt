@@ -3,6 +3,7 @@ package com.clipforge.app.testutil
 import com.clipforge.app.domain.model.AuthProvider
 import com.clipforge.app.domain.model.ExportResult
 import com.clipforge.app.domain.model.ExportSettings
+import com.clipforge.app.domain.model.SessionCheck
 import com.clipforge.app.domain.model.User
 import com.clipforge.app.domain.repository.AuthRepository
 import com.clipforge.app.domain.repository.ExportRepository
@@ -35,6 +36,14 @@ class RecordingAuthRepository(
     override suspend fun logout() {
         logoutCalls++
         user.value = null
+    }
+
+    /** What the startup session check answers. */
+    var sessionCheck: SessionCheck = SessionCheck.Active
+
+    override suspend fun checkSession(): SessionCheck {
+        if (sessionCheck == SessionCheck.Expired) user.value = null
+        return sessionCheck
     }
 }
 

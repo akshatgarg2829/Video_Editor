@@ -12,6 +12,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,9 @@ fun App(container: AppContainer) {
         val appViewModel = viewModel { AppViewModel(container.authRepository) }
         val navigator = appViewModel.navigator
         val snackbar = remember { SnackbarHostState() }
+        LaunchedEffect(appViewModel) {
+            appViewModel.messages.collect { snackbar.showSnackbar(it) }
+        }
 
         CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
             Box(Modifier.fillMaxSize()) {

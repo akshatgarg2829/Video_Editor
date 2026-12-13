@@ -1,8 +1,8 @@
 # Clipforge API (server)
 
 The backend for the Clipforge app, written in Kotlin with [Ktor](https://ktor.io).
-Right now it has two endpoints, **sign-up** and **login**, with users stored in a
-**PostgreSQL** database. It is written to be read and learned from, so every file is small and commented.
+Right now it has **sign-up**, **login** and **"who am I"** (`/auth/me`, protected by the
+access token), with users stored in a **PostgreSQL** database. It is written to be read and learned from, so every file is small and commented.
 
 ## Set up the database (once)
 
@@ -126,6 +126,26 @@ Rules worth knowing:
   `23505`) into `EmailAlreadyRegisteredException`.
 - New user ids look like `usr_8bd55ede98ff48cd8425130f4b861fd5` (a random UUID).
 
+## Try `GET /api/v1/auth/me` (needs a token)
+
+Copy the `accessToken` from a login or sign-up reply, then:
+
+```bash
+curl http://localhost:8080/api/v1/auth/me -H "Authorization: Bearer PASTE_THE_TOKEN_HERE"
+```
+
+| Status | When |
+|---|---|
+| **200** `{"id","name","email"}` | The token is valid |
+| 401 `UNAUTHORIZED` | No token, a changed/forged token, an expired one (after 1 hour), or the account no longer exists |
+
+How it's protected (`plugins/Security.kt`): Ktor's **Authentication** plugin checks the token
+*before* the route runs. It verifies the signature with `JWT_SECRET` (so nobody can make or
+change a token without the secret), the issuer, the audience and the expiry time. Routes put
+inside `authenticate(JWT_AUTH) { ... }` only run for valid tokens, and read the user id with
+`call.principal<JWTPrincipal>()!!.subject`. Every future private API (projects, uploads...) is
+protected the same way.
+
 ## How a request flows through the code
 
 ```
@@ -166,7 +186,8 @@ so each can be tested and replaced on its own.
 | `auth/PasswordHasher.kt` | bcrypt hashing |
 | `auth/TokenService.kt` | JWT creation |
 | `routes/Routing.kt` | The URL map (`/health`, `/api/v1/...`) |
-| `routes/AuthRoutes.kt` | `POST /api/v1/auth/login` and `POST /api/v1/auth/register` |
+| `routes/AuthRoutes.kt` | `POST /auth/login`, `POST /auth/register`, `GET /auth/me` |
+| `plugins/Security.kt` | Checks the Bearer token on protected routes |
 | `routes/ApiError.kt` | The shared error JSON and error codes |
 | `plugins/*.kt` | JSON, request logging, error pages, rate limiting |
 
@@ -226,9 +247,7 @@ setting when we connect it.
 
 ## Not done yet (next lessons)
 
-1. A protected endpoint (`GET /api/v1/auth/me`) that **checks** the token.
-2. Keep users logged in after restarting the app (save the token on the phone).
-3. Refresh tokens, so users stay logged in longer than an hour.
+1. Refresh tokens, so users stay logged in longer than an hour without logging in again.
 4. Connecting the app's login screen to this API.
 
 ## Troubleshooting

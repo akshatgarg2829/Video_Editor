@@ -1,6 +1,7 @@
 package com.clipforge.app.data.remote
 
 import com.clipforge.app.domain.model.AuthProvider
+import com.clipforge.app.domain.model.SessionCheck
 import com.clipforge.app.domain.model.User
 import com.clipforge.app.strings.Strings
 import io.ktor.client.engine.mock.MockEngine
@@ -28,7 +29,7 @@ import kotlin.test.assertTrue
  */
 class RemoteAuthRepositoryTest {
 
-    private val tokens = InMemoryTokenStore()
+    private val sessions = InMemorySessionStore()
     private val requests = mutableListOf<HttpRequestData>()
 
     private fun repository(
@@ -38,8 +39,12 @@ class RemoteAuthRepositoryTest {
             requests += request
             reply(request)
         }
-        val client = HttpClientFactory.create(baseUrl = "http://test.local:8080", engine = engine)
-        return RemoteAuthRepository(AuthApi(client), tokens)
+        val client = HttpClientFactory.create(
+            baseUrl = "http://test.local:8080",
+            engine = engine,
+            accessToken = { sessions.load()?.accessToken },
+        )
+        return RemoteAuthRepository(AuthApi(client), sessions)
     }
 
     private fun MockRequestHandleScope.json(status: HttpStatusCode, body: String) =
@@ -64,7 +69,7 @@ class RemoteAuthRepositoryTest {
         val expected = User("usr_1", "Asha Rao", "asha@clipforge.ai")
         assertEquals(expected, result.getOrNull())
         assertEquals(expected, repo.currentUser.value)
-        assertEquals("header.payload.signature", tokens.accessToken)
+        assertEquals("header.payload.signature", sessions.load()?.accessToken)
     }
 
     @Test
@@ -92,7 +97,7 @@ class RemoteAuthRepositoryTest {
         assertEquals(401, error.status)
         assertEquals(Strings.Errors.WRONG_CREDENTIALS, error.message)
         assertNull(repo.currentUser.value)
-        assertNull(tokens.accessToken)
+        assertNull(sessions.load())
     }
 
     @Test
@@ -157,7 +162,7 @@ class RemoteAuthRepositoryTest {
         repo.logout()
 
         assertNull(repo.currentUser.value)
-        assertNull(tokens.accessToken)
+        assertNull(sessions.load())
     }
 
     @Test
@@ -180,7 +185,7 @@ class RemoteAuthRepositoryTest {
         val result = repo.register("Asha Rao", "asha@clipforge.ai", "Clipforge@123")
 
         assertEquals(User("usr_1", "Asha Rao", "asha@clipforge.ai"), result.getOrNull())
-        assertEquals("header.payload.signature", tokens.accessToken)
+        assertEquals("header.payload.signature", sessions.load()?.accessToken)
         val request = requests.single()
         assertEquals("http://test.local:8080/api/v1/auth/register", request.url.toString())
         val sent = Json.decodeFromString<RegisterRequestDto>(request.body.toByteArray().decodeToString())
@@ -197,6 +202,92 @@ class RemoteAuthRepositoryTest {
 
         assertEquals(Strings.Errors.EMAIL_TAKEN, result.exceptionOrNull()?.message)
         assertNull(repo.currentUser.value)
-        assertNull(tokens.accessToken)
+        assertNull(sessions.load())
+    }
+
+    // ------------------------------------------------- Saved login and /auth/me
+
+    private val saved = StoredSession("saved.token.value", "usr_1", "Asha Rao", "asha@clipforge.ai")
+    private val meBody = """{"id":"usr_1","name":"Asha R.","email":"asha@clipforge.ai"}"""
+
+    @Test
+    fun loginIsSavedAndRestoredWhenTheAppStartsAgain() = runTest {
+        repository { json(HttpStatusCode.OK, successBody) }.login("asha@clipforge.ai", "Clipforge@123")
+
+        // A new repository is what the app creates on its next launch.
+        val nextLaunch = repository { error("no request expected") }
+
+        assertEquals(User("usr_1", "Asha Rao", "asha@clipforge.ai"), nextLaunch.currentUser.value)
+    }
+
+    @Test
+    fun noSavedLoginMeansSignedOut() = runTest {
+        val repo = repository { error("no request expected") }
+
+        assertNull(repo.currentUser.value)
+        assertEquals(SessionCheck.SignedOut, repo.checkSession())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun sessionCheckSendsTheSavedTokenToAuthMe() = runTest {
+        sessions.save(saved)
+        val repo = repository { json(HttpStatusCode.OK, meBody) }
+
+        repo.checkSession()
+
+        val request = requests.single()
+        assertEquals(HttpMethod.Get, request.method)
+        assertEquals("http://test.local:8080/api/v1/auth/me", request.url.toString())
+        assertEquals("Bearer saved.token.value", request.headers[HttpHeaders.Authorization])
+    }
+
+    @Test
+    fun validSessionStaysAndRefreshesTheUser() = runTest {
+        sessions.save(saved)
+        val repo = repository { json(HttpStatusCode.OK, meBody) }
+
+        assertEquals(SessionCheck.Active, repo.checkSession())
+        assertEquals("Asha R.", repo.currentUser.value?.name)
+        assertEquals("Asha R.", sessions.load()?.name)
+        assertEquals("saved.token.value", sessions.load()?.accessToken)
+    }
+
+    @Test
+    fun expiredSessionLogsOut() = runTest {
+        sessions.save(saved)
+        val repo = repository { json(HttpStatusCode.Unauthorized, """{"code":"UNAUTHORIZED","message":"expired"}""") }
+
+        assertEquals(SessionCheck.Expired, repo.checkSession())
+        assertNull(repo.currentUser.value)
+        assertNull(sessions.load())
+    }
+
+    @Test
+    fun noConnectionKeepsTheSavedLogin() = runTest {
+        sessions.save(saved)
+        val repo = repository { throw IOException("Connection refused") }
+
+        assertEquals(SessionCheck.Offline, repo.checkSession())
+        assertEquals("Asha Rao", repo.currentUser.value?.name)
+        assertEquals(saved, sessions.load())
+    }
+
+    @Test
+    fun serverErrorDoesNotLogTheUserOut() = runTest {
+        sessions.save(saved)
+        val repo = repository { respond("oops", HttpStatusCode.InternalServerError) }
+
+        assertEquals(SessionCheck.Offline, repo.checkSession())
+        assertEquals(saved, sessions.load())
+    }
+
+    @Test
+    fun requestsBeforeLoginCarryNoToken() = runTest {
+        val repo = repository { json(HttpStatusCode.OK, successBody) }
+
+        repo.login("asha@clipforge.ai", "Clipforge@123")
+
+        assertNull(requests.single().headers[HttpHeaders.Authorization])
     }
 }

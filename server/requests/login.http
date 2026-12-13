@@ -37,3 +37,7 @@ Content-Type: application/json
   "email": "ravi@example.com",
   "password": "secret-123"
 }
+
+### Who am I? Paste a token from a login/sign-up reply (200; 401 without or with a wrong token)
+GET http://localhost:8080/api/v1/auth/me
+Authorization: Bearer PASTE_THE_TOKEN_HERE

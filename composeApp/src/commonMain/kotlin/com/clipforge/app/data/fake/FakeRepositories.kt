@@ -16,6 +16,7 @@ import com.clipforge.app.domain.model.PublishMetadata
 import com.clipforge.app.domain.model.Report
 import com.clipforge.app.domain.model.ReportPeriod
 import com.clipforge.app.domain.model.UploadState
+import com.clipforge.app.domain.model.SessionCheck
 import com.clipforge.app.domain.model.User
 import com.clipforge.app.domain.repository.AuthRepository
 import com.clipforge.app.domain.repository.EditJobRepository
@@ -76,6 +77,9 @@ class FakeAuthRepository(private val latencyMs: Long = 700) : AuthRepository {
     override suspend fun logout() {
         user.value = null
     }
+
+    override suspend fun checkSession(): SessionCheck =
+        if (user.value == null) SessionCheck.SignedOut else SessionCheck.Active
 }
 
 class InMemoryProjectRepository(

@@ -4,6 +4,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.http.ContentType
@@ -25,7 +27,15 @@ object HttpClientFactory {
         explicitNulls = false
     }
 
-    fun create(baseUrl: String, engine: HttpClientEngine? = null): HttpClient {
+    /**
+     * @param accessToken returns the saved token, if any. It's added to every request as
+     *   `Authorization: Bearer <token>`, which is how the server knows who is calling.
+     */
+    fun create(
+        baseUrl: String,
+        engine: HttpClientEngine? = null,
+        accessToken: () -> String? = { null },
+    ): HttpClient {
         println("ClipforgeApi: using server $baseUrl") // visible in Logcat
         val config: HttpClientConfig<*>.() -> Unit = {
             // Error statuses are handled by us (see AuthApi), not thrown by Ktor.
@@ -37,6 +47,15 @@ object HttpClientFactory {
                 connectTimeoutMillis = 10_000
                 requestTimeoutMillis = 20_000
             }
+
+            // Adds the saved token to every request.
+            install(
+                createClientPlugin("BearerToken") {
+                    onRequest { request, _ ->
+                        accessToken()?.let { request.bearerAuth(it) }
+                    }
+                },
+            )
 
             // Every request starts from the base URL and sends JSON.
             defaultRequest {

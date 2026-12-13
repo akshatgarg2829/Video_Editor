@@ -8,9 +8,8 @@ import com.clipforge.app.data.fake.InMemoryProjectRepository
 import com.clipforge.app.data.fake.InMemorySettingsRepository
 import com.clipforge.app.data.remote.AuthApi
 import com.clipforge.app.data.remote.HttpClientFactory
-import com.clipforge.app.data.remote.InMemoryTokenStore
 import com.clipforge.app.data.remote.RemoteAuthRepository
-import com.clipforge.app.data.remote.TokenStore
+import com.clipforge.app.data.remote.SessionStore
 import com.clipforge.app.domain.repository.AuthRepository
 import com.clipforge.app.domain.repository.EditJobRepository
 import com.clipforge.app.domain.repository.ExportRepository
@@ -35,14 +34,17 @@ import io.ktor.client.HttpClient
 class AppContainer(
     /** Address of the Clipforge API, see [com.clipforge.app.data.remote.ApiConfig]. */
     val apiBaseUrl: String,
+    /** Where the login is saved on this device (encrypted; each platform provides its own). */
+    val sessionStore: SessionStore,
     /** Lives as long as the app; used for work that outlives a screen. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) {
-    // Networking
-    val httpClient: HttpClient by lazy { HttpClientFactory.create(apiBaseUrl) }
-    val tokenStore: TokenStore by lazy { InMemoryTokenStore() }
+    // Networking: every request carries the saved token, if there is one.
+    val httpClient: HttpClient by lazy {
+        HttpClientFactory.create(apiBaseUrl, accessToken = { sessionStore.load()?.accessToken })
+    }
 
-    val authRepository: AuthRepository by lazy { RemoteAuthRepository(AuthApi(httpClient), tokenStore) }
+    val authRepository: AuthRepository by lazy { RemoteAuthRepository(AuthApi(httpClient), sessionStore) }
     val projectRepository: ProjectRepository by lazy { InMemoryProjectRepository() }
     val mediaRepository: MediaRepository by lazy { FakeMediaRepository() }
     val editJobRepository: EditJobRepository by lazy { FakeEditJobRepository(projectRepository, appScope) }

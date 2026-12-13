@@ -34,6 +34,7 @@ kotlin {
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)   // HTTP engine for iOS (NSURLSession)
+            implementation(libs.multiplatform.settings) // iOS Keychain access for the saved login
         }
         commonMain.dependencies {
             implementation(compose.runtime)

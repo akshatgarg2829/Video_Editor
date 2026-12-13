@@ -3,6 +3,7 @@ package com.clipforge.app.data.remote
 import com.clipforge.app.strings.Strings
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -27,6 +28,14 @@ class AuthApi(private val client: HttpClient) {
         client.post("${ApiConfig.API_PREFIX}/auth/register") {
             setBody(RegisterRequestDto(name = name, email = email, password = password))
         }
+    }
+
+    /**
+     * `GET /api/v1/auth/me`: who does the saved token belong to?
+     * The token is added to the request automatically (see HttpClientFactory).
+     */
+    suspend fun me(): UserDto = call {
+        client.get("${ApiConfig.API_PREFIX}/auth/me")
     }
 
     /** Runs a request and turns every kind of failure into an [ApiException]. */

@@ -165,6 +165,7 @@ object Strings {
         const val SIGN_UP_FAILED = "Couldn't create your account. Try again."
         const val REQUEST_FAILED = "Something went wrong. Please try again."
         const val EMAIL_TAKEN = "An account with this email already exists. Try logging in."
+        const val SESSION_EXPIRED = "Your session has expired. Please log in again."
         const val PROJECT_GONE = "This project no longer exists."
         const val EXPORT_FAILED = "Export failed. Try again."
         const val JOB_LOST = "Lost track of this edit."

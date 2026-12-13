@@ -51,6 +51,18 @@ data class User(
             .ifEmpty { email.take(1).uppercase() }
 }
 
+/** Result of asking the server whether the saved login is still valid. */
+enum class SessionCheck {
+    /** The server accepted the token. */
+    Active,
+    /** The server rejected the token (expired or account gone); the user was logged out. */
+    Expired,
+    /** The server couldn't be reached; the saved login is kept and checked next time. */
+    Offline,
+    /** There was no saved login to check. */
+    SignedOut,
+}
+
 enum class AuthProvider(val label: String) { Google(Strings.AuthProviders.GOOGLE), Apple(Strings.AuthProviders.APPLE) }
 
 /** A video file chosen for upload. */

@@ -14,6 +14,7 @@ import com.clipforge.app.domain.model.PublishMetadata
 import com.clipforge.app.domain.model.Report
 import com.clipforge.app.domain.model.ReportPeriod
 import com.clipforge.app.domain.model.UploadState
+import com.clipforge.app.domain.model.SessionCheck
 import com.clipforge.app.domain.model.User
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,8 @@ interface AuthRepository {
     suspend fun register(name: String, email: String, password: String): Result<User>
     suspend fun loginWith(provider: AuthProvider): Result<User>
     suspend fun logout()
+    /** Asks the server whether the saved login is still valid (called when the app starts). */
+    suspend fun checkSession(): SessionCheck
 }
 
 interface ProjectRepository {
