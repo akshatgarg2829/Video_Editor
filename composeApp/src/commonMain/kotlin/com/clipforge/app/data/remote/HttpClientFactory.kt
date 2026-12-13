@@ -26,6 +26,7 @@ object HttpClientFactory {
     }
 
     fun create(baseUrl: String, engine: HttpClientEngine? = null): HttpClient {
+        println("ClipforgeApi: using server $baseUrl") // visible in Logcat
         val config: HttpClientConfig<*>.() -> Unit = {
             // Error statuses are handled by us (see AuthApi), not thrown by Ktor.
             expectSuccess = false

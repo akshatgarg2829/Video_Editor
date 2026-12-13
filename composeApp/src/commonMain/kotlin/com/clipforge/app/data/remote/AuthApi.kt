@@ -30,6 +30,8 @@ class AuthApi(private val client: HttpClient) {
             throw e // the screen was closed: never swallow cancellation
         } catch (e: Exception) {
             // Connection refused, no internet, DNS failure, timeout...
+            // Printed to Logcat (search "ClipforgeApi") so you can see the real cause.
+            println("ClipforgeApi: request failed: ${e::class.simpleName}: ${e.message}")
             throw ApiException.Network(Strings.Errors.SERVER_UNREACHABLE, e)
         }
 
