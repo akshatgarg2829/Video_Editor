@@ -40,7 +40,8 @@ fun ScreenColumn(
     } else {
         WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
     }
-    val base = modifier.fillMaxSize().windowInsetsPadding(insets)
+    // safeDrawing includes the keyboard, so content stays above it (with adjustResize + edge-to-edge).
+    val base = modifier.fillMaxSize().windowInsetsPadding(insets).hideKeyboardOnTap()
     Column(
         modifier = (if (scrollable) base.verticalScroll(rememberScrollState()) else base)
             .padding(horizontal = 24.dp, vertical = 16.dp),
@@ -58,7 +59,8 @@ fun ScreenWithBottomBar(
     spacing: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    // The bottom bar rides above the keyboard; tapping empty space closes it.
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).hideKeyboardOnTap()) {
         Column(
             modifier = Modifier
                 .weight(1f)

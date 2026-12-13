@@ -1,5 +1,11 @@
 package com.clipforge.app.ui.screens
 
+import com.clipforge.app.ui.components.pressable
+import com.clipforge.app.ui.components.SkeletonStatRow
+import com.clipforge.app.ui.components.SkeletonProjectList
+import androidx.compose.runtime.key
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +51,6 @@ import com.clipforge.app.ui.components.CfCard
 import com.clipforge.app.ui.components.CollectEffects
 import com.clipforge.app.ui.components.HeaderIconButton
 import com.clipforge.app.ui.components.IconTile
-import com.clipforge.app.ui.components.LoadingBlock
 import com.clipforge.app.ui.components.LocalSnackbarHostState
 import com.clipforge.app.ui.components.ProjectRow
 import com.clipforge.app.ui.components.ScreenColumn
@@ -97,9 +102,8 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
             Box(
                 Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
+                    .pressable(CircleShape, onClickLabel = Strings.Drawer.OPEN_MENU, pressedScale = 0.9f) { onEvent(DashboardEvent.AvatarClicked) }
                     .background(CfBrush.BrandDiagonal)
-                    .clickable(role = Role.Button, onClickLabel = Strings.Drawer.OPEN_MENU) { onEvent(DashboardEvent.AvatarClicked) }
                     .semantics { contentDescription = Strings.Drawer.OPEN_MENU },
                 contentAlignment = Alignment.Center,
             ) { Text(state.userInitials, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White) }
@@ -121,9 +125,8 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(20.dp, RoundedCornerShape(24.dp), ambientColor = CfColors.Primary, spotColor = CfColors.Primary)
-                .clip(RoundedCornerShape(24.dp))
+                .pressable(RoundedCornerShape(24.dp), pressedScale = 0.98f) { onEvent(DashboardEvent.CreateClicked) }
                 .background(CfBrush.BrandDiagonal)
-                .clickable(role = Role.Button) { onEvent(DashboardEvent.CreateClicked) }
                 .padding(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -144,11 +147,13 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
 
         // Stats
         SectionHeader(Strings.Dashboard.THIS_MONTH, Strings.Dashboard.VIEW_REPORT) { onEvent(DashboardEvent.ViewReportClicked) }
-        if (state.isLoadingStats) {
-            LoadingBlock()
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                state.stats.forEach { StatCard(it, Modifier.weight(1f)) }
+        Crossfade(state.isLoadingStats, label = "stats") { loading ->
+            if (loading) {
+                SkeletonStatRow()
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    state.stats.forEach { StatCard(it, Modifier.weight(1f)) }
+                }
             }
         }
 
@@ -172,15 +177,22 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
 
         // Recent projects
         SectionHeader(Strings.Dashboard.RECENT_PROJECTS, Strings.Dashboard.SEE_ALL) { onEvent(DashboardEvent.SeeAllProjectsClicked) }
-        when {
-            state.isLoadingProjects -> LoadingBlock()
-            state.recentProjects.isEmpty() -> Text(
-                Strings.Dashboard.NO_PROJECTS,
-                style = MaterialTheme.typography.bodyMedium,
-                color = CfColors.TextSecondary,
-            )
-            else -> state.recentProjects.forEach { project ->
-                ProjectRow(project, onClick = { onEvent(DashboardEvent.ProjectClicked(project)) })
+        Crossfade(state.isLoadingProjects, label = "recentProjects") { loading ->
+            when {
+                loading -> SkeletonProjectList()
+                state.recentProjects.isEmpty() -> Text(
+                    Strings.Dashboard.NO_PROJECTS,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CfColors.TextSecondary,
+                )
+                // animateContentSize: a new project slides the list open instead of jumping.
+                else -> Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    state.recentProjects.forEach { project ->
+                        key(project.id) {
+                            ProjectRow(project, onClick = { onEvent(DashboardEvent.ProjectClicked(project)) })
+                        }
+                    }
+                }
             }
         }
     }

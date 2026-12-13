@@ -30,6 +30,7 @@ object Strings {
         const val JUST_NOW = "Just now"
         const val SEPARATOR = " · "
         const val NEW_PROJECT = "New project"
+        const val LOADING = "Loading"
 
         fun percent(value: Int) = "$value%"
     }

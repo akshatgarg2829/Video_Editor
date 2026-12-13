@@ -1,5 +1,7 @@
 package com.clipforge.app.ui.components
 
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,9 +68,8 @@ fun BottomNavBar(current: Tab, onSelect: (Tab) -> Unit, onCreate: () -> Unit) {
                 modifier = Modifier
                     .size(56.dp)
                     .shadow(16.dp, RoundedCornerShape(18.dp), ambientColor = CfColors.Primary, spotColor = CfColors.Primary)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(CfBrush.BrandDiagonal)
-                    .clickable(role = Role.Button, onClickLabel = Strings.Common.NEW_PROJECT, onClick = onCreate),
+                    .pressable(RoundedCornerShape(18.dp), onClickLabel = Strings.Common.NEW_PROJECT, pressedScale = 0.9f, haptic = HapticFeedbackType.ContextClick, onClick = onCreate)
+                    .background(CfBrush.BrandDiagonal),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = Strings.Common.NEW_PROJECT, tint = Color.White, modifier = Modifier.size(28.dp))
@@ -82,12 +83,11 @@ fun BottomNavBar(current: Tab, onSelect: (Tab) -> Unit, onCreate: () -> Unit) {
 @Composable
 private fun NavItem(tab: Tab, current: Tab, onSelect: (Tab) -> Unit) {
     val on = tab == current
-    val color = if (on) CfColors.PrimaryText else CfColors.TextSecondary
+    val color by animatedColor(if (on) CfColors.PrimaryText else CfColors.TextSecondary)
     Column(
         modifier = Modifier
             .widthIn(min = 52.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Tab) { onSelect(tab) }
+            .pressable(RoundedCornerShape(12.dp), role = Role.Tab, pressedScale = 0.9f, haptic = if (on) null else HapticFeedbackType.SegmentTick) { onSelect(tab) }
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

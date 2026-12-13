@@ -1,5 +1,21 @@
 package com.clipforge.app.ui.screens
 
+import com.clipforge.app.ui.components.pressable
+import com.clipforge.app.ui.components.animatedFraction
+import com.clipforge.app.ui.components.animatedCount
+import com.clipforge.app.ui.components.animatedColor
+import com.clipforge.app.ui.components.HapticOnChange
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -153,7 +169,7 @@ private fun DropZone(isPicking: Boolean, onEvent: (NewProjectEvent) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .pressable(RoundedCornerShape(24.dp), enabled = !isPicking, pressedScale = 0.98f) { onEvent(NewProjectEvent.PickVideo()) }
             .background(CfColors.Primary.copy(alpha = 0.08f))
             .drawBehind {
                 drawRoundRect(
@@ -162,7 +178,6 @@ private fun DropZone(isPicking: Boolean, onEvent: (NewProjectEvent) -> Unit) {
                     style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f))),
                 )
             }
-            .clickable(enabled = !isPicking, role = Role.Button) { onEvent(NewProjectEvent.PickVideo()) }
             .padding(vertical = 20.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -186,10 +201,9 @@ private fun DropZone(isPicking: Boolean, onEvent: (NewProjectEvent) -> Unit) {
                     style = MaterialTheme.typography.labelSmall,
                     color = CfColors.TextPrimary,
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .pressable(CircleShape, enabled = !isPicking, pressedScale = 0.92f) { onEvent(NewProjectEvent.PickVideo(source)) }
                         .background(CfColors.Elevated)
                         .border(1.dp, CfColors.BorderStrong, CircleShape)
-                        .clickable(enabled = !isPicking, role = Role.Button) { onEvent(NewProjectEvent.PickVideo(source)) }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
             }
@@ -222,12 +236,22 @@ private fun UploadCard(upload: UploadUi, onCancel: () -> Unit) {
             Text(upload.detail, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
         }
         Spacer(Modifier.width(8.dp))
-        if (upload.isDone) {
-            Icon(Icons.Rounded.CheckCircle, contentDescription = Strings.NewProject.UPLOADED, tint = CfColors.Success, modifier = Modifier.size(24.dp))
-        } else {
-            Text(Strings.Common.percent(upload.percent), color = CfColors.PrimaryText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-            IconButton(onClick = onCancel) {
-                Icon(Icons.Rounded.Close, contentDescription = Strings.NewProject.CANCEL_UPLOAD, tint = CfColors.TextSecondary)
+        HapticOnChange(upload.isDone, HapticFeedbackType.Confirm)
+        AnimatedContent(
+            targetState = upload.isDone,
+            transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.6f)).togetherWith(fadeOut()) },
+            label = "uploadDone",
+        ) { done ->
+            if (done) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = Strings.NewProject.UPLOADED, tint = CfColors.Success, modifier = Modifier.size(24.dp))
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val percent by animatedCount(upload.percent)
+                    Text(Strings.Common.percent(percent), color = CfColors.PrimaryText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    IconButton(onClick = onCancel) {
+                        Icon(Icons.Rounded.Close, contentDescription = Strings.NewProject.CANCEL_UPLOAD, tint = CfColors.TextSecondary)
+                    }
+                }
             }
         }
     }
@@ -235,19 +259,20 @@ private fun UploadCard(upload: UploadUi, onCancel: () -> Unit) {
 
 @Composable
 private fun PresetCard(type: EditType, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val fill by animatedColor(if (selected) type.color.copy(alpha = 0.10f) else CfColors.Surface)
+    val edge by animatedColor(if (selected) type.color else CfColors.Border)
     Column(
         modifier = modifier
             .heightIn(min = 148.dp)
-            .clip(CardShape)
-            .background(if (selected) type.color.copy(alpha = 0.10f) else CfColors.Surface)
-            .border(if (selected) 2.dp else 1.dp, if (selected) type.color else CfColors.Border, CardShape)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .pressable(CardShape, role = Role.RadioButton, haptic = HapticFeedbackType.SegmentTick, onClick = onClick)
+            .background(fill)
+            .border(if (selected) 2.dp else 1.dp, edge, CardShape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             IconTile(type.icon, type.color, size = 44.dp, iconSize = 22.dp, corner = 14.dp)
-            if (selected) {
+            AnimatedVisibility(selected, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(type.color), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Check, contentDescription = Strings.Common.SELECTED, tint = CfColors.Background, modifier = Modifier.size(15.dp))
                 }
@@ -291,6 +316,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
                 { onEvent(AiSettingsEvent.Generate) },
                 icon = Icons.Rounded.AutoAwesome,
                 loading = state.isStarting,
+                haptic = HapticFeedbackType.Confirm,
             )
         },
     ) {
@@ -366,23 +392,34 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
     ScreenWithBottomBar(
         spacing = 18.dp,
         bottomBar = {
-            if (state.isDone) {
-                PrimaryButton(Strings.Processing.PREVIEW, { onEvent(ProcessingEvent.PreviewClicked) })
-            } else {
-                SecondaryButton(Strings.Processing.KEEP_IN_BACKGROUND, { onEvent(ProcessingEvent.KeepInBackgroundClicked) }, Modifier.fillMaxWidth())
-                Text(
-                    Strings.Processing.NOTIFY_NOTE,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CfColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            AnimatedContent(
+                targetState = state.isDone,
+                transitionSpec = { (fadeIn() + slideInVertically { it / 2 }).togetherWith(fadeOut()) },
+                label = "processingBar",
+            ) { done ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (done) {
+                        PrimaryButton(Strings.Processing.PREVIEW, { onEvent(ProcessingEvent.PreviewClicked) })
+                    } else {
+                        SecondaryButton(Strings.Processing.KEEP_IN_BACKGROUND, { onEvent(ProcessingEvent.KeepInBackgroundClicked) }, Modifier.fillMaxWidth())
+                        Text(
+                            Strings.Processing.NOTIFY_NOTE,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CfColors.TextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         },
     ) {
+        HapticOnChange(state.isDone, HapticFeedbackType.Confirm)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             HeaderIconButton(Icons.Rounded.Close, Strings.Common.CLOSE, { onEvent(ProcessingEvent.KeepInBackgroundClicked) })
-            Text(if (state.isDone) Strings.Processing.TITLE_DONE else Strings.Processing.TITLE_WORKING, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
+            Crossfade(state.isDone, label = "processingTitle") { done ->
+                Text(if (done) Strings.Processing.TITLE_DONE else Strings.Processing.TITLE_WORKING, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
+            }
             Spacer(Modifier.size(44.dp))
         }
 
@@ -392,9 +429,11 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
         }
 
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            ProgressRing(state.progress, Modifier.size(200.dp))
+            val ring by animatedFraction(state.progress)
+            ProgressRing({ ring }, Modifier.size(200.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(Strings.Common.percent(state.percent), fontSize = 48.sp, fontWeight = FontWeight.ExtraBold, color = CfColors.TextPrimary)
+                val percent by animatedCount(state.percent)
+                Text(Strings.Common.percent(percent), fontSize = 48.sp, fontWeight = FontWeight.ExtraBold, color = CfColors.TextPrimary)
                 Text(
                     if (state.isDone) Strings.Processing.READY_TO_PREVIEW else Strings.Processing.minutesLeft(state.minutesLeft),
                     style = MaterialTheme.typography.labelMedium,
@@ -416,21 +455,24 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
                 if (i > 0) RowDivider()
                 val done = step.status == StepStatus.Done
                 val active = step.status == StepStatus.Active
+                val dot by animatedColor(if (done) CfColors.Success else Color.Transparent)
+                val ring by animatedColor(if (done) CfColors.Success else if (active) CfColors.PrimaryText else CfColors.BorderStrong)
+                val labelColor by animatedColor(if (done || active) CfColors.TextPrimary else CfColors.TextTertiary)
                 Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.size(24.dp).clip(CircleShape)
-                            .background(if (done) CfColors.Success else Color.Transparent)
-                            .border(if (done) 0.dp else 2.dp, if (active) CfColors.PrimaryText else CfColors.BorderStrong, CircleShape),
+                        Modifier.size(24.dp).clip(CircleShape).background(dot).border(2.dp, ring, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (done) Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Background, modifier = Modifier.size(16.dp))
+                        androidx.compose.animation.AnimatedVisibility(done, enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(), exit = fadeOut()) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Background, modifier = Modifier.size(16.dp))
+                        }
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
                         step.label,
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (done || active) CfColors.TextPrimary else CfColors.TextTertiary,
+                        color = labelColor,
                     )
                     Text(
                         when (step.status) {
@@ -448,7 +490,7 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
 }
 
 @Composable
-private fun ProgressRing(progress: Float, modifier: Modifier) {
+private fun ProgressRing(progress: () -> Float, modifier: Modifier) {
     Canvas(modifier) {
         val stroke = 14.dp.toPx()
         val inset = stroke / 2
@@ -459,7 +501,8 @@ private fun ProgressRing(progress: Float, modifier: Modifier) {
             drawArc(
                 brush = Brush.sweepGradient(listOf(CfColors.Primary, CfColors.Accent, CfColors.Primary)),
                 startAngle = 0f,
-                sweepAngle = 360f * progress,
+                // Read during drawing only, so the ring animates without recomposing the screen.
+                sweepAngle = 360f * progress(),
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,

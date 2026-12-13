@@ -1,5 +1,31 @@
 package com.clipforge.app.ui.screens
 
+import com.clipforge.app.presentation.export.ExportSuccess
+import com.clipforge.app.ui.components.Motion
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import com.clipforge.app.ui.components.HapticOnChange
+import com.clipforge.app.ui.components.pressable
+import com.clipforge.app.ui.components.animatedColor
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,7 +108,9 @@ import com.clipforge.app.ui.components.FieldLabel
 import com.clipforge.app.ui.components.GroupedCard
 import com.clipforge.app.ui.components.HeaderIconButton
 import com.clipforge.app.ui.components.IconTile
-import com.clipforge.app.ui.components.LoadingBlock
+import com.clipforge.app.ui.components.SkeletonLine
+import com.clipforge.app.ui.components.SkeletonListRows
+import com.clipforge.app.ui.components.loadingSemantics
 import com.clipforge.app.ui.components.LocalSnackbarHostState
 import com.clipforge.app.ui.components.PrimaryButton
 import com.clipforge.app.ui.components.RowDivider
@@ -151,14 +179,13 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                 color = Color.White,
                 style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .pressable(RoundedCornerShape(12.dp), pressedScale = 0.94f) { onEvent(EditorEvent.ExportClicked) }
                     .background(CfBrush.Brand)
-                    .clickable(role = Role.Button) { onEvent(EditorEvent.ExportClicked) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }
 
-        if (state.stillRendering) {
+        AnimatedVisibility(state.stillRendering, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Row(
                 Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp).fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp)).background(CfColors.Amber.copy(alpha = 0.14f)).padding(10.dp),
@@ -192,17 +219,19 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                     .clip(RoundedCornerShape(8.dp)).background(CfColors.Scrim).padding(horizontal = 10.dp, vertical = 4.dp),
             )
             Box(
-                Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape)
-                    .background(CfColors.Scrim)
-                    .clickable(role = Role.Button) { onEvent(EditorEvent.TogglePlay) },
+                Modifier.align(Alignment.Center).size(58.dp)
+                    .pressable(CircleShape, pressedScale = 0.88f, haptic = HapticFeedbackType.ContextClick) { onEvent(EditorEvent.TogglePlay) }
+                    .background(CfColors.Scrim),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (state.isPlaying) Strings.Editor.PAUSE else Strings.Editor.PLAY,
-                    tint = Color.White,
-                    modifier = Modifier.size(30.dp),
-                )
+                Crossfade(state.isPlaying, label = "playPause") { playing ->
+                    Icon(
+                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playing) Strings.Editor.PAUSE else Strings.Editor.PLAY,
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
             }
             Text(
                 state.timeLabel,
@@ -235,9 +264,20 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                         Gap(3.2f); Clip(0.35f, CfColors.Accent.copy(alpha = 0.6f)); Gap(2f); Clip(0.35f, CfColors.Accent.copy(alpha = 0.6f)); Gap(1f)
                     }
                 }
-                // Playhead follows playback.
-                val x: Dp = trackStart + (maxWidth - trackStart) * state.playheadFraction
-                Box(Modifier.offset(x = x).width(2.dp).height(114.dp).background(Color.White))
+                // Playhead glides between the once-a-second playback ticks. The position is read in the
+                // offset lambda, so it moves at 60 fps without recomposing the editor.
+                val playhead = remember { Animatable(state.playheadFraction) }
+                LaunchedEffect(state.playheadFraction) {
+                    val target = state.playheadFraction
+                    if (target < playhead.value) playhead.snapTo(target)
+                    else playhead.animateTo(target, tween(PLAYBACK_TICK_MS, easing = LinearEasing))
+                }
+                val travel = maxWidth - trackStart
+                Box(
+                    Modifier
+                        .offset { IntOffset((trackStart + travel * playhead.value).roundToPx(), 0) }
+                        .width(2.dp).height(114.dp).background(Color.White),
+                )
             }
         }
 
@@ -256,7 +296,7 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                     )
                 }
             }
-            if (state.isLoading) LoadingBlock()
+            if (state.isLoading) SkeletonListRows(3)
             state.suggestions.forEach { item ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
@@ -270,21 +310,30 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                         Text(item.suggestion.detail, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (item.applied) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Success, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(Strings.Editor.APPLIED, color = CfColors.Success, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    AnimatedContent(
+                        targetState = item.applied,
+                        transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.8f)).togetherWith(fadeOut() + scaleOut(targetScale = 0.8f)) },
+                        label = "applied",
+                    ) { applied ->
+                        if (applied) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Success, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(Strings.Editor.APPLIED, color = CfColors.Success, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                        } else {
+                            Text(
+                                Strings.Editor.APPLY,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier
+                                    .pressable(RoundedCornerShape(10.dp), pressedScale = 0.92f, haptic = HapticFeedbackType.Confirm) {
+                                        onEvent(EditorEvent.ApplySuggestion(item.suggestion.id))
+                                    }
+                                    .background(CfColors.PrimaryStrong)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
                         }
-                    } else {
-                        Text(
-                            Strings.Editor.APPLY,
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(CfColors.PrimaryStrong)
-                                .clickable(role = Role.Button) { onEvent(EditorEvent.ApplySuggestion(item.suggestion.id)) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
                     }
                 }
             }
@@ -296,10 +345,13 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 EditorTool.entries.forEach { tool ->
                     val on = state.selectedTool == tool
-                    val color = if (on) CfColors.PrimaryText else CfColors.TextSecondary
+                    val color by animatedColor(if (on) CfColors.PrimaryText else CfColors.TextSecondary)
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                            .clickable(role = Role.Tab) { onEvent(EditorEvent.ToolSelected(tool)) }.padding(vertical = 6.dp),
+                        Modifier.weight(1f)
+                            .pressable(RoundedCornerShape(10.dp), role = Role.Tab, pressedScale = 0.92f, haptic = HapticFeedbackType.SegmentTick) {
+                                onEvent(EditorEvent.ToolSelected(tool))
+                            }
+                            .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(tool.icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
@@ -350,23 +402,43 @@ fun ExportRoute(viewModel: ExportViewModel, onBack: () -> Unit, onHome: () -> Un
 
 @Composable
 fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: () -> Unit) {
-    val success = state.success
-    if (success != null) {
-        ScreenColumn(scrollable = false, spacing = 16.dp) {
-            Spacer(Modifier.height(80.dp))
-            Box(
-                Modifier.align(Alignment.CenterHorizontally).size(96.dp).clip(CircleShape).background(CfColors.Success.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Success, modifier = Modifier.size(48.dp)) }
-            Text(Strings.Export.SUCCESS_TITLE, style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Text(success.message, style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.weight(1f))
-            PrimaryButton(Strings.Export.BACK_TO_HOME, { onEvent(ExportEvent.BackToHomeClicked) })
-            SecondaryButton(Strings.Export.OPEN_PROJECTS, { onEvent(ExportEvent.OpenProjectsClicked) }, Modifier.fillMaxWidth())
-        }
-        return
+    AnimatedContent(
+        targetState = state.success,
+        contentKey = { it != null },
+        transitionSpec = {
+            (fadeIn(tween(Motion.MEDIUM_MS, delayMillis = 80)) + scaleIn(tween(Motion.MEDIUM_MS, delayMillis = 80), initialScale = 0.94f))
+                .togetherWith(fadeOut(tween(Motion.SHORT_MS)))
+        },
+        label = "exportSuccess",
+    ) { success ->
+        if (success != null) ExportSuccessScreen(success, onEvent) else ExportForm(state, onEvent, onBack)
     }
+}
 
+@Composable
+private fun ExportSuccessScreen(success: ExportSuccess, onEvent: (ExportEvent) -> Unit) {
+    HapticOnChange(trigger = true, type = HapticFeedbackType.Confirm)
+    // The check mark pops in with a little bounce once the screen has appeared.
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow)) }
+    ScreenColumn(scrollable = false, spacing = 16.dp) {
+        Spacer(Modifier.height(80.dp))
+        Box(
+            Modifier.align(Alignment.CenterHorizontally).size(96.dp)
+                .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                .clip(CircleShape).background(CfColors.Success.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Success, modifier = Modifier.size(48.dp)) }
+        Text(Strings.Export.SUCCESS_TITLE, style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Text(success.message, style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.weight(1f))
+        PrimaryButton(Strings.Export.BACK_TO_HOME, { onEvent(ExportEvent.BackToHomeClicked) })
+        SecondaryButton(Strings.Export.OPEN_PROJECTS, { onEvent(ExportEvent.OpenProjectsClicked) }, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun ExportForm(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: () -> Unit) {
     ScreenWithBottomBar(
         spacing = 16.dp,
         bottomBar = {
@@ -376,6 +448,7 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
                 { onEvent(ExportEvent.ExportClicked) },
                 enabled = state.destinations.isNotEmpty(),
                 loading = state.isExporting,
+                haptic = HapticFeedbackType.Confirm,
             )
         },
     ) {
@@ -406,8 +479,15 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
                 Destination.entries.forEachIndexed { i, d ->
                     if (i > 0) RowDivider()
                     val on = d in state.destinations
+                    val box by animatedColor(if (on) CfColors.PrimaryStrong else Color.Transparent)
+                    val boxEdge by animatedColor(if (on) CfColors.PrimaryStrong else CfColors.BorderStrong)
+                    val haptics = LocalHapticFeedback.current
                     Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { onEvent(ExportEvent.DestinationToggled(d)) }
+                        Modifier.fillMaxWidth()
+                            .clickable(role = Role.Checkbox) {
+                                haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                                onEvent(ExportEvent.DestinationToggled(d))
+                            }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -419,11 +499,13 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
                         Text(d.label, style = MaterialTheme.typography.labelMedium, color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
                         Box(
                             Modifier.size(22.dp).clip(RoundedCornerShape(7.dp))
-                                .background(if (on) CfColors.PrimaryStrong else Color.Transparent)
-                                .border(if (on) 0.dp else 2.dp, CfColors.BorderStrong, RoundedCornerShape(7.dp)),
+                                .background(box)
+                                .border(2.dp, boxEdge, RoundedCornerShape(7.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (on) Icon(Icons.Rounded.Check, contentDescription = Strings.Common.SELECTED, tint = Color.White, modifier = Modifier.size(14.dp))
+                            androidx.compose.animation.AnimatedVisibility(on, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                                Icon(Icons.Rounded.Check, contentDescription = Strings.Common.SELECTED, tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
                         }
                     }
                 }
@@ -441,7 +523,10 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
                 Text(Strings.Export.AI_METADATA, color = CfColors.PrimaryText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
             }
             if (metadata == null) {
-                LoadingBlock()
+                Column(Modifier.loadingSemantics(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkeletonLine(220.dp, 14.dp)
+                    SkeletonLine(160.dp, 10.dp)
+                }
             } else {
                 Text(metadata.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = CfColors.TextPrimary)
                 Text(
@@ -453,3 +538,6 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
         }
     }
 }
+
+/** Matches the ViewModel's simulated playback tick; the playhead eases across each tick. */
+private const val PLAYBACK_TICK_MS = 1_000

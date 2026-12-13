@@ -1,5 +1,48 @@
 package com.clipforge.app.ui.screens
 
+import com.clipforge.app.ui.components.pressable
+import com.clipforge.app.ui.components.loadingSemantics
+import com.clipforge.app.ui.components.hideKeyboardOnTap
+import com.clipforge.app.ui.components.animatedColor
+import com.clipforge.app.ui.components.SkeletonProjectList
+import com.clipforge.app.ui.components.SkeletonCard
+import com.clipforge.app.ui.components.Motion
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,7 +118,6 @@ import com.clipforge.app.ui.components.FilterChips
 import com.clipforge.app.ui.components.GroupedCard
 import com.clipforge.app.ui.components.IconTile
 import com.clipforge.app.ui.components.LinkText
-import com.clipforge.app.ui.components.LoadingBlock
 import com.clipforge.app.ui.components.LogoutConfirmDialog
 import com.clipforge.app.ui.components.LocalSnackbarHostState
 import com.clipforge.app.ui.components.Meter
@@ -101,32 +143,68 @@ fun ProjectsRoute(viewModel: ProjectsViewModel, onOpenEditor: (String) -> Unit) 
     ProjectsScreen(state, viewModel::onEvent)
 }
 
+private enum class ProjectsPhase { Loading, Empty, List }
+
 @Composable
 fun ProjectsScreen(state: ProjectsUiState, onEvent: (ProjectsEvent) -> Unit) {
-    ScreenColumn(spacing = 14.dp, bottomInset = false) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(Strings.Projects.TITLE, style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary)
-            if (!state.isLoading) Text(state.countLabel, style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
-        }
-        CfTextField(
-            value = state.query,
-            onValueChange = { onEvent(ProjectsEvent.QueryChanged(it)) },
-            placeholder = Strings.Projects.SEARCH,
-            leadingIcon = Icons.Rounded.Search,
-        )
-        val filters: List<EditType?> = listOf(null) + EditType.entries
-        FilterChips(filters, state.filter, { it?.shortLabel ?: Strings.Common.ALL }) { onEvent(ProjectsEvent.FilterSelected(it)) }
-        when {
-            state.isLoading -> LoadingBlock()
-            state.isEmpty -> Text(
-                state.emptyMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = CfColors.TextSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+    val focus = LocalFocusManager.current
+    Column(
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .hideKeyboardOnTap(),
+    ) {
+        // Header, search and filters stay put; only the list scrolls.
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(Strings.Projects.TITLE, style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary)
+                AnimatedContent(
+                    targetState = if (state.isLoading) "" else state.countLabel,
+                    transitionSpec = { (fadeIn() + slideInVertically { it / 2 }).togetherWith(fadeOut() + slideOutVertically { -it / 2 }) },
+                    label = "projectCount",
+                ) { label ->
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
+                }
+            }
+            CfTextField(
+                value = state.query,
+                onValueChange = { onEvent(ProjectsEvent.QueryChanged(it)) },
+                placeholder = Strings.Projects.SEARCH,
+                leadingIcon = Icons.Rounded.Search,
+                imeAction = ImeAction.Search,
+                onImeAction = { focus.clearFocus() },
             )
-            else -> state.visible.forEach { project ->
-                ProjectRow(project, onClick = { onEvent(ProjectsEvent.ProjectClicked(project)) })
+            val filters: List<EditType?> = listOf(null) + EditType.entries
+            FilterChips(filters, state.filter, { it?.shortLabel ?: Strings.Common.ALL }) { onEvent(ProjectsEvent.FilterSelected(it)) }
+        }
+        val phase = when {
+            state.isLoading -> ProjectsPhase.Loading
+            state.isEmpty -> ProjectsPhase.Empty
+            else -> ProjectsPhase.List
+        }
+        Crossfade(phase, Modifier.weight(1f), label = "projectsPhase") { current ->
+            when (current) {
+                ProjectsPhase.Loading -> SkeletonProjectList(count = 4, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
+                ProjectsPhase.Empty -> Text(
+                    state.emptyMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CfColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 46.dp),
+                )
+                ProjectsPhase.List -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // Stable keys: only visible rows are built, and rows slide into place when the filter changes.
+                    items(state.visible, key = { it.id }) { project ->
+                        ProjectRow(
+                            project,
+                            onClick = { onEvent(ProjectsEvent.ProjectClicked(project)) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
             }
         }
     }
@@ -150,37 +228,73 @@ fun ReportsScreen(state: ReportsUiState, onEvent: (ReportsEvent) -> Unit) {
             }
         }
 
-        // Period switch
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CfColors.Surface)
-                .border(1.dp, CfColors.Border, RoundedCornerShape(14.dp)).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            ReportPeriod.entries.forEach { p ->
-                val on = p == state.period
-                Box(
-                    Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(10.dp))
-                        .background(if (on) CfColors.PrimaryStrong else Color.Transparent)
-                        .clickable(role = Role.Tab) { onEvent(ReportsEvent.PeriodSelected(p)) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(p.label, color = if (on) CfColors.OnColor else CfColors.TextSecondary, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                }
-            }
-        }
+        PeriodSwitch(state.period) { onEvent(ReportsEvent.PeriodSelected(it)) }
 
         val report = state.report
         if (report == null) {
-            LoadingBlock()
+            ReportsSkeleton()
             return@ScreenColumn
         }
         // Dim the old numbers slightly while the next period loads.
-        Column(Modifier.alpha(if (state.isLoading) 0.6f else 1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val dim by animateFloatAsState(if (state.isLoading) 0.6f else 1f, tween(Motion.MEDIUM_MS), label = "reportDim")
+        Column(Modifier.graphicsLayer { alpha = dim }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             KpiGrid(report)
             ChartCard(report, state, onEvent)
             EditsByType(report)
             StorageCard(report)
         }
+    }
+}
+
+/** Week / Month / Year with a highlight that slides to the selected period. */
+@Composable
+private fun PeriodSwitch(selected: ReportPeriod, onSelect: (ReportPeriod) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CfColors.Surface)
+            .border(1.dp, CfColors.Border, RoundedCornerShape(14.dp)).padding(4.dp),
+    ) {
+        val gap = 4.dp
+        val count = ReportPeriod.entries.size
+        val segment = (maxWidth - gap * (count - 1)) / count
+        val indicatorX by animateDpAsState(
+            targetValue = (segment + gap) * ReportPeriod.entries.indexOf(selected),
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+            label = "periodIndicator",
+        )
+        Box(
+            Modifier.offset { IntOffset(indicatorX.roundToPx(), 0) }.width(segment).height(38.dp)
+                .clip(RoundedCornerShape(10.dp)).background(CfColors.PrimaryStrong),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            ReportPeriod.entries.forEach { p ->
+                val ink by animatedColor(if (p == selected) CfColors.OnColor else CfColors.TextSecondary)
+                Box(
+                    Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Tab) {
+                            if (p != selected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onSelect(p)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(p.label, color = ink, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportsSkeleton() {
+    Column(Modifier.loadingSemantics(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        repeat(2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SkeletonCard(Modifier.weight(1f))
+                SkeletonCard(Modifier.weight(1f))
+            }
+        }
+        SkeletonCard(Modifier.fillMaxWidth(), lines = 1, height = 220.dp)
+        SkeletonCard(Modifier.fillMaxWidth(), lines = 2, height = 160.dp)
     }
 }
 
@@ -202,6 +316,7 @@ private fun KpiGrid(report: Report) {
 /** Single-series bar chart (so no legend), with a table view for accessibility. */
 @Composable
 private fun ChartCard(report: Report, state: ReportsUiState, onEvent: (ReportsEvent) -> Unit) {
+    val haptics = LocalHapticFeedback.current
     CfCard(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(report.chartTitle, style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary)
@@ -209,7 +324,9 @@ private fun ChartCard(report: Report, state: ReportsUiState, onEvent: (ReportsEv
         }
         Spacer(Modifier.height(8.dp))
         val max = (report.chart.maxOfOrNull { it.value } ?: 1).coerceAtLeast(1).toFloat()
-        if (state.showTable) {
+        AnimatedContent(state.showTable, transitionSpec = { fadeIn(tween(Motion.MEDIUM_MS)).togetherWith(fadeOut(tween(Motion.SHORT_MS))) }, label = "chartOrTable") { showTable ->
+        Column {
+        if (showTable) {
             report.chart.forEachIndexed { i, point ->
                 if (i > 0) RowDivider()
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -229,15 +346,14 @@ private fun ChartCard(report: Report, state: ReportsUiState, onEvent: (ReportsEv
                     val selected = state.selectedBar == i
                     Box(
                         Modifier.weight(1f).fillMaxHeight()
-                            .clickable(role = Role.Button) { onEvent(ReportsEvent.BarSelected(i)) }
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onEvent(ReportsEvent.BarSelected(i))
+                            }
                             .semantics { contentDescription = Strings.Reports.barDescription(point.label, point.value) },
                         contentAlignment = Alignment.BottomCenter,
                     ) {
-                        Box(
-                            Modifier.width(22.dp).fillMaxHeight(point.value / max)
-                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                .background(if (selected) CfColors.PrimaryText else CfColors.Primary),
-                        )
+                        ChartBar(point.value / max, i, selected)
                     }
                 }
             }
@@ -248,7 +364,29 @@ private fun ChartCard(report: Report, state: ReportsUiState, onEvent: (ReportsEv
                 }
             }
         }
+        }
+        }
     }
+}
+
+/** One bar that grows to its value (staggered by [index]) and re-grows when the period changes. */
+@Composable
+private fun ChartBar(fraction: Float, index: Int, selected: Boolean) {
+    val height = remember { Animatable(0f) }
+    LaunchedEffect(fraction) {
+        height.animateTo(fraction, tween(Motion.LONG_MS + 80, delayMillis = index * 25, easing = FastOutSlowInEasing))
+    }
+    val color by animatedColor(if (selected) CfColors.PrimaryText else CfColors.Primary)
+    Box(
+        Modifier.width(22.dp).fillMaxHeight()
+            .drawBehind {
+                val h = size.height * height.value
+                val r = 4.dp.toPx()
+                drawRoundRect(color, topLeft = Offset(0f, size.height - h), size = Size(size.width, h), cornerRadius = CornerRadius(r, r))
+                // Square off the bottom corners so the bar sits flat on the baseline.
+                if (h > r) drawRect(color, topLeft = Offset(0f, size.height - r), size = Size(size.width, r))
+            },
+    )
 }
 
 @Composable
@@ -350,34 +488,38 @@ fun ProfileScreen(state: ProfileUiState, onEvent: (ProfileEvent) -> Unit) {
         }
 
         // Plan card
-        val plan = state.plan
-        if (plan != null) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .background(CfColors.Elevated)
-                    .border(1.dp, CfColors.Primary.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = CfColors.Amber, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(plan.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
-                    Text(plan.renewsLabel, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+        Crossfade(state.plan, label = "plan") { plan ->
+            if (plan == null) {
+                SkeletonCard(Modifier.fillMaxWidth().loadingSemantics(), lines = 3, height = 168.dp)
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(CfColors.Elevated)
+                        .border(1.dp, CfColors.Primary.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = CfColors.Amber, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(plan.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
+                        Text(plan.renewsLabel, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(Strings.Profile.AI_MINUTES, style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary)
+                        Text(state.planUsage, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                    }
+                    Meter(state.planFraction, CfColors.PrimaryText, track = CfColors.Background)
+                    Text(
+                        Strings.Profile.UPGRADE,
+                        color = CfColors.OnColor,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        modifier = Modifier.fillMaxWidth()
+                            .pressable(RoundedCornerShape(12.dp)) { onEvent(ProfileEvent.UpgradeClicked) }
+                            .background(CfBrush.Brand).padding(vertical = 13.dp),
+                    )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(Strings.Profile.AI_MINUTES, style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary)
-                    Text(state.planUsage, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
-                }
-                Meter(state.planFraction, CfColors.PrimaryText, track = CfColors.Background)
-                Text(
-                    Strings.Profile.UPGRADE,
-                    color = CfColors.OnColor,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CfBrush.Brand)
-                        .clickable(role = Role.Button) { onEvent(ProfileEvent.UpgradeClicked) }.padding(vertical = 13.dp),
-                )
             }
         }
 
@@ -406,10 +548,10 @@ fun ProfileScreen(state: ProfileUiState, onEvent: (ProfileEvent) -> Unit) {
         }
 
         Row(
-            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().height(52.dp)
+                .pressable(RoundedCornerShape(16.dp), enabled = !state.isLoggingOut) { onEvent(ProfileEvent.LogoutClicked) }
                 .background(CfColors.Error.copy(alpha = 0.12f))
-                .border(1.dp, CfColors.Error.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                .clickable(enabled = !state.isLoggingOut, role = Role.Button) { onEvent(ProfileEvent.LogoutClicked) },
+                .border(1.dp, CfColors.Error.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {

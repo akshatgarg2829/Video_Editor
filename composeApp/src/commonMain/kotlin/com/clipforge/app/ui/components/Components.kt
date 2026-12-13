@@ -1,5 +1,17 @@
 package com.clipforge.app.ui.components
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,23 +81,26 @@ fun PrimaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     loading: Boolean = false,
+    haptic: HapticFeedbackType? = null,
 ) {
     val clickable = enabled && !loading
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (enabled) CfBrush.Brand else Brush.horizontalGradient(listOf(CfColors.Elevated, CfColors.Elevated)))
-            .clickable(enabled = clickable, role = Role.Button, onClick = onClick),
+            .pressable(RoundedCornerShape(16.dp), enabled = clickable, haptic = haptic, onClick = onClick)
+            .background(if (enabled) CfBrush.Brand else Brush.horizontalGradient(listOf(CfColors.Elevated, CfColors.Elevated))),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val content = if (enabled) CfColors.OnColor else CfColors.TextTertiary
-        if (loading) {
-            CircularProgressIndicator(color = content, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(10.dp))
-        } else if (icon != null) {
+        val content by animatedColor(if (enabled) CfColors.OnColor else CfColors.TextTertiary)
+        AnimatedVisibility(loading, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+            Row {
+                CircularProgressIndicator(color = content, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+            }
+        }
+        if (!loading && icon != null) {
             Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
@@ -106,10 +121,9 @@ fun SecondaryButton(
     Row(
         modifier = modifier
             .height(52.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .pressable(RoundedCornerShape(14.dp), enabled = enabled && !loading, onClick = onClick)
             .background(CfColors.Elevated)
             .border(1.dp, CfColors.BorderStrong, RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -133,8 +147,7 @@ fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
         color = CfColors.PrimaryText,
         style = style.copy(fontWeight = FontWeight.Bold),
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .pressable(RoundedCornerShape(8.dp), pressedScale = 0.95f, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 6.dp),
     )
 }
@@ -147,12 +160,9 @@ fun CfCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val base = modifier
-        .clip(CardShape)
-        .background(CfColors.Surface)
-        .border(1.dp, CfColors.Border, CardShape)
+    val shaped = if (onClick != null) modifier.pressable(CardShape, onClick = onClick) else modifier.clip(CardShape)
     Column(
-        modifier = (if (onClick != null) base.clickable(onClick = onClick) else base).padding(contentPadding),
+        modifier = shaped.background(CfColors.Surface).border(1.dp, CfColors.Border, CardShape).padding(contentPadding),
         content = content,
     )
 }
@@ -192,15 +202,16 @@ fun HeaderIconButton(
     Box(
         modifier = Modifier
             .size(44.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .pressable(RoundedCornerShape(12.dp), enabled = enabled, pressedScale = 0.92f, onClick = onClick)
             .background(CfColors.Surface)
             .border(1.dp, CfColors.Border, RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = contentDescription, tint = CfColors.TextPrimary, modifier = Modifier.size(20.dp))
-        if (badge) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(8.dp).clip(CircleShape).background(CfColors.Accent))
+        AnimatedVisibility(badge, Modifier.align(Alignment.TopEnd), enter = scaleIn(), exit = scaleOut()) {
+            Box(Modifier.padding(10.dp).size(8.dp).clip(CircleShape).background(CfColors.Accent))
+        }
     }
 }
 
@@ -242,8 +253,9 @@ fun FieldLabel(text: String) {
 
 @Composable
 fun ErrorText(text: String?, modifier: Modifier = Modifier) {
-    if (text != null) {
-        Text(text, color = CfColors.Error, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), modifier = modifier)
+    HapticOnChange(trigger = text != null, type = HapticFeedbackType.Reject)
+    AnimatedPresence(text, modifier) {
+        Text(it, color = CfColors.Error, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
     }
 }
 
@@ -278,6 +290,9 @@ fun CfTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     supportingText: String? = null,
+    imeAction: ImeAction = ImeAction.Default,
+    /** What the keyboard's action key does (Next, Done, Search…). Defaults to the platform behaviour. */
+    onImeAction: (() -> Unit)? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -297,7 +312,8 @@ fun CfTextField(
             else -> null
         },
         visualTransformation = visualTransformation,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        keyboardActions = KeyboardActions(onAny = { onImeAction?.invoke() ?: defaultKeyboardAction(imeAction) }),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = CfColors.Surface,
@@ -357,10 +373,9 @@ fun ProjectRow(project: Project, onClick: () -> Unit, modifier: Modifier = Modif
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .pressable(RoundedCornerShape(18.dp), pressedScale = 0.98f, onClick = onClick)
             .background(CfColors.Surface)
             .border(1.dp, CfColors.Border, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -387,19 +402,21 @@ fun <T> ChoicePills(options: List<T>, selected: T, label: (T) -> String, onSelec
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
             val on = option == selected
+            val fill by animatedColor(if (on) CfColors.PrimaryStrong else CfColors.Surface)
+            val edge by animatedColor(if (on) CfColors.PrimaryStrong else CfColors.BorderStrong)
+            val ink by animatedColor(if (on) CfColors.OnColor else CfColors.TextSecondary)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (on) CfColors.PrimaryStrong else CfColors.Surface)
-                    .border(1.dp, if (on) CfColors.PrimaryStrong else CfColors.BorderStrong, RoundedCornerShape(12.dp))
-                    .clickable(role = Role.RadioButton) { onSelect(option) },
+                    .pressable(RoundedCornerShape(12.dp), role = Role.RadioButton, haptic = HapticFeedbackType.SegmentTick) { onSelect(option) }
+                    .background(fill)
+                    .border(1.dp, edge, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(option),
-                    color = if (on) CfColors.OnColor else CfColors.TextSecondary,
+                    color = ink,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 )
             }
@@ -416,15 +433,17 @@ fun <T> FilterChips(options: List<T>, selected: T, label: (T) -> String, onSelec
     ) {
         options.forEach { option ->
             val on = option == selected
+            val fill by animatedColor(if (on) CfColors.PrimaryStrong else CfColors.Elevated)
+            val edge by animatedColor(if (on) CfColors.PrimaryStrong else CfColors.Border)
+            val ink by animatedColor(if (on) CfColors.OnColor else CfColors.TextSecondary)
             Text(
                 label(option),
-                color = if (on) CfColors.OnColor else CfColors.TextSecondary,
+                color = ink,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (on) CfColors.PrimaryStrong else CfColors.Elevated)
-                    .border(1.dp, if (on) CfColors.PrimaryStrong else CfColors.Border, CircleShape)
-                    .clickable(role = Role.Tab) { onSelect(option) }
+                    .pressable(CircleShape, role = Role.Tab, pressedScale = 0.94f, haptic = HapticFeedbackType.SegmentTick) { onSelect(option) }
+                    .background(fill)
+                    .border(1.dp, edge, CircleShape)
                     .padding(horizontal = 16.dp, vertical = 9.dp),
             )
         }
@@ -441,10 +460,15 @@ fun ToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    val toggle: (Boolean) -> Unit = { on ->
+        haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+        onCheckedChange(on)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .clickable(role = Role.Switch) { toggle(!checked) }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -459,7 +483,7 @@ fun ToggleRow(
         Spacer(Modifier.width(8.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = toggle,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = CfColors.PrimaryStrong,
@@ -481,6 +505,7 @@ fun RowDivider() {
 /** Horizontal progress bar with the brand gradient. */
 @Composable
 fun GradientProgress(fraction: Float, modifier: Modifier = Modifier, height: Dp = 6.dp, brush: Brush = CfBrush.Brand) {
+    val shown by animatedFraction(fraction)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -490,7 +515,7 @@ fun GradientProgress(fraction: Float, modifier: Modifier = Modifier, height: Dp 
     ) {
         Box(
             Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxWidth(shown)
                 .height(height)
                 .clip(RoundedCornerShape(height / 2))
                 .background(brush),
@@ -501,15 +526,8 @@ fun GradientProgress(fraction: Float, modifier: Modifier = Modifier, height: Dp 
 /** Solid-color meter (storage, plan usage, edits by type). */
 @Composable
 fun Meter(fraction: Float, color: Color, modifier: Modifier = Modifier, track: Color = CfColors.Elevated) {
+    val shown by animatedFraction(fraction)
     Box(modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(track)) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
-    }
-}
-
-/** Centered spinner for content that is still loading. */
-@Composable
-fun LoadingBlock(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = CfColors.PrimaryText, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+        Box(Modifier.fillMaxWidth(shown).height(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
     }
 }

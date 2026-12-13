@@ -1,5 +1,10 @@
 package com.clipforge.app.ui.screens
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -171,6 +176,12 @@ fun LoginRoute(viewModel: LoginViewModel, onLoggedIn: () -> Unit) {
 
 @Composable
 fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
+    val focus = LocalFocusManager.current
+    val passwordField = remember { FocusRequester() }
+    val submit = {
+        focus.clearFocus()
+        onEvent(LoginEvent.Submit)
+    }
     ScreenColumn(spacing = 18.dp) {
         Box(
             Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(CfBrush.BrandDiagonal),
@@ -193,6 +204,9 @@ fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
                 keyboardType = KeyboardType.Email,
                 error = state.emailError,
                 enabled = !state.isBusy,
+                // Keyboard "Next" jumps to the password.
+                imeAction = ImeAction.Next,
+                onImeAction = { passwordField.requestFocus() },
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,9 +216,13 @@ fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
                 onValueChange = { onEvent(LoginEvent.PasswordChanged(it)) },
                 placeholder = Strings.Login.PASSWORD_PLACEHOLDER,
                 leadingIcon = Icons.Rounded.Lock,
+                modifier = Modifier.focusRequester(passwordField),
                 keyboardType = KeyboardType.Password,
                 error = state.passwordError,
                 enabled = !state.isBusy,
+                // Keyboard "Done" logs in.
+                imeAction = ImeAction.Done,
+                onImeAction = submit,
                 visualTransformation = if (state.passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 trailing = {
                     IconButton(onClick = { onEvent(LoginEvent.TogglePasswordVisibility) }) {
@@ -220,7 +238,7 @@ fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
         }
 
         ErrorText(state.formError)
-        PrimaryButton(Strings.Login.LOG_IN, { onEvent(LoginEvent.Submit) }, loading = state.isLoading, enabled = !state.isBusy || state.isLoading)
+        PrimaryButton(Strings.Login.LOG_IN, submit, loading = state.isLoading, enabled = !state.isBusy || state.isLoading)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(1.dp).background(CfColors.Border))

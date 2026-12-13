@@ -1,5 +1,6 @@
 package com.clipforge.app.ui.screens
 
+import com.clipforge.app.ui.components.pressable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -189,9 +190,10 @@ private fun DrawerHeader(state: DashboardUiState) {
 private fun PlanCard(state: DashboardUiState, onUpgrade: () -> Unit) {
     val plan = state.plan ?: return
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Elevated)
+        Modifier.fillMaxWidth()
+            .pressable(RoundedCornerShape(16.dp), pressedScale = 0.98f, onClick = onUpgrade)
+            .background(CfColors.Elevated)
             .border(1.dp, CfColors.Border, RoundedCornerShape(16.dp))
-            .clickable(role = Role.Button, onClick = onUpgrade)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
