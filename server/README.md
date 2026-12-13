@@ -31,8 +31,9 @@ curl -X POST http://localhost:8080/api/v1/auth/login \
   -d '{"email":"demo@clipforge.ai","password":"Clipforge@123"}'
 ```
 
-You can also use the `.http` file: open `server/requests/login.http` in Android Studio
-(Ultimate) or IntelliJ and click ▶ next to a request, or use Postman / Insomnia.
+You can also use Postman or Insomnia. The requests in `server/requests/login.http`
+run with one click (▶) in IntelliJ IDEA Ultimate; in Android Studio, which has no HTTP
+client built in, copy them into Postman or use the curl command above.
 
 ### What it returns
 
