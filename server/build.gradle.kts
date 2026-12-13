@@ -33,11 +33,21 @@ dependencies {
     implementation(libs.ktor.server.rate.limit)            // slows down password guessing
     implementation(libs.ktor.server.auth.jwt)              // JWT (access token) support
     implementation(libs.bcrypt)                            // password hashing
+
+    // Database
+    implementation(libs.exposed.core)                      // write SQL queries in Kotlin
+    implementation(libs.exposed.jdbc)
+    implementation(libs.exposed.java.time)                 // date/time columns
+    implementation(libs.hikari)                            // connection pool
+    implementation(libs.flyway.core)                       // versioned table changes (migrations)
+    implementation(libs.flyway.postgresql)
+    implementation(libs.postgresql)                        // driver for PostgreSQL
     implementation(libs.logback.classic)
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.ktor.server.test.host)         // runs the server in memory for tests
     testImplementation(libs.ktor.client.content.negotiation)
+    testImplementation(libs.h2)                            // in-memory database for tests, no install needed
 }
 
 tasks.test {

@@ -1,5 +1,6 @@
 package com.clipforge.server.auth
 
+import kotlinx.coroutines.runBlocking
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,7 +40,7 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `correct email and password returns a token and the user`() {
+    fun `correct email and password returns a token and the user`() = runBlocking<Unit> {
         val result = service.login(LoginRequest("asha@clipforge.ai", "correct-horse"))
 
         val success = assertIs<LoginResult.Success>(result)
@@ -50,35 +51,35 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `email is matched ignoring case and spaces`() {
+    fun `email is matched ignoring case and spaces`() = runBlocking<Unit> {
         val result = service.login(LoginRequest("  Asha@ClipForge.AI ", "correct-horse"))
 
         assertIs<LoginResult.Success>(result)
     }
 
     @Test
-    fun `wrong password is rejected`() {
+    fun `wrong password is rejected`() = runBlocking<Unit> {
         val result = service.login(LoginRequest("asha@clipforge.ai", "wrong-password"))
 
         assertEquals(LoginResult.InvalidCredentials, result)
     }
 
     @Test
-    fun `unknown email gets the same answer as a wrong password`() {
+    fun `unknown email gets the same answer as a wrong password`() = runBlocking<Unit> {
         val result = service.login(LoginRequest("nobody@clipforge.ai", "correct-horse"))
 
         assertEquals(LoginResult.InvalidCredentials, result)
     }
 
     @Test
-    fun `unknown email still runs a password check so timing gives nothing away`() {
+    fun `unknown email still runs a password check so timing gives nothing away`() = runBlocking<Unit> {
         service.login(LoginRequest("nobody@clipforge.ai", "whatever"))
 
         assertEquals(1, hasher.verifyCalls)
     }
 
     @Test
-    fun `empty email and password are reported per field`() {
+    fun `empty email and password are reported per field`() = runBlocking<Unit> {
         val result = service.login(LoginRequest("", ""))
 
         val invalid = assertIs<LoginResult.InvalidInput>(result)
@@ -87,7 +88,7 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `badly formed email is rejected before looking anything up`() {
+    fun `badly formed email is rejected before looking anything up`() = runBlocking<Unit> {
         val result = service.login(LoginRequest("not-an-email", "correct-horse"))
 
         val invalid = assertIs<LoginResult.InvalidInput>(result)
@@ -96,7 +97,7 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `password longer than bcrypt can use is rejected`() {
+    fun `password longer than bcrypt can use is rejected`() = runBlocking<Unit> {
         val tooLong = "a".repeat(AuthService.MAX_PASSWORD_LENGTH + 1)
 
         val result = service.login(LoginRequest("asha@clipforge.ai", tooLong))

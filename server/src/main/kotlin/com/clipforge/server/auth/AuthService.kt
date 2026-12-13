@@ -13,7 +13,7 @@ class AuthService(
     // Hash of a throwaway password, made once. Only used to spend the same time as a real check.
     private val dummyHash: String by lazy { passwordHasher.hash("not-a-real-password") }
 
-    fun login(request: LoginRequest): LoginResult {
+    suspend fun login(request: LoginRequest): LoginResult {
         // 1. Clean up and validate the input.
         val email = request.email.trim().lowercase()
         val errors = validate(email, request.password)

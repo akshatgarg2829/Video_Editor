@@ -11,6 +11,7 @@ data class AppConfig(
     val port: Int,
     val jwt: JwtConfig,
     val loginRateLimit: RateLimitConfig,
+    val database: DatabaseConfig,
 ) {
     companion object {
         /** A secret that is only safe on your own machine. Never use it in production. */
@@ -35,6 +36,13 @@ data class AppConfig(
                     maxAttempts = env["LOGIN_MAX_ATTEMPTS"]?.toIntOrNull() ?: 5,
                     perSeconds = env["LOGIN_WINDOW_SECONDS"]?.toLongOrNull() ?: 60,
                 ),
+                // Defaults match the local setup in server/README.md (database and user "clipforge").
+                database = DatabaseConfig(
+                    url = env["DATABASE_URL"] ?: "jdbc:postgresql://localhost:5432/clipforge",
+                    user = env["DATABASE_USER"] ?: "clipforge",
+                    password = env["DATABASE_PASSWORD"] ?: "clipforge",
+                    maxPoolSize = env["DATABASE_POOL_SIZE"]?.toIntOrNull() ?: 10,
+                ),
             )
         }
     }
@@ -52,4 +60,14 @@ data class JwtConfig(
 data class RateLimitConfig(
     val maxAttempts: Int,
     val perSeconds: Long,
+)
+
+/** Where the database is and how to log in to it. */
+data class DatabaseConfig(
+    /** JDBC address: "jdbc:<database type>://<host>:<port>/<database name>". */
+    val url: String,
+    val user: String,
+    val password: String,
+    /** How many connections the server keeps open and reuses. */
+    val maxPoolSize: Int,
 )

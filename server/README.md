@@ -1,8 +1,27 @@
 # Clipforge API (server)
 
 The backend for the Clipforge app, written in Kotlin with [Ktor](https://ktor.io).
-Right now it has one real endpoint: **login**. It is written to be read and learned
-from, so every file is small and commented.
+Right now it has one real endpoint: **login**, with users stored in a **PostgreSQL**
+database. It is written to be read and learned from, so every file is small and commented.
+
+## Set up the database (once)
+
+1. **Install PostgreSQL** from https://www.postgresql.org/download/ (on Windows, the EDB installer).
+   Keep port **5432**, write down the password you choose for the `postgres` user, and keep
+   **pgAdmin** selected. Skip Stack Builder at the end.
+2. **Create the app's own database and user.** Open **pgAdmin**, expand *Servers*, log in
+   with your `postgres` password, right-click the **postgres** database → **Query Tool**,
+   paste this and press **Execute (F5)**:
+
+   ```sql
+   CREATE USER clipforge WITH PASSWORD 'clipforge';
+   CREATE DATABASE clipforge OWNER clipforge;
+   ```
+
+   (Or in the *SQL Shell (psql)* app, log in as `postgres` and paste the same two lines.)
+
+That's all. You don't create any tables yourself: the server creates them on its first start.
+These login details are only for your own computer; a real server uses secret ones (see Settings).
 
 ## Run it
 
@@ -12,7 +31,8 @@ From the project root:
 ./gradlew :server:run
 ```
 
-You'll see `Responding at http://0.0.0.0:8080`. In Android Studio you can also open
+You'll see `Database ready: 1 new migration(s) applied` (the first time) and then
+`Responding at http://...:8080`. In Android Studio you can also open
 `server/src/main/kotlin/com/clipforge/server/Application.kt` and press the green ▶ next to `fun main()`.
 
 Check it's up: open http://localhost:8080/health in a browser. You should see `{"status":"ok"}`.
@@ -58,6 +78,31 @@ Every error has the same shape: `code` is for the app's code to check, and `mess
 | 404 | `NOT_FOUND` | No API at that address. |
 | 500 | `INTERNAL_ERROR` | A bug on the server. The details go to the server log only. |
 
+## The database, in short
+
+```
+AuthService → UserRepository (interface)
+                 └─ DatabaseUserRepository  →  Exposed  →  HikariCP pool  →  PostgreSQL
+```
+
+- **PostgreSQL** stores the data in tables. Our first table is `users`
+  (id, name, email, password_hash, created_at).
+- **Flyway migrations**: the tables are defined in SQL files in
+  `src/main/resources/db/migration` (`V1__create_users.sql`, later `V2__...`). At every start
+  Flyway runs the files that haven't run yet and records them in `flyway_schema_history`.
+  **Never edit a file that already ran; add a new one.**
+- **HikariCP** keeps a few database connections open and reuses them (opening one is slow).
+- **Exposed** lets us write queries in Kotlin: `UsersTable.selectAll().where { UsersTable.email eq email }`.
+  `db/Tables.kt` describes the tables for it.
+- **Transactions**: `db.query { ... }` runs database code as one unit (all or nothing) on a
+  background thread, so slow database calls don't block other requests.
+- **Demo account**: `DemoUser.ensureExists` adds `demo@clipforge.ai` if it's missing, so the
+  app works on an empty database.
+
+See your data in pgAdmin: *Servers → PostgreSQL → Databases → clipforge → Schemas → public →
+Tables → users*, right-click → **View/Edit Data → All Rows**. The password column holds a
+bcrypt hash, never the password.
+
 ## How a request flows through the code
 
 ```
@@ -71,7 +116,7 @@ routes/AuthRoutes.kt      HTTP layer: read the JSON into LoginRequest, call the 
    ▼
 auth/AuthService.kt       Business rules: validate, find the user, check the password,
    │                      create a token. Knows nothing about HTTP.
-   ├──▶ auth/UserRepository.kt   Where users are stored (in memory for now)
+   ├──▶ auth/UserRepository.kt   Where users are stored (PostgreSQL, see DatabaseUserRepository)
    ├──▶ auth/PasswordHasher.kt   bcrypt: check the password against the stored hash
    └──▶ auth/TokenService.kt     Create the JWT access token
 ```
@@ -89,7 +134,12 @@ so each can be tested and replaced on its own.
 | `auth/AuthModels.kt` | `User` (stored, has the hash) and the JSON DTOs `LoginRequest`, `LoginResponse`, `UserDto` |
 | `auth/LoginResult.kt` | Sealed result: `Success`, `InvalidInput`, `InvalidCredentials` |
 | `auth/AuthService.kt` | The login rules |
-| `auth/UserRepository.kt` | Interface + in-memory implementation with the demo user |
+| `auth/UserRepository.kt` | Interface + in-memory implementation (used in unit tests) |
+| `auth/DatabaseUserRepository.kt` | Reads and saves users in the `users` table |
+| `auth/DemoUser.kt` | Adds the demo account on start if it's missing |
+| `db/DatabaseFactory.kt` | Connection pool + migrations at startup; `query { }` helper |
+| `db/Tables.kt` | Kotlin description of the tables for Exposed |
+| `resources/db/migration/*.sql` | The table definitions (Flyway migrations) |
 | `auth/PasswordHasher.kt` | bcrypt hashing |
 | `auth/TokenService.kt` | JWT creation |
 | `routes/Routing.kt` | The URL map (`/health`, `/api/v1/...`) |
@@ -122,6 +172,12 @@ so each can be tested and replaced on its own.
 | `JWT_ISSUER` / `JWT_AUDIENCE` | `clipforge-api` / `clipforge-app` | Written into each token |
 | `JWT_TTL_SECONDS` | `3600` | How long a token is valid |
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_SECONDS` | `5` / `60` | Login rate limit |
+| `DATABASE_URL` | `jdbc:postgresql://localhost:5432/clipforge` | Where the database is |
+| `DATABASE_USER` / `DATABASE_PASSWORD` | `clipforge` / `clipforge` | Database login. **Must** be secret values in production |
+| `DATABASE_POOL_SIZE` | `10` | How many connections to keep open |
+
+In Android Studio, set these in the run configuration: **Run → Edit Configurations → ApplicationKt →
+Environment variables**.
 
 ## Tests
 
@@ -129,7 +185,11 @@ so each can be tested and replaced on its own.
 ./gradlew :server:test
 ```
 
+Tests don't need PostgreSQL: they use **H2**, a database that runs in memory (in PostgreSQL mode),
+with a fresh empty database for each test.
+
 - `AuthServiceTest`: the login rules with fake hasher and tokens (fast, no HTTP).
+- `DatabaseUserRepositoryTest`: real migrations and real SQL queries against H2.
 - `SecurityComponentsTest`: real bcrypt and real JWT.
 - `LoginApiTest`: starts the whole server in memory and sends real HTTP requests,
   checking status codes and JSON for every case above.
@@ -144,6 +204,15 @@ setting when we connect it.
 ## Not done yet (next lessons)
 
 1. A protected endpoint (`GET /api/v1/auth/me`) that **checks** the token.
-2. Sign-up and a real database (PostgreSQL) instead of the in-memory list.
+2. Sign-up (`POST /api/v1/auth/register`), saving new users in the database.
 3. Refresh tokens, so users stay logged in longer than an hour.
 4. Connecting the app's login screen to this API.
+
+## Troubleshooting
+
+| Error when starting | Fix |
+|---|---|
+| `Connection to localhost:5432 refused` | PostgreSQL isn't running. Windows: open *Services*, start **postgresql-x64-…**. |
+| `password authentication failed for user "clipforge"` | The user wasn't created, or with another password. Run the SQL from "Set up the database" again. |
+| `database "clipforge" does not exist` | Run the `CREATE DATABASE` line. |
+| `Validate failed: Migration checksum mismatch` | A migration file that already ran was edited. Undo the edit and add a new `V2__...` file instead. |

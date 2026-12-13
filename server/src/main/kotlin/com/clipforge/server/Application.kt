@@ -2,17 +2,21 @@ package com.clipforge.server
 
 import com.clipforge.server.auth.AuthService
 import com.clipforge.server.auth.BCryptPasswordHasher
-import com.clipforge.server.auth.InMemoryUserRepository
+import com.clipforge.server.auth.DatabaseUserRepository
+import com.clipforge.server.auth.DemoUser
 import com.clipforge.server.auth.JwtTokenService
 import com.clipforge.server.config.AppConfig
+import com.clipforge.server.db.DatabaseFactory
 import com.clipforge.server.plugins.configureMonitoring
 import com.clipforge.server.plugins.configureRateLimits
 import com.clipforge.server.plugins.configureSerialization
 import com.clipforge.server.plugins.configureStatusPages
 import com.clipforge.server.routes.configureRouting
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import kotlinx.coroutines.runBlocking
 import java.time.Clock
 
 /**
@@ -39,13 +43,19 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
     configureStatusPages()
     configureRateLimits(config)
 
-    // 2. Dependencies, wired by hand. The order mirrors the layers:
+    // 2. Database: connect, create/update the tables, and close it when the server stops.
+    val databaseFactory = DatabaseFactory(config.database)
+    val database = databaseFactory.connect()
+    monitor.subscribe(ApplicationStopped) { databaseFactory.close() }
+
+    // 3. Dependencies, wired by hand. The order mirrors the layers:
     //    repository (data)  ->  service (business rules)  ->  routes (HTTP).
     val passwordHasher = BCryptPasswordHasher()
-    val userRepository = InMemoryUserRepository.withDemoUser(passwordHasher)
+    val userRepository = DatabaseUserRepository(database)
+    runBlocking { DemoUser.ensureExists(userRepository, passwordHasher) }
     val tokenService = JwtTokenService(config.jwt, Clock.systemUTC())
     val authService = AuthService(userRepository, passwordHasher, tokenService)
 
-    // 3. Routes: which URL runs which code.
+    // 4. Routes: which URL runs which code.
     configureRouting(authService)
 }

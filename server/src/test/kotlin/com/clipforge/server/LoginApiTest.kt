@@ -1,12 +1,13 @@
 package com.clipforge.server
 
-import com.clipforge.server.auth.InMemoryUserRepository.Companion.DEMO_EMAIL
-import com.clipforge.server.auth.InMemoryUserRepository.Companion.DEMO_PASSWORD
+import com.clipforge.server.auth.DemoUser.EMAIL as DEMO_EMAIL
+import com.clipforge.server.auth.DemoUser.PASSWORD as DEMO_PASSWORD
 import com.clipforge.server.auth.LoginRequest
 import com.clipforge.server.auth.LoginResponse
 import com.clipforge.server.config.AppConfig
 import com.clipforge.server.config.JwtConfig
 import com.clipforge.server.config.RateLimitConfig
+import com.clipforge.server.db.TestDatabase
 import com.clipforge.server.routes.ApiError
 import com.clipforge.server.routes.ErrorCodes
 import io.ktor.client.HttpClient
@@ -28,7 +29,7 @@ import kotlin.test.assertTrue
 
 /**
  * API tests: start the real server in memory (no network port) and send it real HTTP
- * requests. These check the whole path: JSON -> route -> service -> JSON + status code.
+ * requests. These check the whole path: JSON -> route -> service -> database -> JSON + status code.
  */
 class LoginApiTest {
 
@@ -37,6 +38,7 @@ class LoginApiTest {
         port = 0,
         jwt = JwtConfig("test-secret", "test-issuer", "test-audience", accessTokenTtlSeconds = 3600),
         loginRateLimit = RateLimitConfig(maxAttempts = maxAttempts, perSeconds = 60),
+        database = TestDatabase.config(),
     )
 
     private fun apiTest(maxAttempts: Int = 100, block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) =
