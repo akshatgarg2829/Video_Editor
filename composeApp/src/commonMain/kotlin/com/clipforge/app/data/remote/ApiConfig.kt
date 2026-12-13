@@ -6,9 +6,9 @@ package com.clipforge.app.data.remote
  * Start it on your computer with `./gradlew :server:run`, then:
  * - Android emulator: [ANDROID_EMULATOR]. The emulator reaches your computer at 10.0.2.2.
  * - iOS simulator: [LOCALHOST]. The simulator shares your Mac's network.
- * - Real phone: your computer's Wi-Fi address, e.g. "http://192.168.1.20:8080". The phone
- *   must be on the same Wi-Fi, and on Android that address must also be added to
- *   `res/xml/network_security_config.xml`.
+ * - Real Android phone: [LOCALHOST], after running `adb reverse tcp:8080 tcp:8080` on your
+ *   computer. That forwards the phone's port 8080 to your computer over the debugging connection.
+ *   ClipforgeApplication picks between the emulator and phone address automatically.
  */
 object ApiConfig {
     const val ANDROID_EMULATOR = "http://10.0.2.2:8080"

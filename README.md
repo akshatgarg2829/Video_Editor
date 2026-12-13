@@ -132,9 +132,9 @@ Which address to use:
 
 | Running the app on | Server address |
 |---|---|
-| Android emulator | `http://10.0.2.2:8080` (default) |
-| iOS simulator | `http://localhost:8080` (default) |
-| Real phone | Your computer's Wi-Fi IP, e.g. `http://192.168.1.20:8080`. Same Wi-Fi network; on Android also add the IP to `res/xml/network_security_config.xml`. |
+| Android emulator | `http://10.0.2.2:8080` (chosen automatically) |
+| Real Android phone | `http://localhost:8080` (chosen automatically). Run `adb reverse tcp:8080 tcp:8080` once each time the phone connects (USB or wireless debugging). |
+| iOS simulator | `http://localhost:8080` |
 
 Android only allows plain `http://` to the local addresses listed in `network_security_config.xml`.
 On iOS, add `NSAppTransportSecurity → NSAllowsLocalNetworking = YES` to the Info.plist when the Xcode project is created.
