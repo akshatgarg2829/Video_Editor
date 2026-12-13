@@ -42,6 +42,7 @@ UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  �
   - `onEvent(Event)` – every user action goes in here.
   - `effects: Flow<Effect>` – one-off actions (navigation, snackbar).
 - **navigation/Navigator.kt** – back stack as a `StateFlow`; each entry owns a `ViewModelStore`, so a screen's ViewModel lives exactly as long as the screen is on the stack.
+- **strings/Strings.kt** – every piece of text the app shows, grouped by feature (`Strings.Login.TITLE`, `Strings.Export.success(...)`). No hard-coded text anywhere else; tests use the same constants.
 - **ui/** – stateless `XScreen(state, onEvent)` composables plus thin `XRoute` wrappers that connect them to the ViewModel.
 
 ## Tests
@@ -83,6 +84,7 @@ composeApp/src/
 │   ├── di/                     AppContainer (dependency injection)
 │   ├── presentation/           ViewModels (UiState / Event / Effect)
 │   ├── navigation/             back stack, screens, bottom tabs
+│   ├── strings/                all app text (Strings.kt)
 │   ├── platform/               expect/actual helpers (back handler, clock)
 │   └── ui/
 │       ├── theme/              colors, gradient, typography (design tokens)

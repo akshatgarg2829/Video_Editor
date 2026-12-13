@@ -12,6 +12,7 @@ import com.clipforge.app.presentation.dashboard.DashboardViewModel
 import com.clipforge.app.presentation.projects.ProjectsEffect
 import com.clipforge.app.presentation.projects.ProjectsEvent
 import com.clipforge.app.presentation.projects.ProjectsViewModel
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.testutil.MainDispatcherRule
 import com.clipforge.app.testutil.RecordingAuthRepository
 import com.clipforge.app.testutil.project
@@ -39,7 +40,7 @@ class DashboardViewModelTest {
 
     @Test fun greetsByTimeAndShowsInitials() {
         val vm = vm(hour = 20)
-        assertEquals("Good evening", vm.state.value.greeting)
+        assertEquals(Strings.Greeting.EVENING, vm.state.value.greeting)
         assertEquals("AR", vm.state.value.userInitials)
     }
 
@@ -119,7 +120,7 @@ class ProjectsViewModelTest {
         advanceUntilIdle()
         vm.onEvent(ProjectsEvent.QueryChanged("zzz"))
         assertTrue(vm.state.value.isEmpty)
-        assertEquals("No projects match. Try another search or filter.", vm.state.value.emptyMessage)
+        assertEquals(Strings.Projects.NO_MATCH, vm.state.value.emptyMessage)
     }
 
     @Test fun clickOpensEditor() = runTest {

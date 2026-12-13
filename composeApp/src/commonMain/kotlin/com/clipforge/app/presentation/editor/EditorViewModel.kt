@@ -6,12 +6,13 @@ import com.clipforge.app.domain.model.ProjectStatus
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.util.formatDuration
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-enum class EditorTool(val label: String) { AI("AI"), Trim("Trim"), Captions("Captions"), Music("Music"), Text("Text"), Crop("Crop") }
+enum class EditorTool(val label: String) { AI(Strings.Editor.TOOL_AI), Trim(Strings.Editor.TOOL_TRIM), Captions(Strings.Editor.TOOL_CAPTIONS), Music(Strings.Editor.TOOL_MUSIC), Text(Strings.Editor.TOOL_TEXT), Crop(Strings.Editor.TOOL_CROP) }
 
 data class SuggestionUi(val suggestion: AiSuggestion, val applied: Boolean)
 
@@ -31,7 +32,7 @@ data class EditorUiState(
 ) {
     val canUndo: Boolean get() = history.isNotEmpty()
     val remainingSuggestions: Int get() = suggestions.count { !it.applied }
-    val timeLabel: String get() = "${formatDuration(positionSeconds)} / ${formatDuration(durationSeconds)}"
+    val timeLabel: String get() = Strings.Editor.time(formatDuration(positionSeconds), formatDuration(durationSeconds))
     val playheadFraction: Float get() = if (durationSeconds == 0) 0f else positionSeconds.toFloat() / durationSeconds
 }
 
@@ -65,7 +66,7 @@ class EditorViewModel(
             setState {
                 copy(
                     title = project.title,
-                    subtitle = "Saved · ${formatDuration(project.durationSeconds)} edit from ${formatDuration(project.sourceDurationSeconds)}",
+                    subtitle = Strings.Editor.savedSubtitle(formatDuration(project.durationSeconds), formatDuration(project.sourceDurationSeconds)),
                     durationSeconds = project.durationSeconds,
                     stillRendering = project.status == ProjectStatus.Editing,
                 )
@@ -81,7 +82,7 @@ class EditorViewModel(
             is EditorEvent.ToolSelected -> {
                 setState { copy(selectedTool = event.tool) }
                 if (event.tool != EditorTool.AI) {
-                    sendEffect(EditorEffect.ShowMessage("${event.tool.label} tools arrive with the video engine."))
+                    sendEffect(EditorEffect.ShowMessage(Strings.Editor.toolSoon(event.tool.label)))
                 }
             }
             is EditorEvent.ApplySuggestion -> apply(event.id)

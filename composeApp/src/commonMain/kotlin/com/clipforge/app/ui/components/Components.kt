@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.clipforge.app.domain.model.Project
 import com.clipforge.app.domain.model.ProjectStatus
 import com.clipforge.app.domain.util.formatDuration
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.ui.theme.CfBrush
 import com.clipforge.app.ui.theme.CfColors
 import com.clipforge.app.ui.theme.color
@@ -215,7 +216,7 @@ fun ScreenHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        HeaderIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+        HeaderIconButton(Icons.AutoMirrored.Rounded.ArrowBack, Strings.Common.BACK, onBack)
         Text(title, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
         trailing()
     }
@@ -346,9 +347,9 @@ fun VideoThumb(thumbnailIndex: Int, duration: String, modifier: Modifier = Modif
 }
 
 fun Project.subtitle(): String = when (status) {
-    ProjectStatus.Editing -> "${type.shortLabel} · AI editing $progressPercent%"
-    ProjectStatus.Draft -> "${type.shortLabel} · Not started"
-    ProjectStatus.Ready -> "${type.shortLabel} · $updatedLabel"
+    ProjectStatus.Editing -> Strings.ProjectStatuses.editingProgress(type.shortLabel, progressPercent)
+    ProjectStatus.Draft -> Strings.ProjectStatuses.notStarted(type.shortLabel)
+    ProjectStatus.Ready -> Strings.ProjectStatuses.updated(type.shortLabel, updatedLabel)
 }
 
 @Composable

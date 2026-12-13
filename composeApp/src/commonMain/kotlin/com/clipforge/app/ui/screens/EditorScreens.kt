@@ -74,6 +74,7 @@ import com.clipforge.app.presentation.export.ExportEffect
 import com.clipforge.app.presentation.export.ExportEvent
 import com.clipforge.app.presentation.export.ExportUiState
 import com.clipforge.app.presentation.export.ExportViewModel
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.ui.components.ChoicePills
 import com.clipforge.app.ui.components.CollectEffects
 import com.clipforge.app.ui.components.ErrorText
@@ -125,8 +126,8 @@ fun EditorRoute(viewModel: EditorViewModel, onBack: () -> Unit, onExport: (Strin
 fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: () -> Unit) {
     if (state.notFound) {
         ScreenColumn {
-            ScreenHeader("Editor", onBack)
-            Text("This project no longer exists.", style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary)
+            ScreenHeader(Strings.Editor.TITLE, onBack)
+            Text(Strings.Errors.PROJECT_GONE, style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary)
         }
         return
     }
@@ -137,16 +138,16 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+            HeaderIconButton(Icons.AutoMirrored.Rounded.ArrowBack, Strings.Common.BACK, onBack)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.title, style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(state.subtitle, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary, maxLines = 1)
             }
-            HeaderIconButton(Icons.AutoMirrored.Rounded.Undo, "Undo", { onEvent(EditorEvent.Undo) }, enabled = state.canUndo)
+            HeaderIconButton(Icons.AutoMirrored.Rounded.Undo, Strings.Editor.UNDO, { onEvent(EditorEvent.Undo) }, enabled = state.canUndo)
             Spacer(Modifier.width(10.dp))
             Text(
-                "Export",
+                Strings.Editor.EXPORT,
                 color = Color.White,
                 style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                 modifier = Modifier
@@ -165,7 +166,7 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             ) {
                 Icon(Icons.Rounded.HourglassTop, contentDescription = null, tint = CfColors.Amber, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("AI is still finishing this edit — you're seeing a draft.", style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary)
+                Text(Strings.Editor.STILL_RENDERING, style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary)
             }
         }
 
@@ -180,8 +181,8 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
         ) {
             Text(
                 buildAnnotatedString {
-                    append("THAT WAS ")
-                    withStyle(SpanStyle(color = CfColors.Lime)) { append("INSANE!") }
+                    append(Strings.Editor.CAPTION_PREVIEW_START)
+                    withStyle(SpanStyle(color = CfColors.Lime)) { append(Strings.Editor.CAPTION_PREVIEW_HIGHLIGHT) }
                 },
                 color = Color.White,
                 fontSize = 20.sp,
@@ -198,7 +199,7 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             ) {
                 Icon(
                     if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (state.isPlaying) "Pause" else "Play",
+                    contentDescription = if (state.isPlaying) Strings.Editor.PAUSE else Strings.Editor.PLAY,
                     tint = Color.White,
                     modifier = Modifier.size(30.dp),
                 )
@@ -223,14 +224,14 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             BoxWithConstraints {
                 val trackStart = 44.dp
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Track("Video", 30.dp) {
+                    Track(Strings.Editor.TRACK_VIDEO, 30.dp) {
                         Clip(2f, CfColors.Primary); Clip(1f, Color(0xFF5B44C2)); Clip(3f, CfColors.Primary, selected = true); Clip(1.4f, Color(0xFF5B44C2))
                     }
-                    Track("Text", 20.dp) {
+                    Track(Strings.Editor.TRACK_TEXT, 20.dp) {
                         Clip(1.2f, CfColors.Lime.copy(alpha = 0.45f)); Gap(0.4f); Clip(2f, CfColors.Lime.copy(alpha = 0.45f)); Clip(1.6f, CfColors.Lime.copy(alpha = 0.45f))
                     }
-                    Track("Music", 20.dp) { Clip(1f, CfColors.Cyan.copy(alpha = 0.4f)) }
-                    Track("FX", 20.dp) {
+                    Track(Strings.Editor.TRACK_MUSIC, 20.dp) { Clip(1f, CfColors.Cyan.copy(alpha = 0.4f)) }
+                    Track(Strings.Editor.TRACK_FX, 20.dp) {
                         Gap(3.2f); Clip(0.35f, CfColors.Accent.copy(alpha = 0.6f)); Gap(2f); Clip(0.35f, CfColors.Accent.copy(alpha = 0.6f)); Gap(1f)
                     }
                 }
@@ -246,10 +247,10 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("AI suggestions", style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary)
+                Text(Strings.Editor.AI_SUGGESTIONS, style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary)
                 if (!state.isLoading) {
                     Text(
-                        if (state.remainingSuggestions > 0) "${state.remainingSuggestions} to review" else "All applied",
+                        if (state.remainingSuggestions > 0) Strings.Editor.toReview(state.remainingSuggestions) else Strings.Editor.ALL_APPLIED,
                         style = MaterialTheme.typography.bodySmall,
                         color = CfColors.TextSecondary,
                     )
@@ -273,11 +274,11 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Success, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Applied", color = CfColors.Success, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            Text(Strings.Editor.APPLIED, color = CfColors.Success, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                         }
                     } else {
                         Text(
-                            "Apply",
+                            Strings.Editor.APPLY,
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(CfColors.PrimaryStrong)
@@ -357,11 +358,11 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
                 Modifier.align(Alignment.CenterHorizontally).size(96.dp).clip(CircleShape).background(CfColors.Success.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Check, contentDescription = null, tint = CfColors.Success, modifier = Modifier.size(48.dp)) }
-            Text("Your video is live", style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(Strings.Export.SUCCESS_TITLE, style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Text(success.message, style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.weight(1f))
-            PrimaryButton("Back to home", { onEvent(ExportEvent.BackToHomeClicked) })
-            SecondaryButton("Open Projects", { onEvent(ExportEvent.OpenProjectsClicked) }, Modifier.fillMaxWidth())
+            PrimaryButton(Strings.Export.BACK_TO_HOME, { onEvent(ExportEvent.BackToHomeClicked) })
+            SecondaryButton(Strings.Export.OPEN_PROJECTS, { onEvent(ExportEvent.OpenProjectsClicked) }, Modifier.fillMaxWidth())
         }
         return
     }
@@ -371,14 +372,14 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
         bottomBar = {
             ErrorText(state.error, Modifier.fillMaxWidth())
             PrimaryButton(
-                if (state.isExporting) "Exporting…" else "Export & publish",
+                if (state.isExporting) Strings.Export.EXPORTING else Strings.Export.EXPORT_AND_PUBLISH,
                 { onEvent(ExportEvent.ExportClicked) },
                 enabled = state.destinations.isNotEmpty(),
                 loading = state.isExporting,
             )
         },
     ) {
-        ScreenHeader("Export & share", onBack)
+        ScreenHeader(Strings.Export.TITLE, onBack)
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CfColors.Surface)
                 .border(1.dp, CfColors.Border, RoundedCornerShape(18.dp)).padding(12.dp),
@@ -392,15 +393,15 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Quality")
+            FieldLabel(Strings.Export.QUALITY)
             ChoicePills(VideoQuality.entries, state.quality, { it.label }) { onEvent(ExportEvent.QualitySelected(it)) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Frame rate")
+            FieldLabel(Strings.Export.FRAME_RATE)
             ChoicePills(FrameRate.entries, state.frameRate, { it.label }) { onEvent(ExportEvent.FrameRateSelected(it)) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Publish to")
+            FieldLabel(Strings.Export.PUBLISH_TO)
             GroupedCard {
                 Destination.entries.forEachIndexed { i, d ->
                     if (i > 0) RowDivider()
@@ -422,7 +423,7 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
                                 .border(if (on) 0.dp else 2.dp, CfColors.BorderStrong, RoundedCornerShape(7.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (on) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(14.dp))
+                            if (on) Icon(Icons.Rounded.Check, contentDescription = Strings.Common.SELECTED, tint = Color.White, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -437,14 +438,14 @@ fun ExportScreen(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onBack: (
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = CfColors.PrimaryText, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("AI-written title & tags", color = CfColors.PrimaryText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                Text(Strings.Export.AI_METADATA, color = CfColors.PrimaryText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
             }
             if (metadata == null) {
                 LoadingBlock()
             } else {
                 Text(metadata.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = CfColors.TextPrimary)
                 Text(
-                    "${metadata.tags.joinToString(" ")} · Thumbnail: ${metadata.thumbnailOptions} options ready",
+                    Strings.Export.metadataDetails(metadata.tags.joinToString(" "), metadata.thumbnailOptions),
                     style = MaterialTheme.typography.bodySmall,
                     color = CfColors.TextSecondary,
                 )

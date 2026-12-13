@@ -7,6 +7,7 @@ import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.usecase.FilterProjectsUseCase
 import com.clipforge.app.domain.util.pluralize
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.launch
 
 data class ProjectsUiState(
@@ -17,11 +18,11 @@ data class ProjectsUiState(
     val filter: EditType? = null,
     val isLoading: Boolean = true,
 ) {
-    val countLabel: String get() = pluralize(visible.size, "video")
+    val countLabel: String get() = pluralize(visible.size, Strings.Units.VIDEO)
     val isEmpty: Boolean get() = !isLoading && visible.isEmpty()
     val emptyMessage: String
-        get() = if (all.isEmpty()) "No projects yet. Tap + to start your first AI edit."
-        else "No projects match. Try another search or filter."
+        get() = if (all.isEmpty()) Strings.Projects.EMPTY
+        else Strings.Projects.NO_MATCH
 }
 
 sealed interface ProjectsEvent {

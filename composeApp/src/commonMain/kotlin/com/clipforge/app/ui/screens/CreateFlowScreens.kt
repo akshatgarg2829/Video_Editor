@@ -69,6 +69,7 @@ import com.clipforge.app.presentation.processing.ProcessingEvent
 import com.clipforge.app.presentation.processing.ProcessingUiState
 import com.clipforge.app.presentation.processing.ProcessingViewModel
 import com.clipforge.app.presentation.processing.StepStatus
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.ui.components.CardShape
 import com.clipforge.app.ui.components.CfTextField
 import com.clipforge.app.ui.components.ChoicePills
@@ -122,10 +123,10 @@ fun NewProjectScreen(state: NewProjectUiState, onEvent: (NewProjectEvent) -> Uni
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            PrimaryButton("Continue", { onEvent(NewProjectEvent.Continue) }, enabled = state.canContinue)
+            PrimaryButton(Strings.Common.CONTINUE, { onEvent(NewProjectEvent.Continue) }, enabled = state.canContinue)
         },
     ) {
-        ScreenHeader("New project", onBack)
+        ScreenHeader(Strings.NewProject.TITLE, onBack)
 
         val upload = state.upload
         if (upload == null) {
@@ -134,7 +135,7 @@ fun NewProjectScreen(state: NewProjectUiState, onEvent: (NewProjectEvent) -> Uni
             UploadCard(upload, onCancel = { onEvent(NewProjectEvent.CancelUpload) })
         }
 
-        Text("What are you making?", style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
+        Text(Strings.NewProject.WHAT_ARE_YOU_MAKING, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
         EditType.entries.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { type ->
@@ -176,8 +177,8 @@ private fun DropZone(isPicking: Boolean, onEvent: (NewProjectEvent) -> Unit) {
                 Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
-        Text("Tap to upload footage", style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
-        Text("MP4, MOV, MKV · up to 4 GB · 4K", style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+        Text(Strings.NewProject.TAP_TO_UPLOAD, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
+        Text(Strings.NewProject.FORMATS, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
             UploadSource.entries.forEach { source ->
                 Text(
@@ -222,11 +223,11 @@ private fun UploadCard(upload: UploadUi, onCancel: () -> Unit) {
         }
         Spacer(Modifier.width(8.dp))
         if (upload.isDone) {
-            Icon(Icons.Rounded.CheckCircle, contentDescription = "Uploaded", tint = CfColors.Success, modifier = Modifier.size(24.dp))
+            Icon(Icons.Rounded.CheckCircle, contentDescription = Strings.NewProject.UPLOADED, tint = CfColors.Success, modifier = Modifier.size(24.dp))
         } else {
-            Text("${upload.percent}%", color = CfColors.PrimaryText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+            Text(Strings.Common.percent(upload.percent), color = CfColors.PrimaryText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
             IconButton(onClick = onCancel) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancel upload", tint = CfColors.TextSecondary)
+                Icon(Icons.Rounded.Close, contentDescription = Strings.NewProject.CANCEL_UPLOAD, tint = CfColors.TextSecondary)
             }
         }
     }
@@ -248,7 +249,7 @@ private fun PresetCard(type: EditType, selected: Boolean, modifier: Modifier, on
             IconTile(type.icon, type.color, size = 44.dp, iconSize = 22.dp, corner = 14.dp)
             if (selected) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(type.color), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = CfColors.Background, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Rounded.Check, contentDescription = Strings.Common.SELECTED, tint = CfColors.Background, modifier = Modifier.size(15.dp))
                 }
             }
         }
@@ -286,14 +287,14 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
                 modifier = Modifier.fillMaxWidth(),
             )
             PrimaryButton(
-                "Generate AI edit",
+                Strings.AiSettings.GENERATE,
                 { onEvent(AiSettingsEvent.Generate) },
                 icon = Icons.Rounded.AutoAwesome,
                 loading = state.isStarting,
             )
         },
     ) {
-        ScreenHeader("AI edit settings", onBack, trailing = {
+        ScreenHeader(Strings.AiSettings.TITLE, onBack, trailing = {
             Text(
                 state.type.shortLabel,
                 color = state.type.color,
@@ -304,30 +305,30 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
         })
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Tell the AI what you want")
+            FieldLabel(Strings.AiSettings.BRIEF_LABEL)
             CfTextField(
                 value = settings.brief,
                 onValueChange = { onEvent(AiSettingsEvent.BriefChanged(it)) },
                 modifier = Modifier.heightIn(min = 120.dp),
                 singleLine = false,
                 minLines = 4,
-                placeholder = "e.g. Keep the funny moments, cut the menus, add captions",
+                placeholder = Strings.AiSettings.BRIEF_PLACEHOLDER,
                 error = state.briefError,
-                supportingText = "AI understands plain language",
+                supportingText = Strings.AiSettings.BRIEF_SUPPORTING,
             )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Output format")
+            FieldLabel(Strings.AiSettings.OUTPUT_FORMAT)
             ChoicePills(AspectRatio.entries, settings.aspectRatio, { it.label }) { onEvent(AiSettingsEvent.AspectRatioSelected(it)) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Target length")
+            FieldLabel(Strings.AiSettings.TARGET_LENGTH)
             ChoicePills(TargetLength.entries, settings.targetLength, { it.label }) { onEvent(AiSettingsEvent.TargetLengthSelected(it)) }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("AI tools")
+            FieldLabel(Strings.AiSettings.AI_TOOLS)
             ErrorText(state.toolsError)
             GroupedCard {
                 AiTool.entries.forEachIndexed { i, tool ->
@@ -366,11 +367,11 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
         spacing = 18.dp,
         bottomBar = {
             if (state.isDone) {
-                PrimaryButton("Preview your edit", { onEvent(ProcessingEvent.PreviewClicked) })
+                PrimaryButton(Strings.Processing.PREVIEW, { onEvent(ProcessingEvent.PreviewClicked) })
             } else {
-                SecondaryButton("Keep editing in background", { onEvent(ProcessingEvent.KeepInBackgroundClicked) }, Modifier.fillMaxWidth())
+                SecondaryButton(Strings.Processing.KEEP_IN_BACKGROUND, { onEvent(ProcessingEvent.KeepInBackgroundClicked) }, Modifier.fillMaxWidth())
                 Text(
-                    "We'll notify you when it's ready — you can close the app.",
+                    Strings.Processing.NOTIFY_NOTE,
                     style = MaterialTheme.typography.bodySmall,
                     color = CfColors.TextSecondary,
                     textAlign = TextAlign.Center,
@@ -380,8 +381,8 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
         },
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            HeaderIconButton(Icons.Rounded.Close, "Close", { onEvent(ProcessingEvent.KeepInBackgroundClicked) })
-            Text(if (state.isDone) "Your edit is ready" else "AI is editing", style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
+            HeaderIconButton(Icons.Rounded.Close, Strings.Common.CLOSE, { onEvent(ProcessingEvent.KeepInBackgroundClicked) })
+            Text(if (state.isDone) Strings.Processing.TITLE_DONE else Strings.Processing.TITLE_WORKING, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
             Spacer(Modifier.size(44.dp))
         }
 
@@ -393,9 +394,9 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             ProgressRing(state.progress, Modifier.size(200.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${state.percent}%", fontSize = 48.sp, fontWeight = FontWeight.ExtraBold, color = CfColors.TextPrimary)
+                Text(Strings.Common.percent(state.percent), fontSize = 48.sp, fontWeight = FontWeight.ExtraBold, color = CfColors.TextPrimary)
                 Text(
-                    if (state.isDone) "Ready to preview" else "About ${state.minutesLeft} min left",
+                    if (state.isDone) Strings.Processing.READY_TO_PREVIEW else Strings.Processing.minutesLeft(state.minutesLeft),
                     style = MaterialTheme.typography.labelMedium,
                     color = CfColors.TextSecondary,
                 )
@@ -433,8 +434,8 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
                     )
                     Text(
                         when (step.status) {
-                            StepStatus.Done -> "Done"
-                            StepStatus.Active -> "${step.percent}%"
+                            StepStatus.Done -> Strings.Common.DONE
+                            StepStatus.Active -> Strings.Common.percent(step.percent)
                             StepStatus.Pending -> ""
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),

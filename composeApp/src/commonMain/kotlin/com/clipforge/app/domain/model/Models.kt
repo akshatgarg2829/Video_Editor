@@ -1,21 +1,23 @@
 package com.clipforge.app.domain.model
 
+import com.clipforge.app.strings.Strings
+
 /*
  * Domain models. Pure Kotlin: no Compose, no platform types, so they can be
  * shared with a future Ktor backend and unit-tested anywhere.
  */
 
 enum class EditType(val label: String, val shortLabel: String, val description: String) {
-    YouTube("YouTube Long", "YouTube", "Smart cuts, chapters, B-roll and captions"),
-    Shorts("Shorts / Reels", "Shorts", "Best moments auto-clipped to 9:16"),
-    Gaming("Gaming Montage", "Gaming", "Kills, clutches and hype moments + FX"),
-    Podcast("Podcast / Talk", "Podcast", "Speaker focus and filler-word removal"),
+    YouTube(Strings.EditTypes.YOUTUBE, Strings.EditTypes.YOUTUBE_SHORT, Strings.EditTypes.YOUTUBE_DESC),
+    Shorts(Strings.EditTypes.SHORTS, Strings.EditTypes.SHORTS_SHORT, Strings.EditTypes.SHORTS_DESC),
+    Gaming(Strings.EditTypes.GAMING, Strings.EditTypes.GAMING_SHORT, Strings.EditTypes.GAMING_DESC),
+    Podcast(Strings.EditTypes.PODCAST, Strings.EditTypes.PODCAST_SHORT, Strings.EditTypes.PODCAST_DESC),
 }
 
 enum class ProjectStatus(val label: String) {
-    Ready("Ready"),
-    Editing("Editing"),
-    Draft("Draft"),
+    Ready(Strings.ProjectStatuses.READY),
+    Editing(Strings.ProjectStatuses.EDITING),
+    Draft(Strings.ProjectStatuses.DRAFT),
 }
 
 data class Project(
@@ -49,7 +51,7 @@ data class User(
             .ifEmpty { email.take(1).uppercase() }
 }
 
-enum class AuthProvider(val label: String) { Google("Google"), Apple("Apple") }
+enum class AuthProvider(val label: String) { Google(Strings.AuthProviders.GOOGLE), Apple(Strings.AuthProviders.APPLE) }
 
 /** A video file chosen for upload. */
 data class MediaFile(
@@ -68,22 +70,22 @@ sealed interface UploadState {
 
 // ----------------------------------------------------------------- AI edit settings
 
-enum class AspectRatio(val label: String) { Landscape("16:9"), Portrait("9:16"), Square("1:1") }
+enum class AspectRatio(val label: String) { Landscape(Strings.AspectRatios.LANDSCAPE), Portrait(Strings.AspectRatios.PORTRAIT), Square(Strings.AspectRatios.SQUARE) }
 
 enum class TargetLength(val label: String, val seconds: Int?) {
-    Auto("Auto", null),
-    OneMinute("60 s", 60),
-    TenMinutes("10 min", 600),
-    Full("Full", null),
+    Auto(Strings.TargetLengths.AUTO, null),
+    OneMinute(Strings.TargetLengths.ONE_MINUTE, 60),
+    TenMinutes(Strings.TargetLengths.TEN_MINUTES, 600),
+    Full(Strings.TargetLengths.FULL, null),
 }
 
 enum class AiTool(val title: String, val description: String, val enabledByDefault: Boolean) {
-    RemoveSilences("Remove silences & mistakes", "Cuts dead air, retakes, menus", true),
-    Captions("Auto captions", "Bold animated subtitles, 40+ languages", true),
-    HypeFx("Hype moments & FX", "Zooms, slow-mo and hit sounds", true),
-    Music("Background music", "Royalty-free, auto-ducked under voice", true),
-    BRoll("B-roll & stock clips", "Adds visuals that match what you say", false),
-    ColorGrade("Color grade", "Vivid look, balanced exposure", true),
+    RemoveSilences(Strings.AiTools.REMOVE_SILENCES, Strings.AiTools.REMOVE_SILENCES_DESC, true),
+    Captions(Strings.AiTools.CAPTIONS, Strings.AiTools.CAPTIONS_DESC, true),
+    HypeFx(Strings.AiTools.HYPE_FX, Strings.AiTools.HYPE_FX_DESC, true),
+    Music(Strings.AiTools.MUSIC, Strings.AiTools.MUSIC_DESC, true),
+    BRoll(Strings.AiTools.BROLL, Strings.AiTools.BROLL_DESC, false),
+    ColorGrade(Strings.AiTools.COLOR_GRADE, Strings.AiTools.COLOR_GRADE_DESC, true),
     ;
 
     companion object {
@@ -102,12 +104,12 @@ data class EditSettings(
 // ----------------------------------------------------------------- AI edit job
 
 enum class JobStage(val label: String, val endsAt: Float) {
-    Analysing("Uploading & analysing footage", 0.12f),
-    Transcribing("Transcribing speech", 0.28f),
-    Highlights("Finding highlights & best moments", 0.50f),
-    Cutting("Cutting silences & dead time", 0.66f),
-    Polishing("Captions, music & FX", 0.86f),
-    Rendering("Rendering 1080p", 1.00f),
+    Analysing(Strings.JobStages.ANALYSING, 0.12f),
+    Transcribing(Strings.JobStages.TRANSCRIBING, 0.28f),
+    Highlights(Strings.JobStages.HIGHLIGHTS, 0.50f),
+    Cutting(Strings.JobStages.CUTTING, 0.66f),
+    Polishing(Strings.JobStages.POLISHING, 0.86f),
+    Rendering(Strings.JobStages.RENDERING, 1.00f),
     ;
 
     val startsAt: Float get() = if (ordinal == 0) 0f else entries[ordinal - 1].endsAt
@@ -136,21 +138,21 @@ data class AiSuggestion(
 // ----------------------------------------------------------------- Export
 
 enum class VideoQuality(val label: String, val gigabytesPerTenMinutes: Double) {
-    HD("720p", 0.6),
-    FullHD("1080p", 1.2),
-    UltraHD("4K", 3.9),
+    HD(Strings.VideoQualities.HD, 0.6),
+    FullHD(Strings.VideoQualities.FULL_HD, 1.2),
+    UltraHD(Strings.VideoQualities.ULTRA_HD, 3.9),
 }
 
 enum class FrameRate(val label: String, val sizeMultiplier: Double) {
-    Fps30("30 fps", 0.7),
-    Fps60("60 fps", 1.0),
+    Fps30(Strings.FrameRates.FPS_30, 0.7),
+    Fps60(Strings.FrameRates.FPS_60, 1.0),
 }
 
 enum class Destination(val label: String, val isPlatform: Boolean) {
-    YouTube("YouTube", true),
-    YouTubeShorts("YouTube Shorts", true),
-    InstagramReels("Instagram Reels", true),
-    Device("Save to device", false),
+    YouTube(Strings.Destinations.YOUTUBE, true),
+    YouTubeShorts(Strings.Destinations.YOUTUBE_SHORTS, true),
+    InstagramReels(Strings.Destinations.INSTAGRAM_REELS, true),
+    Device(Strings.Destinations.DEVICE, false),
 }
 
 data class ExportSettings(
@@ -174,7 +176,7 @@ data class ExportResult(
 
 // ----------------------------------------------------------------- Reports
 
-enum class ReportPeriod(val label: String) { Week("Week"), Month("Month"), Year("Year") }
+enum class ReportPeriod(val label: String) { Week(Strings.ReportPeriods.WEEK), Month(Strings.ReportPeriods.MONTH), Year(Strings.ReportPeriods.YEAR) }
 
 data class Kpi(val label: String, val value: String, val note: String)
 

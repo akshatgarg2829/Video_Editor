@@ -52,6 +52,7 @@ import com.clipforge.app.presentation.auth.LoginEffect
 import com.clipforge.app.presentation.auth.LoginEvent
 import com.clipforge.app.presentation.auth.LoginUiState
 import com.clipforge.app.presentation.auth.LoginViewModel
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.ui.components.CfTextField
 import com.clipforge.app.ui.components.CollectEffects
 import com.clipforge.app.ui.components.ErrorText
@@ -72,18 +73,18 @@ fun OnboardingScreen(onGetStarted: () -> Unit, onHaveAccount: () -> Unit) {
     ScreenColumn(scrollable = false, spacing = 22.dp) {
         OnboardingHero()
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Edit like a pro.\nIn minutes, with AI.", style = MaterialTheme.typography.displaySmall, color = CfColors.TextPrimary)
+            Text(Strings.Onboarding.HEADLINE, style = MaterialTheme.typography.displaySmall, color = CfColors.TextPrimary)
             Text(
-                "Upload raw footage, tell the AI what you need — YouTube videos, Shorts or gaming montages — and get a ready-to-post edit.",
+                Strings.Onboarding.BODY,
                 style = MaterialTheme.typography.bodyLarge,
                 color = CfColors.TextSecondary,
             )
         }
         Spacer(Modifier.weight(1f))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PrimaryButton("Get started", onGetStarted)
+            PrimaryButton(Strings.Onboarding.GET_STARTED, onGetStarted)
             Text(
-                "I already have an account",
+                Strings.Onboarding.HAVE_ACCOUNT,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = CfColors.TextPrimary,
                 textAlign = TextAlign.Center,
@@ -131,9 +132,9 @@ private fun OnboardingHero() {
                 Box(Modifier.width(w.dp).height(30.dp).clip(RoundedCornerShape(8.dp)).background(c))
             }
         }
-        FeatureChip("Silences removed", Icons.Rounded.ContentCut, CfColors.Cyan, Modifier.align(Alignment.TopStart).offset(4.dp, 60.dp))
-        FeatureChip("Auto captions", Icons.Rounded.ClosedCaption, CfColors.Lime, Modifier.align(Alignment.TopEnd).offset((-4).dp, 140.dp))
-        FeatureChip("9:16 Shorts", Icons.Rounded.Smartphone, CfColors.AccentText, Modifier.align(Alignment.TopStart).offset(12.dp, 222.dp))
+        FeatureChip(Strings.Onboarding.CHIP_SILENCES, Icons.Rounded.ContentCut, CfColors.Cyan, Modifier.align(Alignment.TopStart).offset(4.dp, 60.dp))
+        FeatureChip(Strings.Onboarding.CHIP_CAPTIONS, Icons.Rounded.ClosedCaption, CfColors.Lime, Modifier.align(Alignment.TopEnd).offset((-4).dp, 140.dp))
+        FeatureChip(Strings.Onboarding.CHIP_SHORTS, Icons.Rounded.Smartphone, CfColors.AccentText, Modifier.align(Alignment.TopStart).offset(12.dp, 222.dp))
     }
 }
 
@@ -178,16 +179,16 @@ fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Welcome back", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp), color = CfColors.TextPrimary)
-            Text("Log in to keep creating with Clipforge AI.", style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary)
+            Text(Strings.Login.TITLE, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp), color = CfColors.TextPrimary)
+            Text(Strings.Login.SUBTITLE, style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Email")
+            FieldLabel(Strings.Login.EMAIL)
             CfTextField(
                 value = state.email,
                 onValueChange = { onEvent(LoginEvent.EmailChanged(it)) },
-                placeholder = "you@example.com",
+                placeholder = Strings.Login.EMAIL_PLACEHOLDER,
                 leadingIcon = Icons.Rounded.Email,
                 keyboardType = KeyboardType.Email,
                 error = state.emailError,
@@ -195,11 +196,11 @@ fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel("Password")
+            FieldLabel(Strings.Login.PASSWORD)
             CfTextField(
                 value = state.password,
                 onValueChange = { onEvent(LoginEvent.PasswordChanged(it)) },
-                placeholder = "At least 8 characters",
+                placeholder = Strings.Login.PASSWORD_PLACEHOLDER,
                 leadingIcon = Icons.Rounded.Lock,
                 keyboardType = KeyboardType.Password,
                 error = state.passwordError,
@@ -209,22 +210,22 @@ fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
                     IconButton(onClick = { onEvent(LoginEvent.TogglePasswordVisibility) }) {
                         Icon(
                             if (state.passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = if (state.passwordVisible) "Hide password" else "Show password",
+                            contentDescription = if (state.passwordVisible) Strings.Login.HIDE_PASSWORD else Strings.Login.SHOW_PASSWORD,
                             tint = CfColors.TextSecondary,
                         )
                     }
                 },
             )
-            LinkText("Forgot password?", { onEvent(LoginEvent.ForgotPassword) }, Modifier.align(Alignment.End))
+            LinkText(Strings.Login.FORGOT_PASSWORD, { onEvent(LoginEvent.ForgotPassword) }, Modifier.align(Alignment.End))
         }
 
         ErrorText(state.formError)
-        PrimaryButton("Log in", { onEvent(LoginEvent.Submit) }, loading = state.isLoading, enabled = !state.isBusy || state.isLoading)
+        PrimaryButton(Strings.Login.LOG_IN, { onEvent(LoginEvent.Submit) }, loading = state.isLoading, enabled = !state.isBusy || state.isLoading)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(1.dp).background(CfColors.Border))
             Text(
-                "or continue with",
+                Strings.Login.OR_CONTINUE_WITH,
                 style = MaterialTheme.typography.bodySmall,
                 color = CfColors.TextSecondary,
                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -243,8 +244,8 @@ fun LoginScreen(state: LoginUiState, onEvent: (LoginEvent) -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Text("Don't have an account?", style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
-            LinkText("Sign up", { onEvent(LoginEvent.SignUp) }, style = MaterialTheme.typography.bodyMedium)
+            Text(Strings.Login.NO_ACCOUNT, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
+            LinkText(Strings.Login.SIGN_UP, { onEvent(LoginEvent.SignUp) }, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

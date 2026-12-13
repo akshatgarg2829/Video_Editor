@@ -38,6 +38,7 @@ import com.clipforge.app.presentation.dashboard.DashboardEffect
 import com.clipforge.app.presentation.dashboard.DashboardEvent
 import com.clipforge.app.presentation.dashboard.DashboardUiState
 import com.clipforge.app.presentation.dashboard.DashboardViewModel
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.ui.components.CfCard
 import com.clipforge.app.ui.components.CollectEffects
 import com.clipforge.app.ui.components.HeaderIconButton
@@ -87,11 +88,11 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.greeting, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
-                Text("Ready to create?", style = MaterialTheme.typography.headlineSmall, color = CfColors.TextPrimary)
+                Text(Strings.Dashboard.READY_TO_CREATE, style = MaterialTheme.typography.headlineSmall, color = CfColors.TextPrimary)
             }
             HeaderIconButton(
                 Icons.Rounded.Notifications,
-                if (state.hasUnreadNotifications) "Notifications, unread" else "Notifications",
+                if (state.hasUnreadNotifications) Strings.Dashboard.NOTIFICATIONS_UNREAD else Strings.Dashboard.NOTIFICATIONS,
                 { onEvent(DashboardEvent.NotificationsClicked) },
                 badge = state.hasUnreadNotifications,
             )
@@ -109,9 +110,9 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Start a new AI edit", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(Strings.Dashboard.CTA_TITLE, style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 Text(
-                    "Upload footage — AI cuts, captions and exports it for you.",
+                    Strings.Dashboard.CTA_BODY,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White,
                 )
@@ -124,7 +125,7 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
         }
 
         // Stats
-        SectionHeader("This month", "View report") { onEvent(DashboardEvent.ViewReportClicked) }
+        SectionHeader(Strings.Dashboard.THIS_MONTH, Strings.Dashboard.VIEW_REPORT) { onEvent(DashboardEvent.ViewReportClicked) }
         if (state.isLoadingStats) {
             LoadingBlock()
         } else {
@@ -134,7 +135,7 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
         }
 
         // Quick presets
-        SectionHeader("Edit for…")
+        SectionHeader(Strings.Dashboard.EDIT_FOR)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             EditType.entries.forEach { type ->
                 CfCard(
@@ -152,11 +153,11 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
         }
 
         // Recent projects
-        SectionHeader("Recent projects", "See all") { onEvent(DashboardEvent.SeeAllProjectsClicked) }
+        SectionHeader(Strings.Dashboard.RECENT_PROJECTS, Strings.Dashboard.SEE_ALL) { onEvent(DashboardEvent.SeeAllProjectsClicked) }
         when {
             state.isLoadingProjects -> LoadingBlock()
             state.recentProjects.isEmpty() -> Text(
-                "No projects yet — start your first AI edit above.",
+                Strings.Dashboard.NO_PROJECTS,
                 style = MaterialTheme.typography.bodyMedium,
                 color = CfColors.TextSecondary,
             )

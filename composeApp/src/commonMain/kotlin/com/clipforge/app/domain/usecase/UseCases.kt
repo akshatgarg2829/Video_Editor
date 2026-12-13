@@ -18,6 +18,7 @@ import com.clipforge.app.domain.repository.EditJobRepository
 import com.clipforge.app.domain.repository.ExportRepository
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.util.titleFromFileName
+import com.clipforge.app.strings.Strings
 import kotlin.math.ceil
 
 // ----------------------------------------------------------------- Login
@@ -63,7 +64,7 @@ class LoginUseCase(
         if (!errors.isValid) return LoginResult.Invalid(errors)
         return auth.login(email.trim(), password).fold(
             onSuccess = { LoginResult.Success(it) },
-            onFailure = { LoginResult.Failure(it.message ?: "Couldn't log in. Try again.") },
+            onFailure = { LoginResult.Failure(it.message ?: Strings.Errors.LOGIN_FAILED) },
         )
     }
 }
@@ -87,10 +88,10 @@ class DefaultEditSettingsUseCase {
     operator fun invoke(type: EditType): EditSettings = EditSettings(
         type = type,
         brief = when (type) {
-            EditType.Gaming -> "Make a 10-minute highlight video. Keep all the clutch fights, cut the looting and menus, add hype music and big captions."
-            EditType.Shorts -> "Find the 5 most engaging moments and turn each into a 45-second vertical Short with captions."
-            EditType.YouTube -> "Tighten the pacing, remove mistakes, add chapters and B-roll where I mention products."
-            EditType.Podcast -> "Remove filler words and long pauses, keep the camera on whoever is speaking."
+            EditType.Gaming -> Strings.Briefs.GAMING
+            EditType.Shorts -> Strings.Briefs.SHORTS
+            EditType.YouTube -> Strings.Briefs.YOUTUBE
+            EditType.Podcast -> Strings.Briefs.PODCAST
         },
         aspectRatio = if (type == EditType.Shorts) AspectRatio.Portrait else AspectRatio.Landscape,
         targetLength = if (type == EditType.Shorts) TargetLength.OneMinute else TargetLength.TenMinutes,
@@ -166,7 +167,7 @@ class ExportAndPublishUseCase(private val exports: ExportRepository) {
         if (settings.destinations.isEmpty()) return ExportOutcome.NoDestination
         return exports.export(projectId, settings).fold(
             onSuccess = { ExportOutcome.Success(it) },
-            onFailure = { ExportOutcome.Failure(it.message ?: "Export failed. Try again.") },
+            onFailure = { ExportOutcome.Failure(it.message ?: Strings.Errors.EXPORT_FAILED) },
         )
     }
 }

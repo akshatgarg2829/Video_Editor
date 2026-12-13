@@ -10,6 +10,7 @@ import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.repository.ReportRepository
 import com.clipforge.app.domain.util.greetingFor
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.launch
 
 data class DashboardUiState(
@@ -73,7 +74,7 @@ class DashboardViewModel(
             DashboardEvent.ViewReportClicked -> sendEffect(DashboardEffect.OpenReports)
             DashboardEvent.NotificationsClicked -> {
                 setState { copy(hasUnreadNotifications = false) }
-                sendEffect(DashboardEffect.ShowMessage("You're all caught up."))
+                sendEffect(DashboardEffect.ShowMessage(Strings.Dashboard.ALL_CAUGHT_UP))
             }
         }
     }

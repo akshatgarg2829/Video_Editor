@@ -18,6 +18,7 @@ import com.clipforge.app.presentation.editor.EditorViewModel
 import com.clipforge.app.presentation.export.ExportEffect
 import com.clipforge.app.presentation.export.ExportEvent
 import com.clipforge.app.presentation.export.ExportViewModel
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.testutil.FailingExportRepository
 import com.clipforge.app.testutil.MainDispatcherRule
 import com.clipforge.app.testutil.project
@@ -164,7 +165,7 @@ class ExportViewModelTest {
         assertFalse(vm.state.value.canExport)
         vm.onEvent(ExportEvent.ExportClicked)
         advanceUntilIdle()
-        assertEquals("Choose at least one place to publish or save", vm.state.value.error)
+        assertEquals(Strings.Export.ERROR_NO_DESTINATION, vm.state.value.error)
         vm.onEvent(ExportEvent.DestinationToggled(Destination.Device))
         assertNull(vm.state.value.error)
     }

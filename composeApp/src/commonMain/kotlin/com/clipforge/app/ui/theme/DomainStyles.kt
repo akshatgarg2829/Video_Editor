@@ -17,6 +17,7 @@ import com.clipforge.app.domain.model.AiTool
 import com.clipforge.app.domain.model.Destination
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.ProjectStatus
+import com.clipforge.app.strings.Strings
 
 /*
  * How domain values look on screen. Kept in the UI layer so the domain stays
@@ -76,9 +77,9 @@ val Destination.color: Color
 
 val Destination.mark: String
     get() = when (this) {
-        Destination.YouTube -> "YT"
-        Destination.YouTubeShorts -> "S"
-        Destination.InstagramReels -> "IG"
+        Destination.YouTube -> Strings.Destinations.YOUTUBE_MARK
+        Destination.YouTubeShorts -> Strings.Destinations.YOUTUBE_SHORTS_MARK
+        Destination.InstagramReels -> Strings.Destinations.INSTAGRAM_REELS_MARK
         Destination.Device -> "↓"
     }
 

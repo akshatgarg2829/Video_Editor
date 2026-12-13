@@ -8,10 +8,11 @@ import com.clipforge.app.domain.repository.MediaRepository
 import com.clipforge.app.domain.util.formatBytes
 import com.clipforge.app.domain.util.formatDuration
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-enum class UploadSource(val label: String) { Gallery("Gallery"), Files("Files"), Drive("Drive"), Record("Record") }
+enum class UploadSource(val label: String) { Gallery(Strings.NewProject.SOURCE_GALLERY), Files(Strings.NewProject.SOURCE_FILES), Drive(Strings.NewProject.SOURCE_DRIVE), Record(Strings.NewProject.SOURCE_RECORD) }
 
 data class UploadUi(
     val mediaId: String,
@@ -31,8 +32,8 @@ data class NewProjectUiState(
     val canContinue: Boolean get() = upload?.isDone == true
     val continueHint: String
         get() = when {
-            upload == null -> "Upload a video to continue"
-            !upload.isDone -> "Uploading… you can pick the video type meanwhile"
+            upload == null -> Strings.NewProject.HINT_UPLOAD_FIRST
+            !upload.isDone -> Strings.NewProject.HINT_UPLOADING
             else -> ""
         }
 }
@@ -79,7 +80,7 @@ class NewProjectViewModel(
     private fun pick(source: UploadSource) {
         if (currentState.isPicking || currentState.upload?.isDone == false) return
         if (source == UploadSource.Drive || source == UploadSource.Record) {
-            sendEffect(NewProjectEffect.ShowMessage("${source.label} arrives in a later update — using a sample video for now."))
+            sendEffect(NewProjectEffect.ShowMessage(Strings.NewProject.sourceSoon(source.label)))
         }
         setState { copy(isPicking = true) }
         viewModelScope.launch {
@@ -103,14 +104,14 @@ class NewProjectViewModel(
             mediaId = file.id,
             fileName = file.fileName,
             fraction = fraction,
-            detail = "${formatBytes(uploadedBytes)} of ${formatBytes(file.sizeBytes)} · ${formatDuration(file.durationSeconds)} footage",
+            detail = Strings.NewProject.uploadProgress(formatBytes(uploadedBytes), formatBytes(file.sizeBytes), formatDuration(file.durationSeconds)),
             isDone = false,
         )
         is UploadState.Done -> UploadUi(
             mediaId = file.id,
             fileName = file.fileName,
             fraction = 1f,
-            detail = "${formatBytes(file.sizeBytes)} · ${formatDuration(file.durationSeconds)} footage · Uploaded",
+            detail = Strings.NewProject.uploadDone(formatBytes(file.sizeBytes), formatDuration(file.durationSeconds)),
             isDone = true,
         )
     }

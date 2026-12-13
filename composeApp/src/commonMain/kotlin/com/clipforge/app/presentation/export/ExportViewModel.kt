@@ -15,6 +15,7 @@ import com.clipforge.app.domain.util.formatDuration
 import com.clipforge.app.domain.util.oneDecimal
 import com.clipforge.app.domain.util.pluralize
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.launch
 
 data class ExportUiState(
@@ -31,8 +32,8 @@ data class ExportUiState(
     /** Set once the export finished; the screen switches to the success view. */
     val success: ExportSuccess? = null,
 ) {
-    val sizeLabel: String get() = "${oneDecimal(sizeGigabytes)} GB"
-    val summary: String get() = "${formatDuration(durationSeconds)} · $aspectLabel · ${quality.label} · $sizeLabel"
+    val sizeLabel: String get() = Strings.Units.gigabytes(oneDecimal(sizeGigabytes))
+    val summary: String get() = Strings.Export.summary(formatDuration(durationSeconds), aspectLabel, quality.label, sizeLabel)
     val canExport: Boolean get() = destinations.isNotEmpty() && !isExporting
 }
 
@@ -95,17 +96,17 @@ class ExportViewModel(
             when (val outcome = exportAndPublish(projectId, settings)) {
                 is ExportOutcome.Success -> {
                     val count = outcome.result.publishedTo.platformCount()
-                    val where = if (count == 0) "saved to your device" else "published to ${pluralize(count, "platform")}"
+                    val where = if (count == 0) Strings.Export.SAVED_TO_DEVICE else Strings.Export.publishedTo(pluralize(count, Strings.Units.PLATFORM))
                     setState {
                         copy(
                             isExporting = false,
                             success = ExportSuccess(
-                                "Exported in ${outcome.result.quality.label} · ${oneDecimal(outcome.result.sizeGigabytes)} GB and $where. We saved a copy in Projects.",
+                                Strings.Export.success(outcome.result.quality.label, Strings.Units.gigabytes(oneDecimal(outcome.result.sizeGigabytes)), where),
                             ),
                         )
                     }
                 }
-                ExportOutcome.NoDestination -> setState { copy(isExporting = false, error = "Choose at least one place to publish or save") }
+                ExportOutcome.NoDestination -> setState { copy(isExporting = false, error = Strings.Export.ERROR_NO_DESTINATION) }
                 is ExportOutcome.Failure -> setState { copy(isExporting = false, error = outcome.message) }
             }
         }

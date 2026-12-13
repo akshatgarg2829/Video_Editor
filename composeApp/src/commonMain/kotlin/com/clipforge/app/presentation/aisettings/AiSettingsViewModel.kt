@@ -15,6 +15,7 @@ import com.clipforge.app.domain.usecase.StartAiEditUseCase
 import com.clipforge.app.domain.usecase.StartEditResult
 import com.clipforge.app.domain.util.pluralize
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.launch
 
 data class AiSettingsUiState(
@@ -27,8 +28,9 @@ data class AiSettingsUiState(
 ) {
     val type: EditType get() = settings.type
     val summary: String
-        get() = "${pluralize(settings.tools.size, "AI tool")} on · ${settings.aspectRatio.label} · " +
-            "${settings.targetLength.label} · about $estimatedMinutes min to render"
+        get() = Strings.AiSettings.summary(
+            pluralize(settings.tools.size, Strings.Units.AI_TOOL), settings.aspectRatio.label, settings.targetLength.label, estimatedMinutes,
+        )
 }
 
 sealed interface AiSettingsEvent {
@@ -88,16 +90,16 @@ class AiSettingsViewModel(
         if (currentState.isStarting) return
         val file = currentState.media
         if (file == null) {
-            sendEffect(AiSettingsEffect.ShowMessage("Your video is still loading. Try again in a moment."))
+            sendEffect(AiSettingsEffect.ShowMessage(Strings.AiSettings.VIDEO_LOADING))
             return
         }
         when (startAiEdit.validate(currentState.settings)) {
             EditSettingsError.BriefTooShort -> {
-                setState { copy(briefError = "Tell the AI a bit more (at least ${StartAiEditUseCase.MIN_BRIEF_LENGTH} characters)") }
+                setState { copy(briefError = Strings.AiSettings.errorBriefTooShort(StartAiEditUseCase.MIN_BRIEF_LENGTH)) }
                 return
             }
             EditSettingsError.NoTools -> {
-                setState { copy(toolsError = "Turn on at least one AI tool") }
+                setState { copy(toolsError = Strings.AiSettings.ERROR_NO_TOOLS) }
                 return
             }
             null -> Unit
@@ -108,7 +110,7 @@ class AiSettingsViewModel(
             setState { copy(isStarting = false) }
             when (result) {
                 is StartEditResult.Started -> sendEffect(AiSettingsEffect.OpenProcessing(result.jobId))
-                is StartEditResult.Invalid -> sendEffect(AiSettingsEffect.ShowMessage("Check your settings and try again."))
+                is StartEditResult.Invalid -> sendEffect(AiSettingsEffect.ShowMessage(Strings.AiSettings.CHECK_SETTINGS))
             }
         }
     }

@@ -12,6 +12,7 @@ import com.clipforge.app.presentation.profile.ProfileViewModel
 import com.clipforge.app.presentation.profile.SettingsLink
 import com.clipforge.app.presentation.reports.ReportsEvent
 import com.clipforge.app.presentation.reports.ReportsViewModel
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.testutil.MainDispatcherRule
 import com.clipforge.app.testutil.RecordingAuthRepository
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -59,7 +60,7 @@ class ReportsViewModelTest {
     @Test fun tappingABarShowsItsValueAndTappingAgainClears() = runTest {
         val vm = ReportsViewModel(FakeReportRepository(latencyMs = 0))
         advanceUntilIdle()
-        assertEquals("Tap a bar to see the number", vm.state.value.selectedLabel)
+        assertEquals(Strings.Reports.TAP_A_BAR, vm.state.value.selectedLabel)
         vm.onEvent(ReportsEvent.BarSelected(3))
         assertEquals("W4 · 16 videos", vm.state.value.selectedLabel)
         vm.onEvent(ReportsEvent.BarSelected(3))
@@ -93,7 +94,7 @@ class ProfileViewModelTest {
             assertEquals("84 of 120 used", planUsage)
             assertEquals(0.7f, planFraction)
             assertTrue(preferences.notifyWhenReady)
-            assertEquals("YouTube, Instagram", linkValue(SettingsLink.ConnectedAccounts))
+            assertEquals(Strings.Profile.VALUE_CONNECTED_ACCOUNTS, linkValue(SettingsLink.ConnectedAccounts))
         }
     }
 

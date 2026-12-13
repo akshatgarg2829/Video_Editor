@@ -1,0 +1,370 @@
+package com.clipforge.app.strings
+
+/**
+ * Every piece of text the app shows lives here, grouped by feature.
+ *
+ * - Fixed text is a `const val`.
+ * - Text that includes values is a function, so the wording and the order of the values stay in one place.
+ *
+ * This file has no dependencies, so every layer (domain, data, presentation, UI) can use it.
+ * When the app is translated, these entries move to `composeResources/values/strings.xml`
+ * with the same names, and call sites change from `Strings.X` to `stringResource(Res.string.x)`.
+ */
+object Strings {
+
+    object App {
+        const val NAME = "Clipforge AI"
+        const val VERSION = "1.0.0"
+        const val VERSION_LABEL = "$NAME · version $VERSION"
+    }
+
+    object Common {
+        const val BACK = "Back"
+        const val CLOSE = "Close"
+        const val CANCEL = "Cancel"
+        const val CONTINUE = "Continue"
+        const val SELECTED = "Selected"
+        const val EDIT = "Edit"
+        const val DONE = "Done"
+        const val ALL = "All"
+        const val JUST_NOW = "Just now"
+        const val SEPARATOR = " · "
+        const val NEW_PROJECT = "New project"
+
+        fun percent(value: Int) = "$value%"
+    }
+
+    object Units {
+        const val GB = "GB"
+        const val MB = "MB"
+        const val VIDEO = "video"
+        const val PLATFORM = "platform"
+        const val AI_TOOL = "AI tool"
+        const val UNTITLED_PROJECT = "Untitled project"
+
+        fun gigabytes(value: String) = "$value $GB"
+        fun megabytes(value: Int) = "$value $MB"
+        fun count(count: Int, singular: String, plural: String) = "$count ${if (count == 1) singular else plural}"
+    }
+
+    object Greeting {
+        const val MORNING = "Good morning"
+        const val AFTERNOON = "Good afternoon"
+        const val EVENING = "Good evening"
+    }
+
+    // ---------------------------------------------------------------- Domain labels
+
+    object EditTypes {
+        const val YOUTUBE = "YouTube Long"
+        const val YOUTUBE_SHORT = "YouTube"
+        const val YOUTUBE_DESC = "Smart cuts, chapters, B-roll and captions"
+        const val SHORTS = "Shorts / Reels"
+        const val SHORTS_SHORT = "Shorts"
+        const val SHORTS_DESC = "Best moments auto-clipped to 9:16"
+        const val GAMING = "Gaming Montage"
+        const val GAMING_SHORT = "Gaming"
+        const val GAMING_DESC = "Kills, clutches and hype moments + FX"
+        const val PODCAST = "Podcast / Talk"
+        const val PODCAST_SHORT = "Podcast"
+        const val PODCAST_DESC = "Speaker focus and filler-word removal"
+    }
+
+    object ProjectStatuses {
+        const val READY = "Ready"
+        const val EDITING = "Editing"
+        const val DRAFT = "Draft"
+
+        fun editingProgress(type: String, percent: Int) = "$type · AI editing $percent%"
+        fun notStarted(type: String) = "$type · Not started"
+        fun updated(type: String, updated: String) = "$type · $updated"
+    }
+
+    object AuthProviders {
+        const val GOOGLE = "Google"
+        const val APPLE = "Apple"
+    }
+
+    object AspectRatios {
+        const val LANDSCAPE = "16:9"
+        const val PORTRAIT = "9:16"
+        const val SQUARE = "1:1"
+    }
+
+    object TargetLengths {
+        const val AUTO = "Auto"
+        const val ONE_MINUTE = "60 s"
+        const val TEN_MINUTES = "10 min"
+        const val FULL = "Full"
+    }
+
+    object AiTools {
+        const val REMOVE_SILENCES = "Remove silences & mistakes"
+        const val REMOVE_SILENCES_DESC = "Cuts dead air, retakes, menus"
+        const val CAPTIONS = "Auto captions"
+        const val CAPTIONS_DESC = "Bold animated subtitles, 40+ languages"
+        const val HYPE_FX = "Hype moments & FX"
+        const val HYPE_FX_DESC = "Zooms, slow-mo and hit sounds"
+        const val MUSIC = "Background music"
+        const val MUSIC_DESC = "Royalty-free, auto-ducked under voice"
+        const val BROLL = "B-roll & stock clips"
+        const val BROLL_DESC = "Adds visuals that match what you say"
+        const val COLOR_GRADE = "Color grade"
+        const val COLOR_GRADE_DESC = "Vivid look, balanced exposure"
+    }
+
+    object JobStages {
+        const val ANALYSING = "Uploading & analysing footage"
+        const val TRANSCRIBING = "Transcribing speech"
+        const val HIGHLIGHTS = "Finding highlights & best moments"
+        const val CUTTING = "Cutting silences & dead time"
+        const val POLISHING = "Captions, music & FX"
+        const val RENDERING = "Rendering 1080p"
+    }
+
+    object VideoQualities {
+        const val HD = "720p"
+        const val FULL_HD = "1080p"
+        const val ULTRA_HD = "4K"
+    }
+
+    object FrameRates {
+        const val FPS_30 = "30 fps"
+        const val FPS_60 = "60 fps"
+    }
+
+    object Destinations {
+        const val YOUTUBE = "YouTube"
+        const val YOUTUBE_SHORTS = "YouTube Shorts"
+        const val INSTAGRAM_REELS = "Instagram Reels"
+        const val DEVICE = "Save to device"
+        const val YOUTUBE_MARK = "YT"
+        const val YOUTUBE_SHORTS_MARK = "S"
+        const val INSTAGRAM_REELS_MARK = "IG"
+    }
+
+    object ReportPeriods {
+        const val WEEK = "Week"
+        const val MONTH = "Month"
+        const val YEAR = "Year"
+    }
+
+    /** Starting prompts suggested for each kind of edit. */
+    object Briefs {
+        const val GAMING = "Make a 10-minute highlight video. Keep all the clutch fights, cut the looting and menus, add hype music and big captions."
+        const val SHORTS = "Find the 5 most engaging moments and turn each into a 45-second vertical Short with captions."
+        const val YOUTUBE = "Tighten the pacing, remove mistakes, add chapters and B-roll where I mention products."
+        const val PODCAST = "Remove filler words and long pauses, keep the camera on whoever is speaking."
+    }
+
+    object Errors {
+        const val WRONG_CREDENTIALS = "Wrong email or password."
+        const val LOGIN_FAILED = "Couldn't log in. Try again."
+        const val SIGN_IN_FAILED = "Couldn't sign in."
+        const val PROJECT_GONE = "This project no longer exists."
+        const val EXPORT_FAILED = "Export failed. Try again."
+        const val JOB_LOST = "Lost track of this edit."
+    }
+
+    // ---------------------------------------------------------------- Screens
+
+    object Onboarding {
+        const val HEADLINE = "Edit like a pro.\nIn minutes, with AI."
+        const val BODY = "Upload raw footage, tell the AI what you need — YouTube videos, Shorts or gaming montages — and get a ready-to-post edit."
+        const val GET_STARTED = "Get started"
+        const val HAVE_ACCOUNT = "I already have an account"
+        const val CHIP_SILENCES = "Silences removed"
+        const val CHIP_CAPTIONS = "Auto captions"
+        const val CHIP_SHORTS = "9:16 Shorts"
+    }
+
+    object Login {
+        const val TITLE = "Welcome back"
+        const val SUBTITLE = "Log in to keep creating with ${App.NAME}."
+        const val EMAIL = "Email"
+        const val EMAIL_PLACEHOLDER = "you@example.com"
+        const val PASSWORD = "Password"
+        const val PASSWORD_PLACEHOLDER = "At least 8 characters"
+        const val SHOW_PASSWORD = "Show password"
+        const val HIDE_PASSWORD = "Hide password"
+        const val FORGOT_PASSWORD = "Forgot password?"
+        const val LOG_IN = "Log in"
+        const val OR_CONTINUE_WITH = "or continue with"
+        const val NO_ACCOUNT = "Don't have an account?"
+        const val SIGN_UP = "Sign up"
+        const val FORGOT_PASSWORD_SOON = "Password reset arrives with the backend."
+        const val SIGN_UP_SOON = "Sign-up arrives with the backend. Any email and an 8+ character password works for now."
+
+        const val ERROR_EMAIL_BLANK = "Enter your email"
+        const val ERROR_EMAIL_INVALID = "Enter a valid email, like you@example.com"
+        const val ERROR_PASSWORD_BLANK = "Enter your password"
+        fun errorPasswordTooShort(min: Int) = "Password must be at least $min characters"
+    }
+
+    object Dashboard {
+        const val READY_TO_CREATE = "Ready to create?"
+        const val NOTIFICATIONS = "Notifications"
+        const val NOTIFICATIONS_UNREAD = "Notifications, unread"
+        const val ALL_CAUGHT_UP = "You're all caught up."
+        const val CTA_TITLE = "Start a new AI edit"
+        const val CTA_BODY = "Upload footage — AI cuts, captions and exports it for you."
+        const val THIS_MONTH = "This month"
+        const val VIEW_REPORT = "View report"
+        const val EDIT_FOR = "Edit for…"
+        const val RECENT_PROJECTS = "Recent projects"
+        const val SEE_ALL = "See all"
+        const val NO_PROJECTS = "No projects yet — start your first AI edit above."
+    }
+
+    object NewProject {
+        const val TITLE = Common.NEW_PROJECT
+        const val WHAT_ARE_YOU_MAKING = "What are you making?"
+        const val TAP_TO_UPLOAD = "Tap to upload footage"
+        const val FORMATS = "MP4, MOV, MKV · up to 4 GB · 4K"
+        const val UPLOADED = "Uploaded"
+        const val CANCEL_UPLOAD = "Cancel upload"
+        const val HINT_UPLOAD_FIRST = "Upload a video to continue"
+        const val HINT_UPLOADING = "Uploading… you can pick the video type meanwhile"
+        const val SOURCE_GALLERY = "Gallery"
+        const val SOURCE_FILES = "Files"
+        const val SOURCE_DRIVE = "Drive"
+        const val SOURCE_RECORD = "Record"
+
+        fun sourceSoon(source: String) = "$source arrives in a later update — using a sample video for now."
+        fun uploadProgress(uploaded: String, total: String, duration: String) = "$uploaded of $total · $duration footage"
+        fun uploadDone(total: String, duration: String) = "$total · $duration footage · Uploaded"
+    }
+
+    object AiSettings {
+        const val TITLE = "AI edit settings"
+        const val BRIEF_LABEL = "Tell the AI what you want"
+        const val BRIEF_PLACEHOLDER = "e.g. Keep the funny moments, cut the menus, add captions"
+        const val BRIEF_SUPPORTING = "AI understands plain language"
+        const val OUTPUT_FORMAT = "Output format"
+        const val TARGET_LENGTH = "Target length"
+        const val AI_TOOLS = "AI tools"
+        const val GENERATE = "Generate AI edit"
+        const val VIDEO_LOADING = "Your video is still loading. Try again in a moment."
+        const val CHECK_SETTINGS = "Check your settings and try again."
+        const val ERROR_NO_TOOLS = "Turn on at least one AI tool"
+
+        fun errorBriefTooShort(min: Int) = "Tell the AI a bit more (at least $min characters)"
+        fun summary(tools: String, aspect: String, length: String, minutes: Int) =
+            "$tools on · $aspect · $length · about $minutes min to render"
+    }
+
+    object Processing {
+        const val TITLE_WORKING = "AI is editing"
+        const val TITLE_DONE = "Your edit is ready"
+        const val READY_TO_PREVIEW = "Ready to preview"
+        const val PREVIEW = "Preview your edit"
+        const val KEEP_IN_BACKGROUND = "Keep editing in background"
+        const val NOTIFY_NOTE = "We'll notify you when it's ready — you can close the app."
+
+        fun minutesLeft(minutes: Int) = "About $minutes min left"
+        fun outputWithTarget(target: String, source: String) = "$target from $source"
+        fun outputFromSource(source: String) = "from $source of footage"
+        fun subtitle(type: String, aspect: String, output: String) = "$type · $aspect · $output"
+    }
+
+    object Editor {
+        const val TITLE = "Editor"
+        const val UNDO = "Undo"
+        const val EXPORT = "Export"
+        const val PLAY = "Play"
+        const val PAUSE = "Pause"
+        const val STILL_RENDERING = "AI is still finishing this edit — you're seeing a draft."
+        const val CAPTION_PREVIEW_START = "THAT WAS "
+        const val CAPTION_PREVIEW_HIGHLIGHT = "INSANE!"
+        const val TRACK_VIDEO = "Video"
+        const val TRACK_TEXT = "Text"
+        const val TRACK_MUSIC = "Music"
+        const val TRACK_FX = "FX"
+        const val AI_SUGGESTIONS = "AI suggestions"
+        const val ALL_APPLIED = "All applied"
+        const val APPLIED = "Applied"
+        const val APPLY = "Apply"
+        const val TOOL_AI = "AI"
+        const val TOOL_TRIM = "Trim"
+        const val TOOL_CAPTIONS = "Captions"
+        const val TOOL_MUSIC = "Music"
+        const val TOOL_TEXT = "Text"
+        const val TOOL_CROP = "Crop"
+
+        fun toReview(count: Int) = "$count to review"
+        fun toolSoon(tool: String) = "$tool tools arrive with the video engine."
+        fun time(position: String, duration: String) = "$position / $duration"
+        fun savedSubtitle(edit: String, source: String) = "Saved · $edit edit from $source"
+    }
+
+    object Export {
+        const val TITLE = "Export & share"
+        const val QUALITY = "Quality"
+        const val FRAME_RATE = "Frame rate"
+        const val PUBLISH_TO = "Publish to"
+        const val AI_METADATA = "AI-written title & tags"
+        const val EXPORT_AND_PUBLISH = "Export & publish"
+        const val EXPORTING = "Exporting…"
+        const val SUCCESS_TITLE = "Your video is live"
+        const val BACK_TO_HOME = "Back to home"
+        const val OPEN_PROJECTS = "Open Projects"
+        const val SAVED_TO_DEVICE = "saved to your device"
+        const val ERROR_NO_DESTINATION = "Choose at least one place to publish or save"
+
+        fun publishedTo(platforms: String) = "published to $platforms"
+        fun success(quality: String, size: String, where: String) =
+            "Exported in $quality · $size and $where. We saved a copy in Projects."
+        fun summary(duration: String, aspect: String, quality: String, size: String) = "$duration · $aspect · $quality · $size"
+        fun metadataDetails(tags: String, thumbnails: Int) = "$tags · Thumbnail: $thumbnails options ready"
+    }
+
+    object Projects {
+        const val TITLE = "Projects"
+        const val SEARCH = "Search projects"
+        const val EMPTY = "No projects yet. Tap + to start your first AI edit."
+        const val NO_MATCH = "No projects match. Try another search or filter."
+    }
+
+    object Reports {
+        const val TITLE = "Reports"
+        const val TAP_A_BAR = "Tap a bar to see the number"
+        const val SHOW_TABLE = "Show table"
+        const val SHOW_CHART = "Show chart"
+        const val EDITS_BY_TYPE = "Edits by type"
+        const val CLOUD_STORAGE = "Cloud storage"
+
+        fun videos(count: Int) = "$count videos"
+        fun selectedBar(label: String, count: Int) = "$label · ${videos(count)}"
+        fun barDescription(label: String, count: Int) = "$label: ${videos(count)}"
+        fun share(count: Int, percent: Int) = "$count · $percent%"
+        fun storage(used: String, total: String) = "$used of $total GB"
+    }
+
+    object Profile {
+        const val TITLE = "Profile"
+        const val AI_MINUTES = "AI edit minutes"
+        const val UPGRADE = "Upgrade to Pro — 4K, unlimited exports"
+        const val PREFERENCES = "PREFERENCES"
+        const val ACCOUNT = "ACCOUNT"
+        const val NOTIFY_WHEN_READY = "Notify when edit is ready"
+        const val UPLOAD_WIFI_ONLY = "Upload on Wi-Fi only"
+        const val AUTO_PUBLISH = "Auto-publish when ready"
+        const val LINK_CONNECTED_ACCOUNTS = "Connected accounts"
+        const val LINK_EXPORT_QUALITY = "Default export quality"
+        const val LINK_CAPTIONS = "Caption style & language"
+        const val LINK_STORAGE = "Storage"
+        const val LINK_HELP = "Help & feedback"
+        const val VALUE_CONNECTED_ACCOUNTS = "YouTube, Instagram"
+        const val VALUE_EXPORT_QUALITY = "1080p 60"
+        const val VALUE_CAPTIONS = "Bold · English"
+        const val VALUE_STORAGE = "12.4 GB"
+        const val LOG_OUT = "Log out"
+        const val LOG_OUT_TITLE = "Log out?"
+        const val LOG_OUT_BODY = "Edits that are still rendering keep going on our servers."
+        const val EDIT_PROFILE_SOON = "Profile editing arrives with the backend."
+        const val UPGRADE_SOON = "Plans and payments arrive with the backend."
+
+        fun linkSoon(link: String) = "$link opens in a later update."
+        fun planUsage(used: Int, total: Int) = "$used of $total used"
+    }
+}

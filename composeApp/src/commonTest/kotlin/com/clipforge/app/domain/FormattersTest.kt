@@ -6,6 +6,7 @@ import com.clipforge.app.domain.util.greetingFor
 import com.clipforge.app.domain.util.oneDecimal
 import com.clipforge.app.domain.util.pluralize
 import com.clipforge.app.domain.util.titleFromFileName
+import com.clipforge.app.strings.Strings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -36,7 +37,7 @@ class FormattersTest {
     @Test fun titleFromFileName() {
         assertEquals("Gameplay raw 0412", titleFromFileName("gameplay_raw_0412.mp4"))
         assertEquals("My vlog final", titleFromFileName("my-vlog--final.MOV"))
-        assertEquals("Untitled project", titleFromFileName(".mp4"))
+        assertEquals(Strings.Units.UNTITLED_PROJECT, titleFromFileName(".mp4"))
         assertEquals("Clip", titleFromFileName("clip"))
     }
 
@@ -47,10 +48,10 @@ class FormattersTest {
     }
 
     @Test fun greetingByHour() {
-        assertEquals("Good morning", greetingFor(5))
-        assertEquals("Good morning", greetingFor(11))
-        assertEquals("Good afternoon", greetingFor(12))
-        assertEquals("Good evening", greetingFor(17))
-        assertEquals("Good evening", greetingFor(2))
+        assertEquals(Strings.Greeting.MORNING, greetingFor(5))
+        assertEquals(Strings.Greeting.MORNING, greetingFor(11))
+        assertEquals(Strings.Greeting.AFTERNOON, greetingFor(12))
+        assertEquals(Strings.Greeting.EVENING, greetingFor(17))
+        assertEquals(Strings.Greeting.EVENING, greetingFor(2))
     }
 }

@@ -24,6 +24,7 @@ import com.clipforge.app.presentation.processing.ProcessingEffect
 import com.clipforge.app.presentation.processing.ProcessingEvent
 import com.clipforge.app.presentation.processing.ProcessingViewModel
 import com.clipforge.app.presentation.processing.StepStatus
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.testutil.MainDispatcherRule
 import com.clipforge.app.testutil.sampleMedia
 import kotlinx.coroutines.test.TestScope
@@ -73,7 +74,7 @@ class NewProjectViewModelTest {
         val vm = NewProjectViewModel(media)
         vm.effects.test {
             vm.onEvent(NewProjectEvent.Continue)
-            assertEquals(NewProjectEffect.ShowMessage("Upload a video to continue"), awaitItem())
+            assertEquals(NewProjectEffect.ShowMessage(Strings.NewProject.HINT_UPLOAD_FIRST), awaitItem())
         }
     }
 
@@ -164,7 +165,7 @@ class AiSettingsViewModelTest {
         val (vm, _) = vm()
         AiTool.entries.forEach { vm.onEvent(AiSettingsEvent.ToolToggled(it, false)) }
         vm.onEvent(AiSettingsEvent.Generate)
-        assertEquals("Turn on at least one AI tool", vm.state.value.toolsError)
+        assertEquals(Strings.AiSettings.ERROR_NO_TOOLS, vm.state.value.toolsError)
     }
 
     @Test fun generateCreatesProjectAndOpensProcessing() = runTest {

@@ -5,6 +5,7 @@ import com.clipforge.app.domain.model.Report
 import com.clipforge.app.domain.model.ReportPeriod
 import com.clipforge.app.domain.repository.ReportRepository
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -18,8 +19,8 @@ data class ReportsUiState(
 ) {
     val selectedLabel: String
         get() {
-            val point = selectedBar?.let { report?.chart?.getOrNull(it) } ?: return "Tap a bar to see the number"
-            return "${point.label} · ${point.value} videos"
+            val point = selectedBar?.let { report?.chart?.getOrNull(it) } ?: return Strings.Reports.TAP_A_BAR
+            return Strings.Reports.selectedBar(point.label, point.value)
         }
 }
 

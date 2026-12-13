@@ -26,6 +26,7 @@ import com.clipforge.app.domain.usecase.LoginUseCase
 import com.clipforge.app.domain.usecase.StartAiEditUseCase
 import com.clipforge.app.domain.usecase.StartEditResult
 import com.clipforge.app.domain.usecase.ValidateCredentialsUseCase
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.testutil.FailingExportRepository
 import com.clipforge.app.testutil.RecordingAuthRepository
 import com.clipforge.app.testutil.project
@@ -75,9 +76,9 @@ class LoginUseCaseTest {
     }
 
     @Test fun repositoryFailureBecomesFailure() = runTest {
-        val auth = RecordingAuthRepository(loginResult = Result.failure<User>(IllegalArgumentException("Wrong email or password.")))
+        val auth = RecordingAuthRepository(loginResult = Result.failure<User>(IllegalArgumentException(Strings.Errors.WRONG_CREDENTIALS)))
         val result = LoginUseCase(auth)("you@example.com", "password1")
-        assertEquals(LoginResult.Failure("Wrong email or password."), result)
+        assertEquals(LoginResult.Failure(Strings.Errors.WRONG_CREDENTIALS), result)
     }
 }
 

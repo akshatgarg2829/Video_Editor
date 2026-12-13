@@ -6,6 +6,7 @@ import com.clipforge.app.domain.model.JobStage
 import com.clipforge.app.domain.repository.EditJobRepository
 import com.clipforge.app.domain.util.formatDuration
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -45,7 +46,7 @@ class ProcessingViewModel(
     init {
         viewModelScope.launch {
             jobs.observeJob(jobId)
-                .catch { setState { copy(error = it.message ?: "Lost track of this edit.") } }
+                .catch { setState { copy(error = it.message ?: Strings.Errors.JOB_LOST) } }
                 .collect { job -> setState { job.toUi() } }
         }
     }
@@ -77,13 +78,13 @@ class ProcessingViewModel(
 
         fun EditJob.toUi(): ProcessingUiState {
             val target = settings.targetLength.seconds
-            val output = if (target != null) "${formatDuration(target)} from ${formatDuration(sourceDurationSeconds)}"
-            else "from ${formatDuration(sourceDurationSeconds)} of footage"
+            val output = if (target != null) Strings.Processing.outputWithTarget(formatDuration(target), formatDuration(sourceDurationSeconds))
+            else Strings.Processing.outputFromSource(formatDuration(sourceDurationSeconds))
             return ProcessingUiState(
                 progress = progress,
                 projectId = projectId,
                 title = projectTitle,
-                subtitle = "${settings.type.shortLabel} · ${settings.aspectRatio.label} · $output",
+                subtitle = Strings.Processing.subtitle(settings.type.shortLabel, settings.aspectRatio.label, output),
                 minutesLeft = if (isComplete) 0 else ceil((1f - progress) * TOTAL_MINUTES).toInt().coerceAtLeast(1),
                 steps = stepsFor(progress),
             )

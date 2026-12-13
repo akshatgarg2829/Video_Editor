@@ -7,6 +7,7 @@ import com.clipforge.app.domain.usecase.LoginResult
 import com.clipforge.app.domain.usecase.LoginUseCase
 import com.clipforge.app.domain.usecase.ValidateCredentialsUseCase
 import com.clipforge.app.presentation.common.MviViewModel
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.launch
 
 class LoginViewModel(
@@ -21,8 +22,8 @@ class LoginViewModel(
             LoginEvent.TogglePasswordVisibility -> setState { copy(passwordVisible = !passwordVisible) }
             LoginEvent.Submit -> submit()
             is LoginEvent.ContinueWith -> continueWith(event)
-            LoginEvent.ForgotPassword -> sendEffect(LoginEffect.ShowMessage("Password reset arrives with the backend."))
-            LoginEvent.SignUp -> sendEffect(LoginEffect.ShowMessage("Sign-up arrives with the backend. Any email and an 8+ character password works for now."))
+            LoginEvent.ForgotPassword -> sendEffect(LoginEffect.ShowMessage(Strings.Login.FORGOT_PASSWORD_SOON))
+            LoginEvent.SignUp -> sendEffect(LoginEffect.ShowMessage(Strings.Login.SIGN_UP_SOON))
         }
     }
 
@@ -58,14 +59,14 @@ class LoginViewModel(
                     setState { copy(loadingProvider = null) }
                     sendEffect(LoginEffect.NavigateToDashboard)
                 }
-                .onFailure { setState { copy(loadingProvider = null, formError = it.message ?: "Couldn't sign in.") } }
+                .onFailure { setState { copy(loadingProvider = null, formError = it.message ?: Strings.Errors.SIGN_IN_FAILED) } }
         }
     }
 }
 
 internal fun CredentialError.message(): String = when (this) {
-    CredentialError.EmailBlank -> "Enter your email"
-    CredentialError.EmailInvalid -> "Enter a valid email, like you@example.com"
-    CredentialError.PasswordBlank -> "Enter your password"
-    CredentialError.PasswordTooShort -> "Password must be at least ${ValidateCredentialsUseCase.MIN_PASSWORD_LENGTH} characters"
+    CredentialError.EmailBlank -> Strings.Login.ERROR_EMAIL_BLANK
+    CredentialError.EmailInvalid -> Strings.Login.ERROR_EMAIL_INVALID
+    CredentialError.PasswordBlank -> Strings.Login.ERROR_PASSWORD_BLANK
+    CredentialError.PasswordTooShort -> Strings.Login.errorPasswordTooShort(ValidateCredentialsUseCase.MIN_PASSWORD_LENGTH)
 }

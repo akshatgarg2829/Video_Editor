@@ -25,6 +25,7 @@ import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.repository.ReportRepository
 import com.clipforge.app.domain.repository.SettingsRepository
 import com.clipforge.app.domain.usecase.EstimateExportSizeUseCase
+import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -49,7 +50,7 @@ class FakeAuthRepository(private val latencyMs: Long = 700) : AuthRepository {
     override suspend fun login(email: String, password: String): Result<User> {
         delay(latencyMs)
         if (email.equals(SampleData.WRONG_PASSWORD_EMAIL, ignoreCase = true)) {
-            return Result.failure(IllegalArgumentException("Wrong email or password."))
+            return Result.failure(IllegalArgumentException(Strings.Errors.WRONG_CREDENTIALS))
         }
         val signedIn = SampleData.user.copy(email = email)
         user.value = signedIn
@@ -86,7 +87,7 @@ class InMemoryProjectRepository(
             status = ProjectStatus.Editing,
             durationSeconds = settings.targetLength.seconds?.coerceAtMost(sourceDurationSeconds) ?: sourceDurationSeconds,
             sourceDurationSeconds = sourceDurationSeconds,
-            updatedLabel = "Just now",
+            updatedLabel = Strings.Common.JUST_NOW,
             progressPercent = 0,
             aspectRatio = settings.aspectRatio,
             thumbnailIndex = nextId % 6,
@@ -162,7 +163,7 @@ class FakeEditJobRepository(
                         current.copy(
                             status = if (job.isComplete) ProjectStatus.Ready else ProjectStatus.Editing,
                             progressPercent = (job.progress * 100).toInt(),
-                            updatedLabel = "Just now",
+                            updatedLabel = Strings.Common.JUST_NOW,
                         ),
                     )
                 }
@@ -189,8 +190,8 @@ class FakeExportRepository(
     override suspend fun export(projectId: String, settings: ExportSettings): Result<ExportResult> {
         delay(latencyMs)
         val project = projects.getProject(projectId)
-            ?: return Result.failure(IllegalStateException("This project no longer exists."))
-        projects.updateProject(project.copy(status = ProjectStatus.Ready, updatedLabel = "Just now"))
+            ?: return Result.failure(IllegalStateException(Strings.Errors.PROJECT_GONE))
+        projects.updateProject(project.copy(status = ProjectStatus.Ready, updatedLabel = Strings.Common.JUST_NOW))
         return Result.success(
             ExportResult(
                 projectId = projectId,

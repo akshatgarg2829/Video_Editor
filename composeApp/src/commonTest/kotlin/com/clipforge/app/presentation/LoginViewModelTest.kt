@@ -7,6 +7,7 @@ import com.clipforge.app.domain.usecase.LoginUseCase
 import com.clipforge.app.presentation.auth.LoginEffect
 import com.clipforge.app.presentation.auth.LoginEvent
 import com.clipforge.app.presentation.auth.LoginViewModel
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.testutil.MainDispatcherRule
 import com.clipforge.app.testutil.RecordingAuthRepository
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -52,7 +53,7 @@ class LoginViewModelTest {
         advanceUntilIdle()
         with(vm.state.value) {
             assertNotNull(emailError)
-            assertEquals("Enter your password", passwordError)
+            assertEquals(Strings.Login.ERROR_PASSWORD_BLANK, passwordError)
             assertFalse(isLoading)
         }
         assertTrue(auth.loginCalls.isEmpty())
@@ -80,13 +81,13 @@ class LoginViewModelTest {
     }
 
     @Test fun serverErrorShowsFormError() = runTest {
-        auth.loginResult = Result.failure<User>(IllegalArgumentException("Wrong email or password."))
+        auth.loginResult = Result.failure<User>(IllegalArgumentException(Strings.Errors.WRONG_CREDENTIALS))
         val vm = vm()
         vm.onEvent(LoginEvent.EmailChanged("you@example.com"))
         vm.onEvent(LoginEvent.PasswordChanged("password1"))
         vm.onEvent(LoginEvent.Submit)
         advanceUntilIdle()
-        assertEquals("Wrong email or password.", vm.state.value.formError)
+        assertEquals(Strings.Errors.WRONG_CREDENTIALS, vm.state.value.formError)
     }
 
     @Test fun socialLoginNavigates() = runTest {

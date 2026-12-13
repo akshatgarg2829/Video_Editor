@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clipforge.app.navigation.Tab
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.ui.theme.CfBrush
 import com.clipforge.app.ui.theme.CfColors
 
@@ -67,10 +68,10 @@ fun BottomNavBar(current: Tab, onSelect: (Tab) -> Unit, onCreate: () -> Unit) {
                     .shadow(16.dp, RoundedCornerShape(18.dp), ambientColor = CfColors.Primary, spotColor = CfColors.Primary)
                     .clip(RoundedCornerShape(18.dp))
                     .background(CfBrush.BrandDiagonal)
-                    .clickable(role = Role.Button, onClickLabel = "New project", onClick = onCreate),
+                    .clickable(role = Role.Button, onClickLabel = Strings.Common.NEW_PROJECT, onClick = onCreate),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "New project", tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(Icons.Rounded.Add, contentDescription = Strings.Common.NEW_PROJECT, tint = Color.White, modifier = Modifier.size(28.dp))
             }
             NavItem(Tab.Reports, current, onSelect)
             NavItem(Tab.Profile, current, onSelect)
