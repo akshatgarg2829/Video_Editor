@@ -5,6 +5,7 @@ import com.clipforge.app.domain.util.formatDuration
 import com.clipforge.app.domain.util.greetingFor
 import com.clipforge.app.domain.util.oneDecimal
 import com.clipforge.app.domain.util.pluralize
+import com.clipforge.app.domain.util.relativeTimeLabel
 import com.clipforge.app.domain.util.titleFromFileName
 import com.clipforge.app.strings.Strings
 import kotlin.test.Test
@@ -53,5 +54,17 @@ class FormattersTest {
         assertEquals(Strings.Greeting.AFTERNOON, greetingFor(12))
         assertEquals(Strings.Greeting.EVENING, greetingFor(17))
         assertEquals(Strings.Greeting.EVENING, greetingFor(2))
+    }
+
+    @Test fun relativeTimeLabels() {
+        assertEquals(Strings.Common.JUST_NOW, relativeTimeLabel(30))
+        assertEquals(Strings.Common.JUST_NOW, relativeTimeLabel(-5)) // phone clock slightly behind
+        assertEquals("10 min ago", relativeTimeLabel(600))
+        assertEquals("2h ago", relativeTimeLabel(2 * 3600 + 59))
+        assertEquals("Yesterday", relativeTimeLabel(30 * 3600))
+        assertEquals("3 days ago", relativeTimeLabel(3 * 86_400))
+        assertEquals("1 week ago", relativeTimeLabel(7 * 86_400))
+        assertEquals("3 weeks ago", relativeTimeLabel(22 * 86_400))
+        assertEquals("2 months ago", relativeTimeLabel(65 * 86_400))
     }
 }

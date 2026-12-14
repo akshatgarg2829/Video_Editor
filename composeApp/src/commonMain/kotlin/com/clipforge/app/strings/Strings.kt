@@ -35,6 +35,16 @@ object Strings {
         fun percent(value: Int) = "$value%"
     }
 
+    /** "Last changed" labels, e.g. "10 min ago". */
+    object Time {
+        const val YESTERDAY = "Yesterday"
+        fun minutesAgo(n: Long) = "$n min ago"
+        fun hoursAgo(n: Long) = "${n}h ago"
+        fun daysAgo(n: Long) = "$n days ago"
+        fun weeksAgo(n: Long) = if (n == 1L) "1 week ago" else "$n weeks ago"
+        fun monthsAgo(n: Long) = if (n == 1L) "1 month ago" else "$n months ago"
+    }
+
     object Units {
         const val GB = "GB"
         const val MB = "MB"
@@ -167,6 +177,7 @@ object Strings {
         const val EMAIL_TAKEN = "An account with this email already exists. Try logging in."
         const val SESSION_EXPIRED = "Your session has expired. Please log in again."
         const val PROJECT_GONE = "This project no longer exists."
+        const val PROJECT_CREATE_FAILED = "Couldn't create the project. Try again."
         const val EXPORT_FAILED = "Export failed. Try again."
         const val JOB_LOST = "Lost track of this edit."
         const val SERVER_UNREACHABLE = "Can't reach the server. Check your connection and that the server is running."

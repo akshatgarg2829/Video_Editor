@@ -111,6 +111,7 @@ class AiSettingsViewModel(
             when (result) {
                 is StartEditResult.Started -> sendEffect(AiSettingsEffect.OpenProcessing(result.jobId))
                 is StartEditResult.Invalid -> sendEffect(AiSettingsEffect.ShowMessage(Strings.AiSettings.CHECK_SETTINGS))
+                is StartEditResult.Failed -> sendEffect(AiSettingsEffect.ShowMessage(result.message))
             }
         }
     }

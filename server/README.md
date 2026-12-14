@@ -3,7 +3,8 @@
 The backend for the Clipforge app, written in Kotlin with [Ktor](https://ktor.io).
 Right now it has **sign-up**, **login**, **"who am I"** (`/auth/me`, protected by the
 access token) and **refresh tokens** (`/auth/refresh`, `/auth/logout`) so users stay logged in
-for weeks, with everything stored in a **PostgreSQL** database. It is written to be read and learned from, so every file is small and commented.
+for weeks, and the **projects API** (`/projects`), the first video endpoint. Everything is
+stored in a **PostgreSQL** database. It is written to be read and learned from, so every file is small and commented.
 
 ## Set up the database (once)
 
@@ -214,6 +215,45 @@ SELECT id, user_id, family_id, expires_at, revoked_at FROM refresh_tokens ORDER 
 To try expiry quickly, run the server with `JWT_TTL_SECONDS=60`: after a minute `/auth/me` gives 401,
 and `/auth/refresh` gets a working token again.
 
+## The projects API
+
+A project is one video a user is editing. All five endpoints need a login (`Authorization: Bearer <accessToken>`),
+and each user only ever sees their own projects (`routes/ProjectRoutes.kt`, `projects/ProjectService.kt`).
+
+| Method and path | Does | Answers |
+|---|---|---|
+| `GET /api/v1/projects` | List mine, most recently changed first | 200 `{"projects":[...]}` |
+| `POST /api/v1/projects` | Create one | 201 the project · 400 invalid fields |
+| `GET /api/v1/projects/{id}` | Read one | 200 · 404 |
+| `PATCH /api/v1/projects/{id}` | Change only the fields sent | 200 · 400 · 404 |
+| `DELETE /api/v1/projects/{id}` | Delete one | 204 · 404 |
+
+One project looks like this:
+
+```json
+{ "id": "prj_9b2c...", "title": "Valorant Ace Montage", "type": "gaming", "status": "ready",
+  "aspectRatio": "landscape", "durationSeconds": 192, "sourceDurationSeconds": 3605,
+  "createdAt": "2026-12-12T09:00:00Z", "updatedAt": "2026-12-12T09:00:00Z" }
+```
+
+- `type`: `youtube`, `shorts`, `gaming`, `podcast`. `status`: `draft`, `editing`, `ready`.
+  `aspectRatio`: `landscape`, `portrait`, `square`. Any other word gets 400.
+- **Creating:** `title`, `type` and `sourceDurationSeconds` are required; the rest have defaults.
+- **PATCH** changes only what you send: `{"status":"ready"}` leaves the title alone. `title`, `status`
+  and `durationSeconds` can be changed.
+- **Someone else's project answers 404, not 403.** "Forbidden" would confirm that the id exists.
+- **The list is wrapped** in `{"projects": [...]}` so paging can be added later without breaking older apps.
+- The demo account gets six sample projects (`projects/DemoProjects.kt`).
+
+Try it (PowerShell: use `curl.exe`; put the token from a login reply in place of TOKEN):
+
+```bash
+curl http://localhost:8080/api/v1/projects -H "Authorization: Bearer TOKEN"
+curl -X POST http://localhost:8080/api/v1/projects -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d '{"title":"My first project","type":"youtube","sourceDurationSeconds":600}'
+```
+
+In psql: `SELECT id, user_id, title, status, updated_at FROM projects ORDER BY updated_at DESC;`
+
 ## Files
 
 | File | What it does |
@@ -237,6 +277,11 @@ and `/auth/refresh` gets a working token again.
 | `routes/AuthRoutes.kt` | `POST /auth/login`, `/auth/register`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` |
 | `plugins/Security.kt` | Checks the Bearer token on protected routes |
 | `routes/ApiError.kt` | The shared error JSON and error codes |
+| `routes/ProjectRoutes.kt` | The five `/projects` endpoints |
+| `projects/ProjectModels.kt` | `Project`, its enums and JSON shapes |
+| `projects/ProjectService.kt` | Project rules: validation, defaults, owner checks |
+| `projects/ProjectRepository.kt` | Reads and writes the `projects` table, always filtered by owner |
+| `projects/DemoProjects.kt` | Sample projects for the demo account |
 | `plugins/*.kt` | JSON, request logging, error pages, rate limiting |
 
 ## Key ideas, briefly
@@ -287,6 +332,7 @@ with a fresh empty database for each test.
 - `LoginApiTest`, `RegisterApiTest`, `MeApiTest`, `RefreshApiTest`: start the whole server in memory
   and send real HTTP requests, checking status codes and JSON for every case above.
 - `RefreshTokenServiceTest`, `DatabaseRefreshTokenRepositoryTest`: rotation, expiry, reuse and logout.
+- `ProjectServiceTest`, `ProjectsApiTest`: the project rules, owner checks and all five endpoints.
 
 ## Calling it from the Android emulator
 
@@ -297,7 +343,8 @@ setting when we connect it.
 
 ## Not done yet (next lessons)
 
-1. The projects API, the first video endpoint.
+1. Video upload: the app uploads footage straight to cloud storage with a temporary link from the server.
+2. AI edit jobs: a job table and workers, so progress is real and survives restarts.
 
 ## Troubleshooting
 

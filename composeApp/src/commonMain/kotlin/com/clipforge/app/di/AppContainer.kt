@@ -4,11 +4,12 @@ import com.clipforge.app.data.fake.FakeEditJobRepository
 import com.clipforge.app.data.fake.FakeExportRepository
 import com.clipforge.app.data.fake.FakeMediaRepository
 import com.clipforge.app.data.fake.FakeReportRepository
-import com.clipforge.app.data.fake.InMemoryProjectRepository
 import com.clipforge.app.data.fake.InMemorySettingsRepository
 import com.clipforge.app.data.remote.AuthApi
 import com.clipforge.app.data.remote.HttpClientFactory
+import com.clipforge.app.data.remote.ProjectsApi
 import com.clipforge.app.data.remote.RemoteAuthRepository
+import com.clipforge.app.data.remote.RemoteProjectRepository
 import com.clipforge.app.data.remote.TokenRefresher
 import com.clipforge.app.data.remote.SessionStore
 import com.clipforge.app.domain.repository.AuthRepository
@@ -50,7 +51,9 @@ class AppContainer(
     val authRepository: AuthRepository by lazy {
         RemoteAuthRepository(AuthApi(httpClient, tokenRefresher), sessionStore, appScope)
     }
-    val projectRepository: ProjectRepository by lazy { InMemoryProjectRepository() }
+    val projectRepository: ProjectRepository by lazy {
+        RemoteProjectRepository(ProjectsApi(httpClient, tokenRefresher), currentUserId = { authRepository.currentUser.value?.id })
+    }
     val mediaRepository: MediaRepository by lazy { FakeMediaRepository() }
     val editJobRepository: EditJobRepository by lazy { FakeEditJobRepository(projectRepository, appScope) }
     val exportRepository: ExportRepository by lazy { FakeExportRepository(projectRepository) }

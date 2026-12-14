@@ -13,6 +13,26 @@ fun formatDuration(totalSeconds: Int): String {
     return if (hours > 0) "$hours:${minutes.toString().padStart(2, '0')}:$ss" else "$minutes:$ss"
 }
 
+/**
+ * "Last changed" text from how many seconds ago something happened:
+ * 30 → "Just now", 600 → "10 min ago", 7200 → "2h ago", 90000 → "Yesterday", 3 days → "3 days ago".
+ */
+fun relativeTimeLabel(secondsAgo: Long): String {
+    val s = secondsAgo.coerceAtLeast(0)
+    val minutes = s / 60
+    val hours = s / 3600
+    val days = s / 86_400
+    return when {
+        minutes < 1 -> Strings.Common.JUST_NOW
+        hours < 1 -> Strings.Time.minutesAgo(minutes)
+        days < 1 -> Strings.Time.hoursAgo(hours)
+        days < 2 -> Strings.Time.YESTERDAY
+        days < 7 -> Strings.Time.daysAgo(days)
+        days < 30 -> Strings.Time.weeksAgo(days / 7)
+        else -> Strings.Time.monthsAgo(days / 30)
+    }
+}
+
 /** 2_400_000_000 → "2.4 GB", 850_000_000 → "850 MB". Decimal units, like phone storage settings. */
 fun formatBytes(bytes: Long): String {
     val gb = bytes / 1_000_000_000.0

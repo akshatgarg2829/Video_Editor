@@ -35,6 +35,9 @@ import com.clipforge.app.testutil.RecordingAuthRepository
 import com.clipforge.app.testutil.project
 import com.clipforge.app.testutil.sampleMedia
 import kotlinx.coroutines.test.runTest
+import com.clipforge.app.domain.repository.ProjectRepository
+import com.clipforge.app.domain.model.EditSettings
+import com.clipforge.app.domain.model.Project
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -207,6 +210,16 @@ class StartAiEditUseCaseTest {
         assertEquals(ProjectStatus.Editing, created.status)
         assertEquals(600, created.durationSeconds)
         assertEquals(2526, created.sourceDurationSeconds)
+    }
+
+    @Test fun reportsWhenTheProjectCantBeCreated() = runTest {
+        val repo = object : ProjectRepository by InMemoryProjectRepository(emptyList(), latencyMs = 0) {
+            override suspend fun createProject(title: String, settings: EditSettings, sourceDurationSeconds: Int): Project =
+                throw IllegalStateException("Can't reach the server.")
+        }
+        val useCase = StartAiEditUseCase(repo, FakeEditJobRepository(repo, backgroundScope))
+
+        assertEquals(StartEditResult.Failed("Can't reach the server."), useCase(sampleMedia, settings))
     }
 }
 

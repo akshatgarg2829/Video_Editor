@@ -19,6 +19,7 @@ import com.clipforge.app.domain.repository.ExportRepository
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.util.titleFromFileName
 import com.clipforge.app.strings.Strings
+import kotlinx.coroutines.CancellationException
 import kotlin.math.ceil
 
 // ----------------------------------------------------------------- Login
@@ -170,6 +171,9 @@ enum class EditSettingsError { BriefTooShort, NoTools }
 sealed interface StartEditResult {
     data class Started(val jobId: String, val projectId: String) : StartEditResult
     data class Invalid(val error: EditSettingsError) : StartEditResult
+
+    /** The project couldn't be created, e.g. the server is unreachable. [message] is shown to the user. */
+    data class Failed(val message: String) : StartEditResult
 }
 
 class StartAiEditUseCase(
@@ -178,11 +182,17 @@ class StartAiEditUseCase(
 ) {
     suspend operator fun invoke(media: MediaFile, settings: EditSettings): StartEditResult {
         validate(settings)?.let { return StartEditResult.Invalid(it) }
-        val project = projects.createProject(
-            title = titleFromFileName(media.fileName),
-            settings = settings,
-            sourceDurationSeconds = media.durationSeconds,
-        )
+        val project = try {
+            projects.createProject(
+                title = titleFromFileName(media.fileName),
+                settings = settings,
+                sourceDurationSeconds = media.durationSeconds,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return StartEditResult.Failed(e.message ?: Strings.Errors.PROJECT_CREATE_FAILED)
+        }
         val jobId = jobs.startJob(project, settings)
         return StartEditResult.Started(jobId, project.id)
     }

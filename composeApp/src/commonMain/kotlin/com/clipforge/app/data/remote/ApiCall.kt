@@ -68,6 +68,7 @@ internal fun apiErrorMessage(status: Int, error: ApiErrorDto?): String = when {
     error?.code == ApiErrorCodes.INVALID_REFRESH_TOKEN || error?.code == ApiErrorCodes.UNAUTHORIZED ->
         Strings.Errors.SESSION_EXPIRED
     status == 401 -> Strings.Errors.WRONG_CREDENTIALS
+    error?.code == ApiErrorCodes.PROJECT_NOT_FOUND -> Strings.Errors.PROJECT_GONE
     error?.code == ApiErrorCodes.EMAIL_TAKEN || status == 409 -> Strings.Errors.EMAIL_TAKEN
     error?.code == ApiErrorCodes.TOO_MANY_REQUESTS || status == 429 -> Strings.Errors.TOO_MANY_ATTEMPTS
     error?.code == ApiErrorCodes.VALIDATION_FAILED ->

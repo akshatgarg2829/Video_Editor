@@ -46,6 +46,45 @@ data class UserDto(
     val email: String,
 )
 
+// ---------------------------------------------------------------- Projects
+// Enum values travel as lowercase text ("gaming", "editing"); see ProjectMapping.kt.
+
+@Serializable
+data class ProjectDto(
+    val id: String,
+    val title: String,
+    val type: String,
+    val status: String,
+    val aspectRatio: String,
+    val durationSeconds: Int,
+    val sourceDurationSeconds: Int,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+@Serializable
+data class ProjectListResponseDto(
+    val projects: List<ProjectDto>,
+)
+
+@Serializable
+data class CreateProjectRequestDto(
+    val title: String,
+    val type: String,
+    val sourceDurationSeconds: Int,
+    val durationSeconds: Int,
+    val aspectRatio: String,
+    val status: String,
+)
+
+/** PATCH body: only the fields that changed are sent (null fields are left out of the JSON). */
+@Serializable
+data class UpdateProjectRequestDto(
+    val title: String? = null,
+    val status: String? = null,
+    val durationSeconds: Int? = null,
+)
+
 /** The server's single error shape, e.g. `{"code":"INVALID_CREDENTIALS","message":"..."}`. */
 @Serializable
 data class ApiErrorDto(
@@ -62,6 +101,7 @@ object ApiErrorCodes {
     const val TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
     const val UNAUTHORIZED = "UNAUTHORIZED"
     const val INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN"
+    const val PROJECT_NOT_FOUND = "PROJECT_NOT_FOUND"
 }
 
 /** Converts the API's user into the app's own domain model. */

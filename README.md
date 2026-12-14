@@ -11,7 +11,7 @@ login → dashboard → upload → AI settings → AI processing → editor → 
 The backend is simulated by in-memory fake repositories (with realistic delays), so every button works; swapping in the real API later only touches `data/` and `di/`.
 
 Login uses the real API in `server/`, so start the server first (`./gradlew :server:run`), then log in with
-`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). The rest of the app still runs on sample data. See "Connecting the app to the server" below.
+`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). Projects (Dashboard and Projects screens, and every new AI edit) are saved on the server too. Upload, AI editing progress, reports and export still run on sample data. See "Connecting the app to the server" below.
 
 | # | Screen | ViewModel | UI |
 |---|--------|-----------|----|
@@ -48,7 +48,7 @@ UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  �
 
 ## Tests
 
-170 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
+181 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
 
 ```bash
 ./gradlew :composeApp:testDebugUnitTest
@@ -130,7 +130,11 @@ LoginViewModel → LoginUseCase → AuthRepository (interface)
 - `TokenRefresher.kt`: swaps the 30-day refresh token for new tokens (`POST /auth/refresh`), at most one at a time.
 - `RemoteAuthRepository.kt`: calls the API, saves the login in a `SessionStore`, exposes the signed-in user,
   and checks the saved login with `GET /auth/me` when the app starts.
-- `SessionStore.kt`: the saved login (access token, refresh token, user). Encrypted on the device: `AndroidSessionStore`
+- `SessionStore.kt`: the saved login (access token, refresh token, user).
+- `ProjectsApi.kt` + `RemoteProjectRepository.kt`: projects on the server. Screens get the copy in memory
+  at once and a fresh list in the background; AI-edit progress stays on the phone, and only real changes
+  (title, status, length) are sent with `PATCH`. `ProjectMapping.kt` converts the JSON words
+  (`"gaming"`, `"ready"`) to the app's enums and `updatedAt` to "10 min ago". Encrypted on the device: `AndroidSessionStore`
   (Android Keystore key, AES-GCM) and `KeychainSessionStore` (iOS Keychain).
 - `HttpClientFactory.kt` adds `Authorization: Bearer <token>` to every request once logged in.
 - `ApiModels.kt`: the JSON shapes, matching the server's.
@@ -159,7 +163,6 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 
 ## Next steps
 
-1. **Backend:** grow the Ktor server in `server/` (token-protected endpoints, sign-up, a database), then connect the app to it.
 2. **Video upload:** a platform picker (Android Photo Picker, iOS PHPicker) via `expect`/`actual`, plus resumable uploads.
 3. **AI editing pipeline (server side):** transcription, highlight detection, silence and filler cuts, captions, music, then rendering with FFmpeg.
 4. **Playback:** a real video player (ExoPlayer/Media3 on Android, AVPlayer on iOS).
