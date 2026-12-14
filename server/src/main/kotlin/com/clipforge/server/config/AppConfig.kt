@@ -31,6 +31,7 @@ data class AppConfig(
                     issuer = env["JWT_ISSUER"] ?: "clipforge-api",
                     audience = env["JWT_AUDIENCE"] ?: "clipforge-app",
                     accessTokenTtlSeconds = env["JWT_TTL_SECONDS"]?.toLongOrNull() ?: 3600,
+                    refreshTokenTtlSeconds = env["REFRESH_TTL_SECONDS"]?.toLongOrNull() ?: JwtConfig.THIRTY_DAYS,
                 ),
                 loginRateLimit = RateLimitConfig(
                     maxAttempts = env["LOGIN_MAX_ATTEMPTS"]?.toIntOrNull() ?: 5,
@@ -48,13 +49,20 @@ data class AppConfig(
     }
 }
 
-/** Settings for the access tokens (JWTs) the login API hands out. */
+/** Settings for the tokens the login API hands out. */
 data class JwtConfig(
     val secret: String,
     val issuer: String,
     val audience: String,
+    /** How long an access token (JWT) works. Short, because it can't be cancelled. */
     val accessTokenTtlSeconds: Long,
-)
+    /** How long a refresh token works. Each refresh starts this countdown again. */
+    val refreshTokenTtlSeconds: Long = THIRTY_DAYS,
+) {
+    companion object {
+        const val THIRTY_DAYS = 30L * 24 * 60 * 60
+    }
+}
 
 /** How many login attempts one client may make in a time window. */
 data class RateLimitConfig(

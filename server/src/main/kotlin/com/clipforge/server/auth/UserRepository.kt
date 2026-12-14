@@ -34,6 +34,11 @@ class InMemoryUserRepository(users: List<User> = emptyList()) : UserRepository {
 
     override suspend fun findById(id: String): User? = usersByEmail.values.firstOrNull { it.id == id }
 
+    /** Test helper: simulates an account being deleted. */
+    fun delete(id: String) {
+        usersByEmail.values.removeIf { it.id == id }
+    }
+
     override suspend fun create(user: User): User {
         val stored = user.copy(email = user.email.lowercase())
         if (usersByEmail.putIfAbsent(stored.email, stored) != null) {

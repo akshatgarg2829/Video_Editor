@@ -3,9 +3,12 @@ package com.clipforge.server.routes
 import com.clipforge.server.auth.AuthService
 import com.clipforge.server.auth.LoginRequest
 import com.clipforge.server.auth.LoginResult
+import com.clipforge.server.auth.RefreshRequest
+import com.clipforge.server.auth.RefreshResult
 import com.clipforge.server.auth.RegisterRequest
 import com.clipforge.server.auth.RegisterResult
 import com.clipforge.server.plugins.LoginRateLimit
+import com.clipforge.server.plugins.RefreshRateLimit
 import com.clipforge.server.plugins.RegisterRateLimit
 import io.ktor.http.HttpStatusCode
 import com.clipforge.server.plugins.JWT_AUTH
@@ -46,6 +49,29 @@ fun Route.authRoutes(authService: AuthService) {
                             ApiError(ErrorCodes.INVALID_CREDENTIALS, "Incorrect email or password."),
                         )
                 }
+            }
+        }
+
+        rateLimit(RefreshRateLimit) {
+            // POST /api/v1/auth/refresh  →  new tokens for an old refresh token, no password needed
+            post("/refresh") {
+                val request = call.receive<RefreshRequest>()
+
+                when (val result = authService.refresh(request)) {
+                    is RefreshResult.Success -> call.respond(HttpStatusCode.OK, result.response)
+                    RefreshResult.Invalid -> call.respond(
+                        HttpStatusCode.Unauthorized,
+                        ApiError(ErrorCodes.INVALID_REFRESH_TOKEN, "Your session has expired. Please log in again."),
+                    )
+                }
+            }
+
+            // POST /api/v1/auth/logout  →  this refresh token (and its whole login) stops working
+            post("/logout") {
+                authService.logout(call.receive<RefreshRequest>())
+                // 204 No Content: done, nothing to send back. Also for unknown tokens,
+                // so logout can't be used to test which tokens exist.
+                call.respond(HttpStatusCode.NoContent)
             }
         }
 

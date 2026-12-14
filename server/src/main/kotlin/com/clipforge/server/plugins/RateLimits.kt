@@ -11,6 +11,10 @@ import kotlin.time.Duration.Companion.seconds
 /** Names used to attach the limits to the login and sign-up routes. */
 val LoginRateLimit = RateLimitName("login")
 val RegisterRateLimit = RateLimitName("register")
+val RefreshRateLimit = RateLimitName("refresh")
+
+/** Refreshing is normal app behaviour (once an hour per device), so it gets a looser limit. */
+private const val REFRESH_MAX_PER_MINUTE = 30
 
 /**
  * Allows only a few attempts per client address per time window: on login so nobody can
@@ -31,6 +35,10 @@ fun Application.configureRateLimits(config: AppConfig) {
                 limit = config.loginRateLimit.maxAttempts,
                 refillPeriod = config.loginRateLimit.perSeconds.seconds,
             )
+            requestKey { call -> call.request.origin.remoteHost }
+        }
+        register(RefreshRateLimit) {
+            rateLimiter(limit = REFRESH_MAX_PER_MINUTE, refillPeriod = 60.seconds)
             requestKey { call -> call.request.origin.remoteHost }
         }
     }

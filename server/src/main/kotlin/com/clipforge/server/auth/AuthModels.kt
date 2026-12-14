@@ -34,12 +34,26 @@ data class RegisterRequest(
     val password: String,
 )
 
-/** Body of a successful login (HTTP 200) or sign-up (HTTP 201). */
+/** Body of `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout`. */
+@Serializable
+data class RefreshRequest(
+    val refreshToken: String,
+)
+
+/**
+ * Body of a successful login (HTTP 200), sign-up (HTTP 201) or refresh (HTTP 200).
+ *
+ * - `accessToken` (a JWT) goes with every request and expires after `expiresIn` seconds (1 hour).
+ * - `refreshToken` is used only on `/auth/refresh` to get a new pair, and lasts
+ *   `refreshExpiresIn` seconds (30 days). Each refresh token works once.
+ */
 @Serializable
 data class LoginResponse(
     val accessToken: String,
     val tokenType: String = "Bearer",
     val expiresIn: Long,
+    val refreshToken: String,
+    val refreshExpiresIn: Long,
     val user: UserDto,
 )
 

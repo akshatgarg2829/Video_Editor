@@ -1,6 +1,9 @@
 package com.clipforge.server.auth
 
 import kotlinx.coroutines.runBlocking
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,16 +30,22 @@ class AuthServiceTest {
         override fun createAccessToken(user: User) = AccessToken("token-for-${user.id}", 3600)
     }
 
+    private val refreshRepo = InMemoryRefreshTokenRepository()
+    private val refreshTokens = RefreshTokenService(
+        refreshRepo, Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC), ttlSeconds = 3600,
+    )
+
     private lateinit var hasher: FakeHasher
+    private lateinit var users: InMemoryUserRepository
     private lateinit var service: AuthService
 
     @BeforeTest
     fun setUp() {
         hasher = FakeHasher()
-        val users = InMemoryUserRepository(
+        users = InMemoryUserRepository(
             listOf(User("u1", "Asha", "asha@clipforge.ai", hasher.hash("correct-horse"))),
         )
-        service = AuthService(users, hasher, FakeTokens(), newUserId = { "usr_new" })
+        service = AuthService(users, hasher, FakeTokens(), refreshTokens, newUserId = { "usr_new" })
     }
 
     @Test
@@ -125,7 +134,7 @@ class AuthServiceTest {
     @Test
     fun `sign-up stores a hash, never the password`() = runBlocking<Unit> {
         val users = InMemoryUserRepository()
-        AuthService(users, hasher, FakeTokens()).register(register())
+        AuthService(users, hasher, FakeTokens(), refreshTokens).register(register())
 
         assertEquals("hashed:secret-123", users.findByEmail("ravi@clipforge.ai")?.passwordHash)
     }
@@ -160,5 +169,47 @@ class AuthServiceTest {
         val result = service.register(register(name = "a".repeat(AuthService.MAX_NAME_LENGTH + 1)))
 
         assertTrue("name" in assertIs<RegisterResult.InvalidInput>(result).fieldErrors)
+    }
+
+    // ---------------------------------------------------------------- Refresh
+
+    private suspend fun loginAsha() =
+        assertIs<LoginResult.Success>(service.login(LoginRequest("asha@clipforge.ai", "correct-horse"))).response
+
+    @Test
+    fun `login also returns a refresh token`() = runBlocking<Unit> {
+        val response = loginAsha()
+
+        assertTrue(response.refreshToken.length >= 40)
+        assertEquals(3600, response.refreshExpiresIn)
+        assertEquals(1, refreshRepo.all.size)
+    }
+
+    @Test
+    fun `a refresh token gives a new access token and a new refresh token`() = runBlocking<Unit> {
+        val first = loginAsha()
+
+        val result = assertIs<RefreshResult.Success>(service.refresh(RefreshRequest(first.refreshToken)))
+
+        assertEquals("token-for-u1", result.response.accessToken)
+        assertEquals(UserDto("u1", "Asha", "asha@clipforge.ai"), result.response.user)
+        assertTrue(result.response.refreshToken != first.refreshToken)
+    }
+
+    @Test
+    fun `a refresh token for a deleted account is refused`() = runBlocking<Unit> {
+        val first = loginAsha()
+        users.delete("u1")
+
+        assertEquals(RefreshResult.Invalid, service.refresh(RefreshRequest(first.refreshToken)))
+    }
+
+    @Test
+    fun `after logout the refresh token no longer works`() = runBlocking<Unit> {
+        val first = loginAsha()
+
+        service.logout(RefreshRequest(first.refreshToken))
+
+        assertEquals(RefreshResult.Invalid, service.refresh(RefreshRequest(first.refreshToken)))
     }
 }

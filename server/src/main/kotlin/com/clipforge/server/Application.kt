@@ -2,9 +2,11 @@ package com.clipforge.server
 
 import com.clipforge.server.auth.AuthService
 import com.clipforge.server.auth.BCryptPasswordHasher
+import com.clipforge.server.auth.DatabaseRefreshTokenRepository
 import com.clipforge.server.auth.DatabaseUserRepository
 import com.clipforge.server.auth.DemoUser
 import com.clipforge.server.auth.JwtTokenService
+import com.clipforge.server.auth.RefreshTokenService
 import com.clipforge.server.config.AppConfig
 import com.clipforge.server.db.DatabaseFactory
 import com.clipforge.server.plugins.configureMonitoring
@@ -55,8 +57,12 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
     val passwordHasher = BCryptPasswordHasher()
     val userRepository = DatabaseUserRepository(database)
     runBlocking { DemoUser.ensureExists(userRepository, passwordHasher) }
-    val tokenService = JwtTokenService(config.jwt, Clock.systemUTC())
-    val authService = AuthService(userRepository, passwordHasher, tokenService)
+    val clock = Clock.systemUTC()
+    val tokenService = JwtTokenService(config.jwt, clock)
+    val refreshTokenService = RefreshTokenService(
+        DatabaseRefreshTokenRepository(database), clock, config.jwt.refreshTokenTtlSeconds,
+    )
+    val authService = AuthService(userRepository, passwordHasher, tokenService, refreshTokenService)
 
     // 4. Routes: which URL runs which code.
     configureRouting(authService)

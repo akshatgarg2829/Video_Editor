@@ -10,6 +10,7 @@ class AuthService(
     private val users: UserRepository,
     private val passwordHasher: PasswordHasher,
     private val tokens: TokenService,
+    private val refreshTokens: RefreshTokenService,
     /** Makes ids for new users, e.g. "usr_3f2a9c...". Tests can pass a fixed one. */
     private val newUserId: () -> String = { "usr_" + UUID.randomUUID().toString().replace("-", "") },
 ) {
@@ -43,8 +44,8 @@ class AuthService(
             return LoginResult.InvalidCredentials
         }
 
-        // 3. Success: issue an access token.
-        return LoginResult.Success(signedInResponse(user))
+        // 3. Success: issue an access token and start a new refresh-token family.
+        return LoginResult.Success(signedInResponse(user, refreshTokens.issueNew(user.id)))
     }
 
     // ---------------------------------------------------------------- Sign-up
@@ -87,8 +88,26 @@ class AuthService(
         }
 
         // 4. Log the new user in straight away.
-        return RegisterResult.Success(signedInResponse(user))
+        return RegisterResult.Success(signedInResponse(user, refreshTokens.issueNew(user.id)))
     }
+
+    // ---------------------------------------------------------------- Refresh and logout
+
+    /**
+     * Swaps a refresh token for a new access token and a new refresh token, without a password.
+     * The old refresh token stops working (rotation, see [RefreshTokenService]).
+     */
+    suspend fun refresh(request: RefreshRequest): RefreshResult {
+        val rotated = refreshTokens.rotate(request.refreshToken.trim())
+        if (rotated !is RefreshTokenService.RotateResult.Success) return RefreshResult.Invalid
+
+        // The account may have been deleted since the token was issued.
+        val user = users.findById(rotated.userId) ?: return RefreshResult.Invalid
+        return RefreshResult.Success(signedInResponse(user, rotated.next))
+    }
+
+    /** Ends this device's login. The access token still works until it expires (at most 1 hour). */
+    suspend fun logout(request: RefreshRequest) = refreshTokens.revoke(request.refreshToken.trim())
 
     // ---------------------------------------------------------------- Current user
 
@@ -100,9 +119,15 @@ class AuthService(
 
     // ---------------------------------------------------------------- Helpers
 
-    private fun signedInResponse(user: User): LoginResponse {
+    private fun signedInResponse(user: User, refresh: RefreshTokenService.Issued): LoginResponse {
         val token = tokens.createAccessToken(user)
-        return LoginResponse(accessToken = token.value, expiresIn = token.expiresInSeconds, user = user.toDto())
+        return LoginResponse(
+            accessToken = token.value,
+            expiresIn = token.expiresInSeconds,
+            refreshToken = refresh.token,
+            refreshExpiresIn = refresh.expiresInSeconds,
+            user = user.toDto(),
+        )
     }
 
     private fun validateEmail(email: String): String? = when {

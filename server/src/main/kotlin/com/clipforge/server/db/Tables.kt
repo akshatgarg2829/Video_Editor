@@ -19,3 +19,16 @@ object UsersTable : Table("users") {
 
     override val primaryKey = PrimaryKey(id)
 }
+
+/** Kotlin description of the `refresh_tokens` table (created by `V2__create_refresh_tokens.sql`). */
+object RefreshTokensTable : Table("refresh_tokens") {
+    val id = varchar("id", 40)
+    val userId = varchar("user_id", 40)
+    val familyId = varchar("family_id", 40)
+    val tokenHash = varchar("token_hash", 64)
+    val expiresAt = timestampWithTimeZone("expires_at")
+    val createdAt = timestampWithTimeZone("created_at")
+    val revokedAt = timestampWithTimeZone("revoked_at").nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}
