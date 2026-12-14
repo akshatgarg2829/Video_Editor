@@ -48,7 +48,7 @@ UI (Compose)  ──Event──▶  ViewModel  ──calls──▶  Use case  �
 
 ## Tests
 
-161 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
+170 unit tests in `composeApp/src/commonTest` cover the use cases, formatters, fake repositories, the API login code (with Ktor's MockEngine), navigator, screen-transition rules and every ViewModel (states, events and effects), using `kotlinx-coroutines-test` virtual time and Turbine.
 
 ```bash
 ./gradlew :composeApp:testDebugUnitTest
@@ -124,10 +124,13 @@ LoginViewModel → LoginUseCase → AuthRepository (interface)
 - `ApiConfig.kt`: server addresses. `AppContainer` gets the address from `ClipforgeApplication` (Android)
   and `MainViewController` (iOS).
 - `HttpClientFactory.kt`: one shared `HttpClient` (JSON, timeouts, base URL). OkHttp on Android, NSURLSession on iOS.
-- `AuthApi.kt`: the HTTP call, and turning every failure (wrong password, server down, 429, 500…) into a readable message.
+- `AuthApi.kt`: the `/auth` HTTP calls.
+- `ApiCall.kt`: `apiCall` turns every failure (wrong password, server down, 429, 500…) into a readable
+  message; `authorizedCall` is for endpoints that need a login and renews an expired token automatically.
+- `TokenRefresher.kt`: swaps the 30-day refresh token for new tokens (`POST /auth/refresh`), at most one at a time.
 - `RemoteAuthRepository.kt`: calls the API, saves the login in a `SessionStore`, exposes the signed-in user,
   and checks the saved login with `GET /auth/me` when the app starts.
-- `SessionStore.kt`: the saved login (token + user). Encrypted on the device: `AndroidSessionStore`
+- `SessionStore.kt`: the saved login (access token, refresh token, user). Encrypted on the device: `AndroidSessionStore`
   (Android Keystore key, AES-GCM) and `KeychainSessionStore` (iOS Keychain).
 - `HttpClientFactory.kt` adds `Authorization: Bearer <token>` to every request once logged in.
 - `ApiModels.kt`: the JSON shapes, matching the server's.
@@ -144,8 +147,10 @@ Android only allows plain `http://` to the local addresses listed in `network_se
 On iOS, add `NSAppTransportSecurity → NSAllowsLocalNetworking = YES` to the Info.plist when the Xcode project is created.
 
 Staying logged in: the app opens straight to the Dashboard when a login is saved, then asks
-`/auth/me` in the background. An expired token (after 1 hour) sends you to Login with a message;
-no connection keeps you logged in. Google/Apple sign-in shows a "not available yet" message.
+`/auth/me` in the background. The access token lasts 1 hour; when it has expired, the app quietly
+gets a new one with the refresh token and repeats the request. Only when the refresh token has expired
+too (30 days without opening the app) or was cancelled does the app go to Login with a message.
+No connection keeps you logged in. Logging out also cancels the refresh token on the server. Google/Apple sign-in shows a "not available yet" message.
 
 ## Design
 

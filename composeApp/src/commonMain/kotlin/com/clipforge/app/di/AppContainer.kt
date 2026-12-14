@@ -9,6 +9,7 @@ import com.clipforge.app.data.fake.InMemorySettingsRepository
 import com.clipforge.app.data.remote.AuthApi
 import com.clipforge.app.data.remote.HttpClientFactory
 import com.clipforge.app.data.remote.RemoteAuthRepository
+import com.clipforge.app.data.remote.TokenRefresher
 import com.clipforge.app.data.remote.SessionStore
 import com.clipforge.app.domain.repository.AuthRepository
 import com.clipforge.app.domain.repository.EditJobRepository
@@ -44,7 +45,11 @@ class AppContainer(
         HttpClientFactory.create(apiBaseUrl, accessToken = { sessionStore.load()?.accessToken })
     }
 
-    val authRepository: AuthRepository by lazy { RemoteAuthRepository(AuthApi(httpClient), sessionStore) }
+    /** Renews the 1-hour access token with the 30-day refresh token when the server says 401. */
+    val tokenRefresher: TokenRefresher by lazy { TokenRefresher(httpClient, sessionStore) }
+    val authRepository: AuthRepository by lazy {
+        RemoteAuthRepository(AuthApi(httpClient, tokenRefresher), sessionStore, appScope)
+    }
     val projectRepository: ProjectRepository by lazy { InMemoryProjectRepository() }
     val mediaRepository: MediaRepository by lazy { FakeMediaRepository() }
     val editJobRepository: EditJobRepository by lazy { FakeEditJobRepository(projectRepository, appScope) }

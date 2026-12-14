@@ -56,4 +56,19 @@ class SessionStoreTest {
 
         assertEquals(1, fresh.reads)
     }
+
+    @Test
+    fun refreshTokenIsSavedToo() {
+        val store = FakeStringStore()
+        store.save(session.copy(refreshToken = "refresh-1"))
+
+        assertEquals("refresh-1", FakeStringStore(store.stored).load()?.refreshToken)
+    }
+
+    @Test
+    fun loginSavedBeforeRefreshTokensExistedStillLoads() {
+        val oldJson = """{"accessToken":"token","userId":"usr_1","name":"Asha Rao","email":"asha@clipforge.ai"}"""
+
+        assertEquals(session, FakeStringStore(oldJson).load())
+    }
 }

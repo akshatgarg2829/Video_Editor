@@ -19,12 +19,23 @@ data class RegisterRequestDto(
     val password: String,
 )
 
-/** Reply to both login (200) and sign-up (201). */
+/** Body of `POST /auth/refresh` and `POST /auth/logout`. */
+@Serializable
+data class RefreshRequestDto(
+    val refreshToken: String,
+)
+
+/**
+ * Reply to login (200), sign-up (201) and refresh (200).
+ * `accessToken` lasts `expiresIn` seconds (1 hour); `refreshToken` lasts `refreshExpiresIn` (30 days).
+ */
 @Serializable
 data class LoginResponseDto(
     val accessToken: String,
     val tokenType: String,
     val expiresIn: Long,
+    val refreshToken: String? = null,
+    val refreshExpiresIn: Long? = null,
     val user: UserDto,
 )
 
@@ -49,6 +60,8 @@ object ApiErrorCodes {
     const val INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     const val EMAIL_TAKEN = "EMAIL_TAKEN"
     const val TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
+    const val UNAUTHORIZED = "UNAUTHORIZED"
+    const val INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN"
 }
 
 /** Converts the API's user into the app's own domain model. */

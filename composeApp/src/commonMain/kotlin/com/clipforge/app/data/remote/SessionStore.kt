@@ -5,8 +5,9 @@ import kotlinx.serialization.json.Json
 
 /**
  * What the app remembers about a logged-in user between launches: the access token
- * (the "wristband" the server checks) and who the user is, so the app can open straight
- * to the Dashboard without waiting for the network.
+ * (the "wristband" the server checks, 1 hour), the refresh token (used to get a new
+ * wristband, 30 days) and who the user is, so the app can open straight to the Dashboard
+ * without waiting for the network.
  */
 @Serializable
 data class StoredSession(
@@ -14,6 +15,8 @@ data class StoredSession(
     val userId: String,
     val name: String,
     val email: String,
+    /** null for logins saved before refresh tokens existed: those end when the access token does. */
+    val refreshToken: String? = null,
 )
 
 /** Saves the session on the device. Each platform keeps it encrypted (see below). */

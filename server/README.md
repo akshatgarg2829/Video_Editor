@@ -1,8 +1,9 @@
 # Clipforge API (server)
 
 The backend for the Clipforge app, written in Kotlin with [Ktor](https://ktor.io).
-Right now it has **sign-up**, **login** and **"who am I"** (`/auth/me`, protected by the
-access token), with users stored in a **PostgreSQL** database. It is written to be read and learned from, so every file is small and commented.
+Right now it has **sign-up**, **login**, **"who am I"** (`/auth/me`, protected by the
+access token) and **refresh tokens** (`/auth/refresh`, `/auth/logout`) so users stay logged in
+for weeks, with everything stored in a **PostgreSQL** database. It is written to be read and learned from, so every file is small and commented.
 
 ## Set up the database (once)
 
@@ -168,6 +169,51 @@ This is the same layering as the app: routes ≈ screens, service ≈ use cases,
 repository ≈ data layer. Each layer only talks to the one below it, through an interface,
 so each can be tested and replaced on its own.
 
+## Refresh tokens: staying logged in for weeks
+
+An access token lasts **1 hour** on purpose: a JWT can't be cancelled, so a stolen one should
+stop working soon. To avoid asking for the password every hour, login and sign-up also return a
+**refresh token** that lasts **30 days**:
+
+```json
+{ "accessToken": "eyJ...", "expiresIn": 3600, "refreshToken": "q0H3...", "refreshExpiresIn": 2592000, "user": { ... } }
+```
+
+When the app gets a 401, it swaps the refresh token for new tokens, then repeats the request:
+
+```bash
+curl -X POST http://localhost:8080/api/v1/auth/refresh -H "Content-Type: application/json" -d '{"refreshToken":"PASTE_IT_HERE"}'
+```
+
+| Status | When |
+|---|---|
+| **200** | Same shape as login: a new access token **and a new refresh token** |
+| 401 `INVALID_REFRESH_TOKEN` | Unknown, expired (30 days unused), already used, or logged out |
+| 429 | More than 30 refreshes a minute from one address |
+
+`POST /api/v1/auth/logout` with the same body answers **204** and ends that login on the server.
+
+How it works (`auth/RefreshTokenService.kt`):
+
+- **Random, not a JWT.** 32 random bytes. It means nothing on its own; the server looks it up,
+  which is what lets logout cancel it.
+- **Only the hash is stored** (`refresh_tokens.token_hash`, SHA-256), like passwords. A copy of the
+  table is useless to a thief.
+- **Rotation.** Each refresh token works **once**; every refresh hands out a new one. Using the app at
+  least once every 30 days keeps you logged in for good.
+- **Reuse detection.** Tokens from one login share a `family_id`. If an already-used token comes
+  back, someone copied it, so the whole family is cancelled and that device must log in again.
+  Other devices stay logged in.
+
+See it in the database:
+
+```sql
+SELECT id, user_id, family_id, expires_at, revoked_at FROM refresh_tokens ORDER BY created_at DESC;
+```
+
+To try expiry quickly, run the server with `JWT_TTL_SECONDS=60`: after a minute `/auth/me` gives 401,
+and `/auth/refresh` gets a working token again.
+
 ## Files
 
 | File | What it does |
@@ -185,8 +231,10 @@ so each can be tested and replaced on its own.
 | `resources/db/migration/*.sql` | The table definitions (Flyway migrations) |
 | `auth/PasswordHasher.kt` | bcrypt hashing |
 | `auth/TokenService.kt` | JWT creation |
+| `auth/RefreshTokenService.kt` | Refresh tokens: create, rotate, detect reuse, log out |
+| `auth/RefreshTokenRepository.kt` / `DatabaseRefreshTokenRepository.kt` | Stores refresh-token hashes (in memory for tests / `refresh_tokens` table) |
 | `routes/Routing.kt` | The URL map (`/health`, `/api/v1/...`) |
-| `routes/AuthRoutes.kt` | `POST /auth/login`, `POST /auth/register`, `GET /auth/me` |
+| `routes/AuthRoutes.kt` | `POST /auth/login`, `/auth/register`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` |
 | `plugins/Security.kt` | Checks the Bearer token on protected routes |
 | `routes/ApiError.kt` | The shared error JSON and error codes |
 | `plugins/*.kt` | JSON, request logging, error pages, rate limiting |
@@ -214,7 +262,8 @@ so each can be tested and replaced on its own.
 | `HOST` | `0.0.0.0` | Address to listen on |
 | `JWT_SECRET` | a development value (logs a warning) | Signs tokens. **Must** be a long random secret in production |
 | `JWT_ISSUER` / `JWT_AUDIENCE` | `clipforge-api` / `clipforge-app` | Written into each token |
-| `JWT_TTL_SECONDS` | `3600` | How long a token is valid |
+| `JWT_TTL_SECONDS` | `3600` | How long an access token is valid |
+| `REFRESH_TTL_SECONDS` | `2592000` (30 days) | How long an unused refresh token is valid |
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_SECONDS` | `5` / `60` | Login rate limit |
 | `DATABASE_URL` | `jdbc:postgresql://localhost:5432/clipforge` | Where the database is |
 | `DATABASE_USER` / `DATABASE_PASSWORD` | `clipforge` / `clipforge` | Database login. **Must** be secret values in production |
@@ -235,8 +284,9 @@ with a fresh empty database for each test.
 - `AuthServiceTest`: the login rules with fake hasher and tokens (fast, no HTTP).
 - `DatabaseUserRepositoryTest`: real migrations and real SQL queries against H2.
 - `SecurityComponentsTest`: real bcrypt and real JWT.
-- `LoginApiTest`: starts the whole server in memory and sends real HTTP requests,
-  checking status codes and JSON for every case above.
+- `LoginApiTest`, `RegisterApiTest`, `MeApiTest`, `RefreshApiTest`: start the whole server in memory
+  and send real HTTP requests, checking status codes and JSON for every case above.
+- `RefreshTokenServiceTest`, `DatabaseRefreshTokenRepositoryTest`: rotation, expiry, reuse and logout.
 
 ## Calling it from the Android emulator
 
@@ -247,8 +297,7 @@ setting when we connect it.
 
 ## Not done yet (next lessons)
 
-1. Refresh tokens, so users stay logged in longer than an hour without logging in again.
-4. Connecting the app's login screen to this API.
+1. The projects API, the first video endpoint.
 
 ## Troubleshooting
 

@@ -14,7 +14,11 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -33,6 +37,7 @@ class RemoteAuthRepositoryTest {
     private val requests = mutableListOf<HttpRequestData>()
 
     private fun repository(
+        scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined),
         reply: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ): RemoteAuthRepository {
         val engine = MockEngine { request ->
@@ -44,7 +49,8 @@ class RemoteAuthRepositoryTest {
             engine = engine,
             accessToken = { sessions.load()?.accessToken },
         )
-        return RemoteAuthRepository(AuthApi(client), sessions)
+        val refresher = TokenRefresher(client, sessions)
+        return RemoteAuthRepository(AuthApi(client, refresher), sessions, scope)
     }
 
     private fun MockRequestHandleScope.json(status: HttpStatusCode, body: String) =
@@ -55,6 +61,8 @@ class RemoteAuthRepositoryTest {
           "accessToken": "header.payload.signature",
           "tokenType": "Bearer",
           "expiresIn": 3600,
+          "refreshToken": "refresh-1",
+          "refreshExpiresIn": 2592000,
           "user": { "id": "usr_1", "name": "Asha Rao", "email": "asha@clipforge.ai" },
           "someFieldAddedLater": true
         }
@@ -70,6 +78,7 @@ class RemoteAuthRepositoryTest {
         assertEquals(expected, result.getOrNull())
         assertEquals(expected, repo.currentUser.value)
         assertEquals("header.payload.signature", sessions.load()?.accessToken)
+        assertEquals("refresh-1", sessions.load()?.refreshToken)
     }
 
     @Test
@@ -289,5 +298,126 @@ class RemoteAuthRepositoryTest {
         repo.login("asha@clipforge.ai", "Clipforge@123")
 
         assertNull(requests.single().headers[HttpHeaders.Authorization])
+    }
+
+    // ------------------------------------------------------- Refresh tokens
+
+    private val savedWithRefresh = saved.copy(refreshToken = "refresh-old")
+
+    private fun refreshedBody(access: String, refresh: String) = """
+        {"accessToken":"$access","tokenType":"Bearer","expiresIn":3600,
+         "refreshToken":"$refresh","refreshExpiresIn":2592000,
+         "user":{"id":"usr_1","name":"Asha Rao","email":"asha@clipforge.ai"}}
+    """.trimIndent()
+
+    private val expiredBody = """{"code":"UNAUTHORIZED","message":"expired"}"""
+
+    @Test
+    fun expiredAccessTokenIsRenewedAndTheRequestRetried() = runTest {
+        sessions.save(savedWithRefresh)
+        val repo = repository { request ->
+            when {
+                request.url.encodedPath.endsWith("/auth/refresh") ->
+                    json(HttpStatusCode.OK, refreshedBody("new.access.token", "refresh-new"))
+                request.headers[HttpHeaders.Authorization] == "Bearer new.access.token" ->
+                    json(HttpStatusCode.OK, meBody)
+                else -> json(HttpStatusCode.Unauthorized, expiredBody)
+            }
+        }
+
+        assertEquals(SessionCheck.Active, repo.checkSession())
+
+        assertEquals(listOf("/api/v1/auth/me", "/api/v1/auth/refresh", "/api/v1/auth/me"), requests.map { it.url.encodedPath })
+        val sent = Json.decodeFromString<RefreshRequestDto>(requests[1].body.toByteArray().decodeToString())
+        assertEquals(RefreshRequestDto("refresh-old"), sent)
+        assertEquals("new.access.token", sessions.load()?.accessToken)
+        assertEquals("refresh-new", sessions.load()?.refreshToken)
+        assertEquals("Asha R.", repo.currentUser.value?.name)
+    }
+
+    @Test
+    fun refusedRefreshTokenEndsTheSession() = runTest {
+        sessions.save(savedWithRefresh)
+        val repo = repository { request ->
+            if (request.url.encodedPath.endsWith("/auth/refresh")) {
+                json(HttpStatusCode.Unauthorized, """{"code":"INVALID_REFRESH_TOKEN","message":"expired"}""")
+            } else {
+                json(HttpStatusCode.Unauthorized, expiredBody)
+            }
+        }
+
+        assertEquals(SessionCheck.Expired, repo.checkSession())
+        assertNull(repo.currentUser.value)
+        assertNull(sessions.load())
+        assertEquals(2, requests.size) // me, refresh, and no endless retrying
+    }
+
+    @Test
+    fun noConnectionDuringRefreshKeepsTheLogin() = runTest {
+        sessions.save(savedWithRefresh)
+        val repo = repository { request ->
+            if (request.url.encodedPath.endsWith("/auth/refresh")) throw IOException("Connection reset")
+            json(HttpStatusCode.Unauthorized, expiredBody)
+        }
+
+        assertEquals(SessionCheck.Offline, repo.checkSession())
+        assertEquals(savedWithRefresh, sessions.load())
+    }
+
+    @Test
+    fun oldLoginWithoutRefreshTokenEndsWhenTheAccessTokenExpires() = runTest {
+        sessions.save(saved) // saved before refresh tokens existed
+        val repo = repository { json(HttpStatusCode.Unauthorized, expiredBody) }
+
+        assertEquals(SessionCheck.Expired, repo.checkSession())
+        assertEquals(listOf("/api/v1/auth/me"), requests.map { it.url.encodedPath })
+    }
+
+    @Test
+    fun manyRequestsFailingTogetherRefreshOnlyOnce() = runTest {
+        sessions.save(savedWithRefresh)
+        val client = HttpClientFactory.create(
+            baseUrl = "http://test.local:8080",
+            engine = MockEngine { request -> requests += request; json(HttpStatusCode.OK, refreshedBody("new.access.token", "refresh-new")) },
+            accessToken = { sessions.load()?.accessToken },
+        )
+        val refresher = TokenRefresher(client, sessions)
+
+        // Three requests all failed with the same old token; they ask to refresh one after another.
+        val outcomes = List(3) { refresher.refresh(failedAccessToken = "saved.token.value") }
+
+        assertEquals(List(3) { TokenRefresher.Outcome.Refreshed }, outcomes)
+        assertEquals(1, requests.size) // the refresh token is used only once
+    }
+
+    @Test
+    fun logoutAlsoCancelsTheRefreshTokenOnTheServer() = runTest {
+        val logoutSent = CompletableDeferred<String>()
+        val repo = repository { request ->
+            if (request.url.encodedPath.endsWith("/auth/logout")) {
+                logoutSent.complete(request.body.toByteArray().decodeToString())
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                json(HttpStatusCode.OK, successBody)
+            }
+        }
+        repo.login("asha@clipforge.ai", "Clipforge@123")
+
+        repo.logout()
+
+        assertNull(sessions.load()) // forgotten on the phone straight away
+        val body = withTimeout(5_000) { logoutSent.await() }
+        assertEquals(RefreshRequestDto("refresh-1"), Json.decodeFromString<RefreshRequestDto>(body))
+    }
+
+    @Test
+    fun logoutWorksEvenWhenTheServerIsDown() = runTest {
+        sessions.save(savedWithRefresh)
+        val repo = repository { throw IOException("Connection refused") }
+
+        repo.logout()
+
+        assertNull(repo.currentUser.value)
+        assertNull(sessions.load())
     }
 }

@@ -6,6 +6,8 @@ import com.clipforge.app.domain.model.User
 import com.clipforge.app.domain.repository.AuthRepository
 import com.clipforge.app.strings.Strings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class RemoteAuthRepository(
     private val api: AuthApi,
     private val sessions: SessionStore,
+    /** Runs work that must not hold up the screen, like telling the server about a logout. */
+    private val backgroundScope: CoroutineScope,
 ) : AuthRepository {
 
     // Starts with the saved user, if any: the app can open straight to the Dashboard.
@@ -30,11 +34,11 @@ class RemoteAuthRepository(
     override suspend fun register(name: String, email: String, password: String): Result<User> =
         signIn { api.register(name, email, password) }
 
-    /** Calls the API, then saves the token and the user on the device. */
+    /** Calls the API, then saves both tokens and the user on the device. */
     private suspend fun signIn(call: suspend () -> LoginResponseDto): Result<User> = try {
         val response = call()
         val signedIn = response.user.toDomain()
-        sessions.save(StoredSession(response.accessToken, signedIn.id, signedIn.name, signedIn.email))
+        sessions.save(response.toStoredSession())
         user.value = signedIn
         Result.success(signedIn)
     } catch (e: CancellationException) {
@@ -47,29 +51,45 @@ class RemoteAuthRepository(
     override suspend fun loginWith(provider: AuthProvider): Result<User> =
         Result.failure(UnsupportedOperationException(Strings.Errors.providerNotAvailable(provider.label)))
 
+    /**
+     * Forgets the login on this device straight away, then tells the server in the background
+     * so the refresh token can't be used any more. If the server can't be reached, logout still
+     * works on the phone; the refresh token then simply expires on its own.
+     */
     override suspend fun logout() {
+        val refreshToken = sessions.load()?.refreshToken
+        forget()
+        if (refreshToken != null) {
+            backgroundScope.launch { runCatching { api.logout(refreshToken) } }
+        }
+    }
+
+    private fun forget() {
         sessions.clear()
         user.value = null
     }
 
     /**
-     * Asks `GET /auth/me` whether the saved token still works:
+     * Asks `GET /auth/me` whether the saved login still works:
      * - 200: still valid. Also refreshes the name and email in case they changed.
-     * - 401: expired or the account is gone. Forget the login.
+     *   An expired access token is renewed on the way with the refresh token (see [authorizedCall]).
+     * - 401: the refresh token is expired too, or the account is gone. Forget the login.
      * - No connection: keep the login and try again next time (the app works offline-first).
      */
     override suspend fun checkSession(): SessionCheck {
         val saved = sessions.load() ?: return SessionCheck.SignedOut
         return try {
             val fresh = api.me().toDomain()
-            sessions.save(saved.copy(userId = fresh.id, name = fresh.name, email = fresh.email))
+            // Load again: a refresh during me() may have saved new tokens.
+            val latest = sessions.load() ?: saved
+            sessions.save(latest.copy(userId = fresh.id, name = fresh.name, email = fresh.email))
             user.value = fresh
             SessionCheck.Active
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException.Http) {
             if (e.status == 401) {
-                logout()
+                forget()
                 SessionCheck.Expired
             } else {
                 SessionCheck.Offline // server trouble (e.g. 500): don't log the user out for that
