@@ -1,6 +1,8 @@
 package com.clipforge.server.routes
 
 import com.clipforge.server.auth.AuthService
+import com.clipforge.server.projects.ProjectService
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
@@ -12,7 +14,7 @@ import kotlinx.serialization.Serializable
 data class HealthResponse(val status: String)
 
 /** The map of URLs. Every API lives under /api/v1 so a future v2 can live alongside it. */
-fun Application.configureRouting(authService: AuthService) {
+fun Application.configureRouting(authService: AuthService, projectService: ProjectService) {
     routing {
         // Quick "is the server up?" check: GET http://localhost:8080/health
         get("/health") {
@@ -21,6 +23,15 @@ fun Application.configureRouting(authService: AuthService) {
 
         route("/api/v1") {
             authRoutes(authService)
+            projectRoutes(projectService)
+        }
+
+        // Catch-all: any address not matched above. "{...}" matches every path, but only
+        // when no more specific route does.
+        route("{...}") {
+            handle {
+                call.respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.NOT_FOUND, "There is no API at this address."))
+            }
         }
     }
 }

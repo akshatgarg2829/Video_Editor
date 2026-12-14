@@ -35,8 +35,8 @@ fun Application.configureStatusPages() {
                 ApiError(ErrorCodes.TOO_MANY_REQUESTS, "Too many attempts. Please wait a minute and try again."),
             )
         }
-        status(HttpStatusCode.NotFound) { call, status ->
-            call.respond(status, ApiError(ErrorCodes.NOT_FOUND, "There is no API at this address."))
-        }
+        // Unknown addresses get their 404 from the catch-all route in routes/Routing.kt, not from
+        // here: a status() handler would also replace the 404s our own routes send on purpose
+        // (like "this project doesn't exist").
     }
 }

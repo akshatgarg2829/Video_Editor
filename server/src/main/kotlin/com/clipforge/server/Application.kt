@@ -9,6 +9,9 @@ import com.clipforge.server.auth.JwtTokenService
 import com.clipforge.server.auth.RefreshTokenService
 import com.clipforge.server.config.AppConfig
 import com.clipforge.server.db.DatabaseFactory
+import com.clipforge.server.projects.DatabaseProjectRepository
+import com.clipforge.server.projects.DemoProjects
+import com.clipforge.server.projects.ProjectService
 import com.clipforge.server.plugins.configureMonitoring
 import com.clipforge.server.plugins.configureRateLimits
 import com.clipforge.server.plugins.configureSecurity
@@ -54,16 +57,22 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
 
     // 3. Dependencies, wired by hand. The order mirrors the layers:
     //    repository (data)  ->  service (business rules)  ->  routes (HTTP).
+    val clock = Clock.systemUTC()
     val passwordHasher = BCryptPasswordHasher()
     val userRepository = DatabaseUserRepository(database)
-    runBlocking { DemoUser.ensureExists(userRepository, passwordHasher) }
-    val clock = Clock.systemUTC()
+    val projectRepository = DatabaseProjectRepository(database)
+    runBlocking {
+        DemoUser.ensureExists(userRepository, passwordHasher)
+        DemoProjects.ensureExist(projectRepository, clock)
+    }
     val tokenService = JwtTokenService(config.jwt, clock)
     val refreshTokenService = RefreshTokenService(
         DatabaseRefreshTokenRepository(database), clock, config.jwt.refreshTokenTtlSeconds,
     )
     val authService = AuthService(userRepository, passwordHasher, tokenService, refreshTokenService)
 
+    val projectService = ProjectService(projectRepository, clock)
+
     // 4. Routes: which URL runs which code.
-    configureRouting(authService)
+    configureRouting(authService, projectService)
 }

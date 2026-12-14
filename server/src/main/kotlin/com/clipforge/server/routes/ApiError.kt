@@ -24,5 +24,6 @@ object ErrorCodes {
     const val INVALID_BODY = "INVALID_BODY"
     const val TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
     const val NOT_FOUND = "NOT_FOUND"
+    const val PROJECT_NOT_FOUND = "PROJECT_NOT_FOUND"
     const val INTERNAL = "INTERNAL_ERROR"
 }

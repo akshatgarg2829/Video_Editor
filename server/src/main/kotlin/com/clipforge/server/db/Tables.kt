@@ -32,3 +32,19 @@ object RefreshTokensTable : Table("refresh_tokens") {
 
     override val primaryKey = PrimaryKey(id)
 }
+
+/** Kotlin description of the `projects` table (created by `V3__create_projects.sql`). */
+object ProjectsTable : Table("projects") {
+    val id = varchar("id", 40)
+    val userId = varchar("user_id", 40)
+    val title = varchar("title", 120)
+    val type = varchar("type", 20)
+    val status = varchar("status", 20)
+    val aspectRatio = varchar("aspect_ratio", 20)
+    val durationSeconds = integer("duration_seconds")
+    val sourceDurationSeconds = integer("source_duration_seconds")
+    val createdAt = timestampWithTimeZone("created_at")
+    val updatedAt = timestampWithTimeZone("updated_at")
+
+    override val primaryKey = PrimaryKey(id)
+}
