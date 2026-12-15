@@ -168,4 +168,4 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 4. **Playback:** a real video player (ExoPlayer/Media3 on Android, AVPlayer on iOS).
 5. **Publishing:** YouTube Data API and Instagram Graph API.
 
-`mobile/` contains an earlier Expo (React Native) starter that this app doesn't use. It can be deleted.
+

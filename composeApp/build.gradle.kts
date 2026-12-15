@@ -43,6 +43,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation(libs.compose.material.icons.extended)
+            implementation(compose.components.resources) // fonts in composeResources/
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.androidx.lifecycle.viewmodel.compose)
             implementation(libs.androidx.lifecycle.runtime.compose)
@@ -92,6 +93,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+}
+
+compose.resources {
+    // The generated Res class (Res.font.…) lives in this package.
+    packageOfResClass = "com.clipforge.app.resources"
 }
 
 composeCompiler {

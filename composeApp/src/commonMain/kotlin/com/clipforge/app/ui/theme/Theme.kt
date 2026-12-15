@@ -5,12 +5,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxSize
+import com.clipforge.app.resources.Res
+import com.clipforge.app.resources.plus_jakarta_sans_bold
+import com.clipforge.app.resources.plus_jakarta_sans_extrabold
+import com.clipforge.app.resources.plus_jakarta_sans_medium
+import com.clipforge.app.resources.plus_jakarta_sans_regular
+import com.clipforge.app.resources.plus_jakarta_sans_semibold
+import org.jetbrains.compose.resources.Font
 
 private val ColorScheme = darkColorScheme(
     primary = CfColors.PrimaryStrong,
@@ -35,21 +43,32 @@ private val ColorScheme = darkColorScheme(
     onError = CfColors.Background,
 )
 
-// TODO: swap FontFamily.Default for Plus Jakarta Sans via Compose resources.
-private val Family = FontFamily.Default
+/**
+ * Plus Jakarta Sans, the font from the designs. The files are in
+ * composeResources/font/ (SIL Open Font License, see composeApp/PLUS_JAKARTA_SANS_OFL.txt).
+ * Compose resources load fonts in a composable, so the family is built inside the theme.
+ */
+@Composable
+private fun plusJakartaSans(): FontFamily = FontFamily(
+    Font(Res.font.plus_jakarta_sans_regular, FontWeight.Normal),
+    Font(Res.font.plus_jakarta_sans_medium, FontWeight.Medium),
+    Font(Res.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+    Font(Res.font.plus_jakarta_sans_bold, FontWeight.Bold),
+    Font(Res.font.plus_jakarta_sans_extrabold, FontWeight.ExtraBold),
+)
 
-private val AppTypography = Typography(
-    displaySmall = TextStyle(fontFamily = Family, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 38.sp),
-    headlineMedium = TextStyle(fontFamily = Family, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 32.sp),
-    headlineSmall = TextStyle(fontFamily = Family, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, lineHeight = 26.sp),
-    titleMedium = TextStyle(fontFamily = Family, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontFamily = Family, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontFamily = Family, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontFamily = Family, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = Family, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontFamily = Family, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = Family, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp),
-    labelSmall = TextStyle(fontFamily = Family, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp),
+private fun appTypography(family: FontFamily) = Typography(
+    displaySmall = TextStyle(fontFamily = family, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 38.sp),
+    headlineMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 32.sp),
+    headlineSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, lineHeight = 26.sp),
+    titleMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 22.sp),
+    titleSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 20.sp),
+    bodyLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp),
+    labelSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp),
 )
 
 /**
@@ -59,7 +78,9 @@ private val AppTypography = Typography(
  */
 @Composable
 fun ClipforgeTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = ColorScheme, typography = AppTypography) {
+    val family = plusJakartaSans()
+    val typography = remember(family) { appTypography(family) }
+    MaterialTheme(colorScheme = ColorScheme, typography = typography) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = CfColors.Background,
