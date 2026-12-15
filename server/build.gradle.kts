@@ -44,6 +44,15 @@ dependencies {
     implementation(libs.postgresql)                        // driver for PostgreSQL
     implementation(libs.logback.classic)
 
+    // File storage for uploaded videos (S3, MinIO, Cloudflare R2...). Only the small built-in
+    // HTTP client is used: the SDK's Netty and Apache clients are left out.
+    implementation(libs.aws.s3) {
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+        exclude(group = "software.amazon.awssdk", module = "apache-client")
+        exclude(group = "software.amazon.awssdk", module = "apache5-client")
+    }
+    implementation(libs.aws.url.connection.client)
+
     testImplementation(libs.kotlin.test)
     testImplementation(libs.ktor.server.test.host)         // runs the server in memory for tests
     testImplementation(libs.ktor.client.content.negotiation)

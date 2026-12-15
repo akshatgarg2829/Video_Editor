@@ -254,6 +254,56 @@ curl -X POST http://localhost:8080/api/v1/projects -H "Authorization: Bearer TOK
 
 In psql: `SELECT id, user_id, title, status, updated_at FROM projects ORDER BY updated_at DESC;`
 
+## Uploading videos
+
+Videos are big, so they never travel inside a JSON request. Uploading takes three calls:
+
+1. **Ask for an upload link.** `POST /api/v1/uploads` (login needed) with the file's details:
+   ```json
+   {"fileName": "clip.mp4", "contentType": "video/mp4", "sizeBytes": 3000, "durationSeconds": 12}
+   ```
+   The server checks them (a video type, at most `MAX_UPLOAD_MB`), saves a **pending** row in the
+   `media` table, and answers `201` with the media and a **presigned link**: a URL that allows
+   exactly one upload, of exactly that size and type, for one hour.
+2. **Send the file to the link.** `PUT <upload.url>` with the file as the body and the headers from
+   `upload.headers`. No token: the link's signature is the permission.
+3. **Confirm.** `POST /api/v1/uploads/{id}/complete` (login needed). The server checks the file is
+   really in storage with the announced size, then marks the media **ready** (`200`). Too early or
+   too few bytes gives `409 UPLOAD_INCOMPLETE`.
+
+`GET /api/v1/media/{id}` reads one media file. Other users' media answers `404`.
+
+Try it with curl (Git Bash or a Mac/Linux terminal; `TOKEN` from a login):
+```bash
+curl -s localhost:8080/api/v1/uploads -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"fileName":"clip.mp4","contentType":"video/mp4","sizeBytes":3000}'
+```
+```bash
+curl -X PUT "http://localhost:8080<upload.url from the answer>" -H "Content-Type: video/mp4" --data-binary @clip.mp4
+```
+```bash
+curl -s -X POST localhost:8080/api/v1/uploads/<media id>/complete -H "Authorization: Bearer $TOKEN"
+```
+(The file must be exactly `sizeBytes` long.)
+
+### Where the files go
+
+| `STORAGE` | Files are kept in | Upload link points at |
+|---|---|---|
+| not set (default) | the folder `UPLOAD_DIR` (default `server/uploads/`) | this server: `PUT /api/v1/storage/...`, checked with an HMAC signature |
+| `s3` | an S3 bucket (MinIO, Cloudflare R2, Amazon S3, ...) | the bucket itself, signed with AWS Signature V4; the video never touches this server |
+
+The default needs nothing installed. To try real S3-style storage on your computer, run
+**MinIO** (free): download `minio.exe` from min.io, start it with `minio.exe server C:\minio-data`,
+open http://localhost:9001 (login `minioadmin` / `minioadmin`), create a bucket
+`clipforge-uploads`, then start this server with:
+```
+STORAGE=s3
+S3_ENDPOINT=http://localhost:9000
+S3_ACCESS_KEY=minioadmin
+S3_SECRET_KEY=minioadmin
+```
+For a phone uploading to MinIO on your computer, also run `adb reverse tcp:9000 tcp:9000`.
+
 ## Files
 
 | File | What it does |
@@ -282,6 +332,12 @@ In psql: `SELECT id, user_id, title, status, updated_at FROM projects ORDER BY u
 | `projects/ProjectService.kt` | Project rules: validation, defaults, owner checks |
 | `projects/ProjectRepository.kt` | Reads and writes the `projects` table, always filtered by owner |
 | `projects/DemoProjects.kt` | Sample projects for the demo account |
+| `routes/MediaRoutes.kt` | `POST /uploads`, `POST /uploads/{id}/complete`, `GET /media/{id}`, and the local `PUT /storage/...` |
+| `media/MediaService.kt` | Upload rules: checks the details, hands out the link, verifies the file on complete |
+| `media/MediaRepository.kt` | Reads and writes the `media` table, always filtered by owner |
+| `storage/FileStorage.kt` | The storage interface: make an upload link, check a file's size, delete |
+| `storage/LocalFileStorage.kt` | Files in a folder on this computer, with HMAC-signed links |
+| `storage/S3FileStorage.kt` | Files in an S3 bucket, with AWS presigned links |
 | `plugins/*.kt` | JSON, request logging, error pages, rate limiting |
 
 ## Key ideas, briefly
@@ -313,6 +369,12 @@ In psql: `SELECT id, user_id, title, status, updated_at FROM projects ORDER BY u
 | `DATABASE_URL` | `jdbc:postgresql://localhost:5432/clipforge` | Where the database is |
 | `DATABASE_USER` / `DATABASE_PASSWORD` | `clipforge` / `clipforge` | Database login. **Must** be secret values in production |
 | `DATABASE_POOL_SIZE` | `10` | How many connections to keep open |
+| `MAX_UPLOAD_MB` | `2048` | Largest video accepted |
+| `UPLOAD_LINK_TTL_SECONDS` | `3600` | How long an upload link works |
+| `STORAGE` | local folder | `s3` to keep videos in an S3 bucket |
+| `UPLOAD_DIR` / `UPLOAD_SIGNING_SECRET` | `uploads` / derived from `JWT_SECRET` | Local storage folder and the secret that signs its links |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` | none / `us-east-1` / `clipforge-uploads` | Where the bucket is (no endpoint = Amazon S3) |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | required with `STORAGE=s3` | Bucket login. Keep them secret |
 
 In Android Studio, set these in the run configuration: **Run → Edit Configurations → ApplicationKt →
 Environment variables**.
@@ -343,8 +405,7 @@ setting when we connect it.
 
 ## Not done yet (next lessons)
 
-1. Video upload: the app uploads footage straight to cloud storage with a temporary link from the server.
-2. AI edit jobs: a job table and workers, so progress is real and survives restarts.
+1. AI edit jobs: a job table and workers, so progress is real and survives restarts.
 
 ## Troubleshooting
 

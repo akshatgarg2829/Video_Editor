@@ -11,3 +11,7 @@ captures/
 xcuserdata/
 *.xcworkspace/xcuserdata/
 iosApp/Pods/
+
+# Uploaded videos when the server uses local storage
+server/uploads/
+uploads/

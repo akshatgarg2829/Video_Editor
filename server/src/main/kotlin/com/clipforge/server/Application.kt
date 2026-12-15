@@ -8,7 +8,12 @@ import com.clipforge.server.auth.DemoUser
 import com.clipforge.server.auth.JwtTokenService
 import com.clipforge.server.auth.RefreshTokenService
 import com.clipforge.server.config.AppConfig
+import com.clipforge.server.config.StorageConfig
 import com.clipforge.server.db.DatabaseFactory
+import com.clipforge.server.media.DatabaseMediaRepository
+import com.clipforge.server.media.MediaService
+import com.clipforge.server.storage.LocalFileStorage
+import com.clipforge.server.storage.S3FileStorage
 import com.clipforge.server.projects.DatabaseProjectRepository
 import com.clipforge.server.projects.DemoProjects
 import com.clipforge.server.projects.ProjectService
@@ -20,9 +25,11 @@ import com.clipforge.server.plugins.configureStatusPages
 import com.clipforge.server.routes.configureRouting
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
+import io.ktor.server.application.log
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import kotlinx.coroutines.runBlocking
+import java.nio.file.Path
 import java.time.Clock
 
 /**
@@ -73,6 +80,21 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
 
     val projectService = ProjectService(projectRepository, clock)
 
+    // Uploaded videos: a folder on this computer, or an S3 bucket (see UploadConfig).
+    val storage = when (val s = config.uploads.storage) {
+        is StorageConfig.Local -> LocalFileStorage(Path.of(s.directory).toAbsolutePath(), s.signingSecret, clock)
+        is StorageConfig.S3 -> S3FileStorage(s.settings, clock)
+    }
+    log.info("Uploads are stored in: {}", when (storage) {
+        is LocalFileStorage -> "the folder " + (config.uploads.storage as StorageConfig.Local).directory
+        else -> "S3 bucket " + (config.uploads.storage as StorageConfig.S3).settings.bucket
+    })
+    val mediaService = MediaService(
+        DatabaseMediaRepository(database), storage, clock,
+        maxUploadBytes = config.uploads.maxUploadBytes,
+        uploadLinkTtlSeconds = config.uploads.linkTtlSeconds,
+    )
+
     // 4. Routes: which URL runs which code.
-    configureRouting(authService, projectService)
+    configureRouting(authService, projectService, mediaService, storage as? LocalFileStorage)
 }

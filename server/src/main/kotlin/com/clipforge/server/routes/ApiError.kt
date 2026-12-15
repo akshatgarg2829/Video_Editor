@@ -25,5 +25,9 @@ object ErrorCodes {
     const val TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
     const val NOT_FOUND = "NOT_FOUND"
     const val PROJECT_NOT_FOUND = "PROJECT_NOT_FOUND"
+    const val MEDIA_NOT_FOUND = "MEDIA_NOT_FOUND"
+    const val UPLOAD_INCOMPLETE = "UPLOAD_INCOMPLETE"
+    const val INVALID_UPLOAD_LINK = "INVALID_UPLOAD_LINK"
+    const val FILE_TOO_LARGE = "FILE_TOO_LARGE"
     const val INTERNAL = "INTERNAL_ERROR"
 }

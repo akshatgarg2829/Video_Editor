@@ -48,3 +48,19 @@ object ProjectsTable : Table("projects") {
 
     override val primaryKey = PrimaryKey(id)
 }
+
+/** Kotlin description of the `media` table (created by `V4__create_media.sql`). */
+object MediaTable : Table("media") {
+    val id = varchar("id", 40)
+    val userId = varchar("user_id", 40)
+    val fileName = varchar("file_name", 255)
+    val contentType = varchar("content_type", 100)
+    val sizeBytes = long("size_bytes")
+    val durationSeconds = integer("duration_seconds")
+    val storageKey = varchar("storage_key", 200)
+    val status = varchar("status", 20)
+    val createdAt = timestampWithTimeZone("created_at")
+    val uploadedAt = timestampWithTimeZone("uploaded_at").nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}

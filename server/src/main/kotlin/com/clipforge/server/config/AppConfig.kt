@@ -1,5 +1,6 @@
 package com.clipforge.server.config
 
+import com.clipforge.server.storage.S3Settings
 import org.slf4j.LoggerFactory
 
 /**
@@ -12,6 +13,7 @@ data class AppConfig(
     val jwt: JwtConfig,
     val loginRateLimit: RateLimitConfig,
     val database: DatabaseConfig,
+    val uploads: UploadConfig = UploadConfig(),
 ) {
     companion object {
         /** A secret that is only safe on your own machine. Never use it in production. */
@@ -44,8 +46,33 @@ data class AppConfig(
                     password = env["DATABASE_PASSWORD"] ?: "clipforge",
                     maxPoolSize = env["DATABASE_POOL_SIZE"]?.toIntOrNull() ?: 10,
                 ),
+                uploads = UploadConfig(
+                    maxUploadBytes = env["MAX_UPLOAD_MB"]?.toLongOrNull()?.let { it * 1024 * 1024 } ?: UploadConfig.TWO_GIGABYTES,
+                    linkTtlSeconds = env["UPLOAD_LINK_TTL_SECONDS"]?.toLongOrNull() ?: 3600,
+                    storage = storageFrom(env, secret),
+                ),
             )
         }
+
+        /** STORAGE=s3 uses an S3 bucket (see README); anything else keeps files in a local folder. */
+        private fun storageFrom(env: Map<String, String>, jwtSecret: String): StorageConfig =
+            if (env["STORAGE"].equals("s3", ignoreCase = true)) {
+                StorageConfig.S3(
+                    S3Settings(
+                        endpoint = env["S3_ENDPOINT"],
+                        region = env["S3_REGION"] ?: "us-east-1",
+                        bucket = env["S3_BUCKET"] ?: "clipforge-uploads",
+                        accessKey = env["S3_ACCESS_KEY"] ?: error("S3_ACCESS_KEY is required when STORAGE=s3"),
+                        secretKey = env["S3_SECRET_KEY"] ?: error("S3_SECRET_KEY is required when STORAGE=s3"),
+                    ),
+                )
+            } else {
+                StorageConfig.Local(
+                    directory = env["UPLOAD_DIR"] ?: "uploads",
+                    // Its own secret if given; otherwise derived from the JWT secret, so the two can't be swapped.
+                    signingSecret = env["UPLOAD_SIGNING_SECRET"] ?: "uploads:$jwtSecret",
+                )
+            }
     }
 }
 
@@ -79,3 +106,25 @@ data class DatabaseConfig(
     /** How many connections the server keeps open and reuses. */
     val maxPoolSize: Int,
 )
+
+/** Upload limits and where the files go. */
+data class UploadConfig(
+    /** The biggest file accepted, in bytes. */
+    val maxUploadBytes: Long = TWO_GIGABYTES,
+    /** How long an upload link works. Long enough for a slow connection to start a big file. */
+    val linkTtlSeconds: Long = 3600,
+    val storage: StorageConfig = StorageConfig.Local("uploads", "uploads:dev"),
+) {
+    companion object {
+        const val TWO_GIGABYTES = 2L * 1024 * 1024 * 1024
+    }
+}
+
+/** Where uploaded files are kept. */
+sealed interface StorageConfig {
+    /** A folder on this computer, relative to where the server runs (e.g. server/uploads). */
+    data class Local(val directory: String, val signingSecret: String) : StorageConfig
+
+    /** An S3-compatible bucket: MinIO, Cloudflare R2, Amazon S3... */
+    data class S3(val settings: S3Settings) : StorageConfig
+}
