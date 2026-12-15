@@ -34,8 +34,10 @@ data class Project(
     /** 0–100 while the AI edit is running. */
     val progressPercent: Int = 0,
     val aspectRatio: AspectRatio = AspectRatio.Landscape,
-    /** Picks one of the placeholder thumbnail gradients until real thumbnails exist. */
+    /** Picks one of the placeholder thumbnail gradients, shown until (or instead of) the real picture. */
     val thumbnailIndex: Int = 0,
+    /** A frame of the video, once the server has made one. Null: the gradient only. */
+    val thumbnailUrl: String? = null,
 )
 
 data class User(

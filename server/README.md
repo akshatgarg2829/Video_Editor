@@ -317,6 +317,12 @@ worker inside this server picks it up and edits the video with **FFmpeg**:
 | `rendering` | 30–97 % | One FFmpeg run cuts, joins, reframes to 16:9 / 9:16 / 1:1 and encodes H.264 + AAC |
 | `saving` | 97–100 % | Store the result as a new video (`media` row, `<name>_edit.mp4`), set the project to Ready |
 
+Along the way the worker takes a **thumbnail** (a typical frame, 480 px wide JPEG, with FFmpeg's
+`thumbnail` filter): one of the footage when the edit starts, then one of the finished edit. It's
+stored next to the videos (`thumbs/...`) and the project remembers it (`projects.thumbnail_key`,
+migration V6). Projects then come with a `thumbnailUrl`: a signed link that stays the same for an
+hour, so the app can cache the picture. If a thumbnail can't be made, the edit carries on without one.
+
 Because progress is saved in the database, it survives the app being closed. If the server stops
 mid-edit, the job goes back to the queue on the next start and runs again from the beginning.
 
@@ -492,7 +498,7 @@ setting when we connect it.
 ## Not done yet (next lessons)
 
 1. Captions (speech-to-text), and using the prompt to plan the edit with an AI model.
-2. Thumbnails for the project list (one frame of each video, with FFmpeg).
+2. Thumbnails in several sizes, and a disk cache in the app.
 3. More than one worker, for many users at once.
 
 ## Troubleshooting

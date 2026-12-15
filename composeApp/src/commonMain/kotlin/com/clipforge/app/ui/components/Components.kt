@@ -335,15 +335,16 @@ fun CfTextField(
     )
 }
 
-/** Gradient placeholder thumbnail with a play glyph and duration. */
+/** A frame of the video when there is one, over a gradient placeholder; with a play glyph and duration. */
 @Composable
-fun VideoThumb(thumbnailIndex: Int, duration: String, modifier: Modifier = Modifier) {
+fun VideoThumb(thumbnailIndex: Int, duration: String, modifier: Modifier = Modifier, thumbnailUrl: String? = null) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(Brush.linearGradient(thumbnailColors(thumbnailIndex))),
         contentAlignment = Alignment.Center,
     ) {
+        if (thumbnailUrl != null) RemoteImage(thumbnailUrl, contentDescription = null, modifier = Modifier.matchParentSize())
         Box(
             Modifier.size(30.dp).clip(CircleShape).background(CfColors.Scrim),
             contentAlignment = Alignment.Center,
@@ -382,7 +383,7 @@ fun ProjectRow(project: Project, onClick: () -> Unit, modifier: Modifier = Modif
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VideoThumb(project.thumbnailIndex, formatDuration(project.durationSeconds), Modifier.width(104.dp).height(72.dp))
+        VideoThumb(project.thumbnailIndex, formatDuration(project.durationSeconds), Modifier.width(104.dp).height(72.dp), project.thumbnailUrl)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(

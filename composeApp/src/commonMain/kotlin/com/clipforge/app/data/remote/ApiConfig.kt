@@ -17,3 +17,10 @@ object ApiConfig {
     /** Prefix of every API path, matching the server's routes. */
     const val API_PREFIX = "api/v1"
 }
+
+/**
+ * Links from the server are either full ("https://bucket.../x?sig", S3 storage) or a path on our
+ * own server ("/api/v1/storage/...", local storage). This makes the second kind full too.
+ */
+fun absoluteUrl(baseUrl: String, url: String): String =
+    if (url.startsWith("http://") || url.startsWith("https://")) url else baseUrl.trimEnd('/') + "/" + url.trimStart('/')

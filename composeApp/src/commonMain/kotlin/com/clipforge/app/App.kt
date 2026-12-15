@@ -12,6 +12,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.clipforge.app.ui.components.LocalImageLoader
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -69,7 +70,7 @@ fun App(container: AppContainer) {
             appViewModel.messages.collect { snackbar.showSnackbar(it) }
         }
 
-        CompositionLocalProvider(LocalSnackbarHostState provides snackbar) {
+        CompositionLocalProvider(LocalSnackbarHostState provides snackbar, LocalImageLoader provides container.imageLoader) {
             Box(Modifier.fillMaxSize()) {
                 AnimatedNavHost(navigator) { entry -> Destination(entry, navigator, container) }
                 SnackbarHost(

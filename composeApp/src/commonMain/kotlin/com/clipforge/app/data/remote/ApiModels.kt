@@ -60,6 +60,7 @@ data class ProjectDto(
     val sourceDurationSeconds: Int,
     val createdAt: String,
     val updatedAt: String,
+    val thumbnailUrl: String? = null,
 )
 
 @Serializable

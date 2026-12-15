@@ -3,6 +3,7 @@ package com.clipforge.app.di
 import com.clipforge.app.data.fake.FakeExportRepository
 import com.clipforge.app.data.fake.FakeReportRepository
 import com.clipforge.app.data.fake.InMemorySettingsRepository
+import com.clipforge.app.data.remote.ImageLoader
 import com.clipforge.app.data.remote.AuthApi
 import com.clipforge.app.data.remote.HttpClientFactory
 import com.clipforge.app.data.remote.JobsApi
@@ -65,6 +66,8 @@ class AppContainer(
     val editJobRepository: EditJobRepository by lazy {
         RemoteEditJobRepository(JobsApi(httpClient, tokenRefresher), projectRepository, appScope)
     }
+    /** Downloads and caches thumbnails (see ui/components/RemoteImage.kt). */
+    val imageLoader: ImageLoader by lazy { ImageLoader(httpClient, apiBaseUrl) }
     val exportRepository: ExportRepository by lazy { FakeExportRepository(projectRepository) }
     val reportRepository: ReportRepository by lazy { FakeReportRepository() }
     val settingsRepository: SettingsRepository by lazy { InMemorySettingsRepository() }

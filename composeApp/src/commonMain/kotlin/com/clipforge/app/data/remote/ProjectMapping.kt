@@ -61,5 +61,6 @@ fun ProjectDto.toDomain(nowMillis: Long, progressPercent: Int = 0): Project {
         aspectRatio = aspectRatios.fromApi(aspectRatio, AspectRatio.Landscape),
         // Same project, same colour, every time.
         thumbnailIndex = id.hashCode().mod(THUMBNAIL_COUNT),
+        thumbnailUrl = thumbnailUrl,
     )
 }

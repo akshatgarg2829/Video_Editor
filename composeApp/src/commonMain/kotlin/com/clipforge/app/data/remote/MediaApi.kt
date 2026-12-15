@@ -86,8 +86,7 @@ class MediaApi(
             .let { it.copy(url = absoluteUrl(it.url)) }
 
     /** "/api/v1/storage/..." (local storage) → "http://10.0.2.2:8080/api/v1/storage/..."; full URLs stay as they are. */
-    private fun absoluteUrl(url: String): String =
-        if (url.startsWith("http://") || url.startsWith("https://")) url else baseUrl.trimEnd('/') + "/" + url.trimStart('/')
+    private fun absoluteUrl(url: String): String = absoluteUrl(baseUrl, url)
 
     /** A request body read from a stream, with its exact length (storage needs to know it up front). */
     private class StreamContent(
