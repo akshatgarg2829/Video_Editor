@@ -31,6 +31,7 @@ dependencies {
     implementation(libs.ktor.server.status.pages)          // errors -> clean JSON responses
     implementation(libs.ktor.server.call.logging)          // one log line per request
     implementation(libs.ktor.server.rate.limit)            // slows down password guessing
+    implementation(libs.ktor.server.partial.content)       // "Range" requests, so players can seek
     implementation(libs.ktor.server.auth.jwt)              // JWT (access token) support
     implementation(libs.bcrypt)                            // password hashing
 

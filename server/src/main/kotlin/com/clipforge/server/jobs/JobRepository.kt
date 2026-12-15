@@ -26,6 +26,9 @@ interface JobRepository {
      */
     suspend fun claimNext(now: Instant): EditJob?
 
+    /** The jobs of one project, newest first. */
+    suspend fun listForProject(userId: String, projectId: String): List<EditJob>
+
     suspend fun updateProgress(id: String, stage: JobStage, progress: Int, now: Instant)
     suspend fun markDone(id: String, outputMediaId: String, now: Instant)
     suspend fun markFailed(id: String, error: String, now: Instant)
@@ -64,6 +67,14 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
             .where { (EditJobsTable.userId eq userId) and (EditJobsTable.id eq id) }
             .singleOrNull()
             ?.toJob()
+    }
+
+    override suspend fun listForProject(userId: String, projectId: String): List<EditJob> = db.query {
+        EditJobsTable.selectAll()
+            .where { (EditJobsTable.userId eq userId) and (EditJobsTable.projectId eq projectId) }
+            .orderBy(EditJobsTable.createdAt to SortOrder.DESC)
+            .limit(20)
+            .map { it.toJob() }
     }
 
     override suspend fun claimNext(now: Instant): EditJob? = db.query {

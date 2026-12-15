@@ -17,6 +17,7 @@ import com.clipforge.server.media.DatabaseMediaRepository
 import com.clipforge.server.video.FfmpegVideoProcessor
 import com.clipforge.server.video.VideoProcessor
 import com.clipforge.server.media.MediaService
+import com.clipforge.server.media.PlaybackService
 import com.clipforge.server.storage.LocalFileStorage
 import com.clipforge.server.storage.S3FileStorage
 import com.clipforge.server.projects.DatabaseProjectRepository
@@ -29,6 +30,7 @@ import com.clipforge.server.plugins.configureSerialization
 import com.clipforge.server.plugins.configureStatusPages
 import com.clipforge.server.routes.configureRouting
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationStopPreparing
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.log
 import io.ktor.server.engine.embeddedServer
@@ -113,9 +115,15 @@ fun Application.module(
         clock, Path.of(config.jobs.workDir),
     )
     worker.start()
-    monitor.subscribe(ApplicationStopped) { worker.stop() }
+    // Stop the worker *before* the database closes (ApplicationStopPreparing comes first).
+    monitor.subscribe(ApplicationStopPreparing) { worker.stop() }
     val jobService = JobService(jobRepository, projectRepository, mediaRepository, clock, onQueued = worker::wakeUp)
 
+    val playbackService = PlaybackService(
+        projectRepository, jobRepository, mediaRepository, storage, clock,
+        linkTtlSeconds = config.uploads.linkTtlSeconds,
+    )
+
     // 4. Routes: which URL runs which code.
-    configureRouting(authService, projectService, mediaService, storage as? LocalFileStorage, jobService)
+    configureRouting(authService, projectService, mediaService, playbackService, storage as? LocalFileStorage, jobService)
 }

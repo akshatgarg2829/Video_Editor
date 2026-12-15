@@ -16,6 +16,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest
 import java.net.URI
 import java.nio.file.Files
@@ -83,6 +84,20 @@ class S3FileStorage(private val settings: S3Settings, private val clock: Clock) 
             method = "PUT",
             headers = mapOf("Content-Type" to contentType),
         )
+    }
+
+    override fun presignDownload(key: String, contentType: String, expiresAt: Instant): String {
+        val get = GetObjectRequest.builder()
+            .bucket(settings.bucket)
+            .key(key)
+            .responseContentType(contentType) // S3 answers with this type, so players recognise the video
+            .build()
+        return presigner.presignGetObject(
+            GetObjectPresignRequest.builder()
+                .signatureDuration(Duration.between(clock.instant(), expiresAt))
+                .getObjectRequest(get)
+                .build(),
+        ).url().toString()
     }
 
     override suspend fun sizeOf(key: String): Long? = withContext(Dispatchers.IO) {

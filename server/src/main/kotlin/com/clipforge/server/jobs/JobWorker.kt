@@ -10,6 +10,8 @@ import com.clipforge.server.video.EditRequest
 import com.clipforge.server.video.ProcessingStep
 import com.clipforge.server.video.VideoProcessingException
 import com.clipforge.server.video.VideoProcessor
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,7 +77,9 @@ class JobWorker(
         signal.trySend(Unit)
     }
 
+    /** Stops the worker and waits until it has really stopped (before the database closes). */
     fun stop() {
+        runBlocking { loop?.cancelAndJoin() }
         scope.cancel()
     }
 
@@ -122,9 +126,14 @@ class JobWorker(
         } catch (e: Exception) {
             log.warn("Job {} failed", job.id, e)
             val message = (e as? VideoProcessingException)?.message ?: "Something went wrong while editing. Please try again."
-            jobs.markFailed(job.id, message, now())
-            projects.find(job.userId, job.projectId)?.let {
-                projects.update(it.copy(status = ProjectStatus.Draft, updatedAt = now()))
+            try {
+                jobs.markFailed(job.id, message, now())
+                projects.find(job.userId, job.projectId)?.let {
+                    projects.update(it.copy(status = ProjectStatus.Draft, updatedAt = now()))
+                }
+            } catch (saveError: Exception) {
+                // e.g. the database is unreachable: the job stays "running" and is re-queued on the next start
+                log.warn("Couldn't record that job {} failed", job.id, saveError)
             }
         } finally {
             folder.toFile().deleteRecursively()

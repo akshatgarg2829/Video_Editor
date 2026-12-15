@@ -31,5 +31,6 @@ object ErrorCodes {
     const val FILE_TOO_LARGE = "FILE_TOO_LARGE"
     const val JOB_NOT_FOUND = "JOB_NOT_FOUND"
     const val MEDIA_NOT_READY = "MEDIA_NOT_READY"
+    const val NO_VIDEO = "NO_VIDEO"
     const val INTERNAL = "INTERNAL_ERROR"
 }

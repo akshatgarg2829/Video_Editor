@@ -16,6 +16,7 @@ import com.clipforge.server.jobs.JobStatus
 import com.clipforge.server.media.CreateUploadRequest
 import com.clipforge.server.media.CreateUploadResponse
 import com.clipforge.server.media.MediaDto
+import com.clipforge.server.media.PlaybackDto
 import com.clipforge.server.projects.AspectRatio
 import com.clipforge.server.projects.CreateProjectRequest
 import com.clipforge.server.projects.ProjectDto
@@ -30,6 +31,7 @@ import com.clipforge.server.video.VideoProcessingException
 import com.clipforge.server.video.VideoProcessor
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.statement.readRawBytes
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
@@ -63,7 +65,7 @@ class JobsApiTest {
             requests += request
             ProcessingStep.entries.forEach { onProgress(it, 0.5); onProgress(it, 1.0) }
             failWith?.let { throw VideoProcessingException(it) }
-            Files.write(output, ByteArray(42))
+            Files.write(output, ByteArray(42) { it.toByte() })
             return ProcessedVideo(durationSeconds = 7, sizeBytes = 42)
         }
     }
@@ -197,5 +199,46 @@ class JobsApiTest {
         assertEquals(HttpStatusCode.BadRequest, response.status)
         assertTrue(response.body<ApiError>().fieldErrors!!.containsKey("targetSeconds"))
         assertEquals(HttpStatusCode.Unauthorized, client.post("/api/v1/jobs").status)
+    }
+
+    @Test
+    fun `playback streams the original first, then the edited video, with seeking`() = apiTest { client ->
+        val token = client.signUp("play1@test.dev")
+        val projectId = client.project(token)
+
+        // Nothing uploaded for this project yet.
+        val none = client.get("/api/v1/projects/$projectId/playback") { bearerAuth(token) }
+        assertEquals(HttpStatusCode.NotFound, none.status)
+        assertEquals(ErrorCodes.NO_VIDEO, none.body<ApiError>().code)
+
+        processor.failWith = "Broken file" // the edit fails, so only the original exists
+        val mediaId = client.upload(token)
+        val failed = client.startJob(token, CreateJobRequest(projectId, mediaId)).body<JobDto>()
+        client.waitForJob(token, failed.id)
+        val original = client.get("/api/v1/projects/$projectId/playback") { bearerAuth(token) }.body<PlaybackDto>()
+        assertEquals(mediaId, original.mediaId)
+        assertEquals(false, original.edited)
+
+        processor.failWith = null
+        val job = client.startJob(token, CreateJobRequest(projectId, mediaId)).body<JobDto>()
+        val done = client.waitForJob(token, job.id)
+        val edited = client.get("/api/v1/projects/$projectId/playback") { bearerAuth(token) }.body<PlaybackDto>()
+        assertEquals(done.outputMediaId, edited.mediaId)
+        assertEquals(true, edited.edited)
+        assertEquals(7, edited.durationSeconds)
+
+        // The link works without a login, sends the whole file, or just the asked-for piece.
+        val whole = client.get(edited.url)
+        assertEquals(HttpStatusCode.OK, whole.status)
+        assertEquals(ContentType.parse("video/mp4"), whole.headers[HttpHeaders.ContentType]?.let(ContentType::parse))
+        assertEquals(42, whole.readRawBytes().size)
+        val piece = client.get(edited.url) { header(HttpHeaders.Range, "bytes=10-19") }
+        assertEquals(HttpStatusCode.PartialContent, piece.status)
+        assertEquals((10..19).map { it.toByte() }, piece.readRawBytes().toList())
+
+        // A changed link, or someone else's project, gets nothing.
+        assertEquals(HttpStatusCode.Forbidden, client.get(edited.url.replace("signature=", "signature=x")).status)
+        val other = client.signUp("play2@test.dev")
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/projects/$projectId/playback") { bearerAuth(other) }.status)
     }
 }

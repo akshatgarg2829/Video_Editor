@@ -48,6 +48,25 @@ class LocalFileStorage(
         )
     }
 
+    override fun presignDownload(key: String, contentType: String, expiresAt: Instant): String {
+        val expires = expiresAt.epochSecond
+        val signature = signDownload(key, expires, contentType)
+        return "$ROUTE_PREFIX/$key?expires=$expires&type=${encode(contentType)}&signature=$signature"
+    }
+
+    /** Checks a download link. Returns null if it's fine, otherwise the reason it isn't. */
+    fun verifyDownload(key: String, expires: Long?, contentType: String?, signature: String?): LinkProblem? {
+        if (expires == null || contentType == null || signature == null || !isValidKey(key)) return LinkProblem.Invalid
+        val expected = signDownload(key, expires, contentType)
+        if (!MessageDigest.isEqual(expected.toByteArray(), signature.toByteArray())) return LinkProblem.Invalid
+        if (clock.instant().epochSecond > expires) return LinkProblem.Expired
+        return null
+    }
+
+    /** The stored file for [key], or null if there is none. Used to send it to a player. */
+    fun fileOrNull(key: String): java.io.File? =
+        pathOf(key).takeIf { Files.isRegularFile(it) }?.toFile()
+
     /** Checks an upload link. Returns null if it's fine, otherwise the reason it isn't. */
     fun verify(key: String, expires: Long?, sizeBytes: Long?, contentType: String?, signature: String?): LinkProblem? {
         if (expires == null || sizeBytes == null || contentType == null || signature == null || !isValidKey(key)) {
@@ -119,6 +138,13 @@ class LocalFileStorage(
     private fun sign(key: String, expires: Long, sizeBytes: Long, contentType: String): String {
         val mac = Mac.getInstance("HmacSHA256").apply { init(this@LocalFileStorage.key) }
         val bytes = mac.doFinal("$key\n$expires\n$sizeBytes\n$contentType".toByteArray())
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    // "GET" first, so an upload signature can never be used as a download one (or the other way round).
+    private fun signDownload(key: String, expires: Long, contentType: String): String {
+        val mac = Mac.getInstance("HmacSHA256").apply { init(this@LocalFileStorage.key) }
+        val bytes = mac.doFinal("GET\n$key\n$expires\n$contentType".toByteArray())
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 

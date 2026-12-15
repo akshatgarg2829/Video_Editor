@@ -3,10 +3,13 @@ package com.clipforge.server.routes
 import com.clipforge.server.auth.AuthService
 import com.clipforge.server.jobs.JobService
 import com.clipforge.server.media.MediaService
+import com.clipforge.server.media.PlaybackService
 import com.clipforge.server.storage.LocalFileStorage
 import com.clipforge.server.projects.ProjectService
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
@@ -21,9 +24,13 @@ fun Application.configureRouting(
     authService: AuthService,
     projectService: ProjectService,
     mediaService: MediaService,
+    playbackService: PlaybackService,
     localStorage: LocalFileStorage?,
     jobService: JobService,
 ) {
+    // Lets the server answer "Range: bytes=..." requests with part of a file, so players can seek.
+    install(PartialContent)
+
     routing {
         // Quick "is the server up?" check: GET http://localhost:8080/health
         get("/health") {
@@ -33,7 +40,7 @@ fun Application.configureRouting(
         route("/api/v1") {
             authRoutes(authService)
             projectRoutes(projectService)
-            mediaRoutes(mediaService, localStorage)
+            mediaRoutes(mediaService, playbackService, localStorage)
             jobRoutes(jobService)
         }
 

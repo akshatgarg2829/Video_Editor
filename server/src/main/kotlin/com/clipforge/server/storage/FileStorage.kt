@@ -26,6 +26,13 @@ interface FileStorage {
     /** Deletes the file if it exists. */
     suspend fun delete(key: String)
 
+    /**
+     * A link that lets anyone holding it *read* the file at [key] until [expiresAt], served as
+     * [contentType]. The video player uses it: players fetch the file in pieces ("Range"
+     * requests) and can't easily add our login header, so the link itself is the permission.
+     */
+    fun presignDownload(key: String, contentType: String, expiresAt: Instant): String
+
     /** Copies the stored file to [target] on this computer (the video worker needs a local file). */
     suspend fun download(key: String, target: Path)
 
