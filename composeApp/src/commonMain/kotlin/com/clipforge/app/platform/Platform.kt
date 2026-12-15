@@ -1,6 +1,7 @@
 package com.clipforge.app.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import com.clipforge.app.domain.model.PickedVideo
 
 /** Local hour of the day, 0–23. */
@@ -40,3 +41,30 @@ fun interface VideoPicker {
  */
 @Composable
 expect fun rememberVideoPicker(onResult: (PickedVideo?) -> Unit, onUnavailable: () -> Unit): VideoPicker
+
+/**
+ * Plays the video at [url] (streamed: it starts before the whole file has arrived). It shows
+ * only the picture; the screen draws its own play button and timeline.
+ *
+ * The screen stays in charge: [playing] says whether it should play, and a new [seekId]
+ * makes it jump to [seekToMillis]. The player reports back what really happens:
+ * - [onProgress] a few times a second (position and length in milliseconds),
+ * - [onEnded] at the end, [onPausedBySystem] when it had to stop (app in the background,
+ *   another app took the audio), [onError] when the video can't be played.
+ *
+ * - Android: Media3 ExoPlayer.
+ * - iOS: not built yet (shows a message).
+ */
+@Composable
+expect fun VideoPlayer(
+    url: String,
+    playing: Boolean,
+    seekToMillis: Long?,
+    seekId: Int,
+    onProgress: (positionMillis: Long, durationMillis: Long) -> Unit,
+    onEnded: () -> Unit,
+    onPausedBySystem: () -> Unit,
+    onError: () -> Unit,
+    modifier: Modifier = Modifier,
+)
+

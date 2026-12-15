@@ -177,3 +177,14 @@ object ApiErrorCodes {
 
 /** Converts the API's user into the app's own domain model. */
 fun UserDto.toDomain() = User(id = id, name = name, email = email)
+
+/** Reply to `GET /api/v1/projects/{id}/playback`. */
+@Serializable
+data class PlaybackDto(
+    val mediaId: String,
+    val url: String,
+    val contentType: String,
+    val durationSeconds: Int,
+    val edited: Boolean,
+    val expiresAt: String,
+)

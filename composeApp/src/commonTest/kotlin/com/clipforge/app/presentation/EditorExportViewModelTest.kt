@@ -2,6 +2,15 @@ package com.clipforge.app.presentation
 
 import app.cash.turbine.test
 import com.clipforge.app.data.fake.FakeExportRepository
+import com.clipforge.app.data.fake.FakeMediaRepository
+import com.clipforge.app.domain.model.MediaFile
+import com.clipforge.app.domain.model.PickedVideo
+import com.clipforge.app.domain.model.UploadState
+import com.clipforge.app.domain.model.VideoSource
+import com.clipforge.app.domain.repository.MediaRepository
+import com.clipforge.app.presentation.editor.SeekRequest
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import com.clipforge.app.data.fake.InMemoryProjectRepository
 import com.clipforge.app.data.sample.SampleData
 import com.clipforge.app.domain.model.Destination
@@ -44,7 +53,9 @@ class EditorViewModelTest {
 
     private val repo = InMemoryProjectRepository(listOf(project("1", "Minecraft", EditType.Gaming, duration = 5, source = 2526)), latencyMs = 0)
 
-    private fun TestScope.loaded(): EditorViewModel = EditorViewModel("1", repo).also { advanceUntilIdle() }
+    private val media = FakeMediaRepository()
+
+    private fun TestScope.loaded(): EditorViewModel = EditorViewModel("1", repo, media).also { advanceUntilIdle() }
 
     @Test fun loadsProjectAndSuggestions() = runTest {
         val vm = loaded()
@@ -59,7 +70,7 @@ class EditorViewModelTest {
     }
 
     @Test fun missingProjectIsNotFound() = runTest {
-        val vm = EditorViewModel("nope", repo)
+        val vm = EditorViewModel("nope", repo, media)
         advanceUntilIdle()
         assertTrue(vm.state.value.notFound)
     }
@@ -120,9 +131,81 @@ class EditorViewModelTest {
         assertEquals(EditorTool.Trim, vm.state.value.selectedTool)
     }
 
+    @Test fun withoutAVideoThePlaceholderIsShown() = runTest {
+        val vm = loaded()
+        assertNull(vm.state.value.video)
+        assertFalse(vm.state.value.isVideoLoading)
+    }
+
+    @Test fun aRealVideoIsPlayedByThePlayer() = runTest {
+        media.videos["1"] = VideoSource("http://server/video.mp4", durationSeconds = 19, edited = true)
+        val vm = loaded()
+        assertEquals("http://server/video.mp4", vm.state.value.video?.url)
+        assertEquals(19, vm.state.value.durationSeconds) // the video's own length wins
+
+        vm.onEvent(EditorEvent.TogglePlay)
+        assertTrue(vm.state.value.isPlaying)
+        advanceTimeBy(5000)
+        assertEquals(0L, vm.state.value.positionMillis) // nothing simulated: the player reports the time
+
+        vm.onEvent(EditorEvent.PlayerProgress(positionMillis = 4_200, durationMillis = 19_400))
+        assertEquals(4, vm.state.value.positionSeconds)
+        assertEquals("0:04 / 0:19", vm.state.value.timeLabel)
+
+        vm.onEvent(EditorEvent.PlayerPaused) // e.g. the app went to the background
+        assertFalse(vm.state.value.isPlaying)
+    }
+
+    @Test fun tappingTheTimelineSeeks() = runTest {
+        media.videos["1"] = VideoSource("http://server/video.mp4", durationSeconds = 20, edited = true)
+        val vm = loaded()
+        vm.onEvent(EditorEvent.SeekTo(0.5f))
+        assertEquals(SeekRequest(10_000, 1), vm.state.value.seek)
+        assertEquals(0.5f, vm.state.value.playheadFraction)
+        vm.onEvent(EditorEvent.SeekTo(0.5f)) // same place again: still a new request
+        assertEquals(SeekRequest(10_000, 2), vm.state.value.seek)
+    }
+
+    @Test fun playingAgainAfterTheEndStartsOver() = runTest {
+        media.videos["1"] = VideoSource("http://server/video.mp4", durationSeconds = 20, edited = false)
+        val vm = loaded()
+        vm.onEvent(EditorEvent.TogglePlay)
+        vm.onEvent(EditorEvent.PlayerEnded)
+        assertFalse(vm.state.value.isPlaying)
+        assertEquals(1f, vm.state.value.playheadFraction)
+
+        vm.onEvent(EditorEvent.TogglePlay)
+        assertTrue(vm.state.value.isPlaying)
+        assertEquals(0L, vm.state.value.seek?.positionMillis)
+    }
+
+    @Test fun videoProblemsAreExplained() = runTest {
+        val broken = object : MediaRepository {
+            override fun upload(video: PickedVideo): Flow<UploadState> = emptyFlow()
+            override suspend fun getMedia(id: String): MediaFile? = null
+            override suspend fun playbackFor(projectId: String): VideoSource? = error("offline")
+        }
+        val vm = EditorViewModel("1", repo, broken)
+        vm.effects.test {
+            advanceUntilIdle()
+            assertEquals(EditorEffect.ShowMessage(Strings.Editor.VIDEO_LOAD_FAILED), awaitItem())
+        }
+        assertNull(vm.state.value.video) // the placeholder stays usable
+        assertFalse(vm.state.value.isLoading)
+
+        media.videos["1"] = VideoSource("http://server/video.mp4", durationSeconds = 20, edited = true)
+        val playing = loaded()
+        playing.onEvent(EditorEvent.TogglePlay)
+        playing.effects.test {
+            playing.onEvent(EditorEvent.PlayerFailed)
+            assertEquals(EditorEffect.ShowMessage(Strings.Editor.VIDEO_PLAY_FAILED), awaitItem())
+        }
+        assertFalse(playing.state.value.isPlaying)
+    }
+
     @Test fun flagsProjectsStillRendering() = runTest {
         val editing = InMemoryProjectRepository(listOf(project("9", status = ProjectStatus.Editing)), latencyMs = 0)
-        val vm = EditorViewModel("9", editing)
+        val vm = EditorViewModel("9", editing, media)
         advanceUntilIdle()
         assertTrue(vm.state.value.stillRendering)
     }

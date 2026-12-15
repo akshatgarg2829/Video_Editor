@@ -77,6 +77,14 @@ class MediaApi(
         client.get("${ApiConfig.API_PREFIX}/media/$mediaId")
     }
 
+    /**
+     * `GET /api/v1/projects/{id}/playback`: where to stream the project's video from.
+     * The returned link is made absolute, ready for the player.
+     */
+    suspend fun playback(projectId: String): PlaybackDto =
+        authorizedCall<PlaybackDto>(refresher) { client.get("${ApiConfig.API_PREFIX}/projects/$projectId/playback") }
+            .let { it.copy(url = absoluteUrl(it.url)) }
+
     /** "/api/v1/storage/..." (local storage) → "http://10.0.2.2:8080/api/v1/storage/..."; full URLs stay as they are. */
     private fun absoluteUrl(url: String): String =
         if (url.startsWith("http://") || url.startsWith("https://")) url else baseUrl.trimEnd('/') + "/" + url.trimStart('/')

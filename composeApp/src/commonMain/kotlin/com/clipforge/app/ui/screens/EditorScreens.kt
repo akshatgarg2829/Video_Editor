@@ -26,6 +26,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.clipforge.app.platform.VideoPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -197,16 +202,40 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             }
         }
 
-        // Preview (placeholder until a real player is wired in)
+        // Preview: the real video when the project has one, otherwise a gradient placeholder.
+        val video = state.video
         Box(
             Modifier
                 .padding(horizontal = 20.dp)
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF1F6B3B), Color(0xFF14324B), Color(0xFF2B1F6B)))),
+                .then(
+                    if (video != null) Modifier.background(Color.Black)
+                    else Modifier.background(Brush.linearGradient(listOf(Color(0xFF1F6B3B), Color(0xFF14324B), Color(0xFF2B1F6B)))),
+                ),
         ) {
-            Text(
+            if (video != null) {
+                VideoPlayer(
+                    url = video.url,
+                    playing = state.isPlaying,
+                    seekToMillis = state.seek?.positionMillis,
+                    seekId = state.seek?.id ?: 0,
+                    onProgress = { position, duration -> onEvent(EditorEvent.PlayerProgress(position, duration)) },
+                    onEnded = { onEvent(EditorEvent.PlayerEnded) },
+                    onPausedBySystem = { onEvent(EditorEvent.PlayerPaused) },
+                    onError = { onEvent(EditorEvent.PlayerFailed) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Text(
+                    if (video.edited) Strings.Editor.EDITED_VIDEO else Strings.Editor.ORIGINAL_FOOTAGE,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
+                        .clip(RoundedCornerShape(6.dp)).background(CfColors.Scrim).padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            } else Text(
                 buildAnnotatedString {
                     append(Strings.Editor.CAPTION_PREVIEW_START)
                     withStyle(SpanStyle(color = CfColors.Lime)) { append(Strings.Editor.CAPTION_PREVIEW_HIGHLIGHT) }
@@ -250,7 +279,16 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                 .border(1.dp, CfColors.Border, RoundedCornerShape(16.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            BoxWithConstraints {
+            BoxWithConstraints(
+                // Tap the tracks to jump to that moment.
+                Modifier.pointerInput(Unit) {
+                    detectTapGestures { tap ->
+                        val start = 44.dp.toPx()
+                        val travel = size.width - start
+                        if (travel > 0f) onEvent(EditorEvent.SeekTo((tap.x - start) / travel))
+                    }
+                }.semantics { contentDescription = Strings.Editor.SEEK },
+            ) {
                 val trackStart = 44.dp
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Track(Strings.Editor.TRACK_VIDEO, 30.dp) {
@@ -264,13 +302,16 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                         Gap(3.2f); Clip(0.35f, CfColors.Accent.copy(alpha = 0.6f)); Gap(2f); Clip(0.35f, CfColors.Accent.copy(alpha = 0.6f)); Gap(1f)
                     }
                 }
-                // Playhead glides between the once-a-second playback ticks. The position is read in the
-                // offset lambda, so it moves at 60 fps without recomposing the editor.
+                // Playhead glides between position updates (every 200 ms from the real player, every
+                // second when simulated). The position is read in the offset lambda, so it moves at
+                // 60 fps without recomposing the editor. Jumps (seeking, starting over) snap.
                 val playhead = remember { Animatable(state.playheadFraction) }
+                val tick = if (state.video != null) PLAYER_TICK_MS else PLAYBACK_TICK_MS
                 LaunchedEffect(state.playheadFraction) {
                     val target = state.playheadFraction
-                    if (target < playhead.value) playhead.snapTo(target)
-                    else playhead.animateTo(target, tween(PLAYBACK_TICK_MS, easing = LinearEasing))
+                    val jump = state.durationSeconds * (target - playhead.value) * 1000 > tick * 2.5f
+                    if (target < playhead.value || jump || !state.isPlaying) playhead.snapTo(target)
+                    else playhead.animateTo(target, tween(tick, easing = LinearEasing))
                 }
                 val travel = maxWidth - trackStart
                 Box(
@@ -541,3 +582,4 @@ private fun ExportForm(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onB
 
 /** Matches the ViewModel's simulated playback tick; the playhead eases across each tick. */
 private const val PLAYBACK_TICK_MS = 1_000
+private const val PLAYER_TICK_MS = 200

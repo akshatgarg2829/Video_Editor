@@ -31,6 +31,8 @@ kotlin {
             // Provides Dispatchers.Main on Android (used by viewModelScope).
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.ktor.client.okhttp)   // HTTP engine for Android
+            implementation(libs.media3.exoplayer)     // the Editor's video player (ExoPlayer)
+            implementation(libs.media3.ui)            // PlayerView: the surface the video is drawn on
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)   // HTTP engine for iOS (NSURLSession)

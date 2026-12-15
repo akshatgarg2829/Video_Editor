@@ -166,6 +166,11 @@ every second and moves the Processing screen and the project's progress along. T
 server, so closing the app doesn't stop it; the project shows Ready when it's done.
 (`data/remote/JobsApi.kt`, `data/remote/RemoteEditJobRepository.kt`.)
 
+Watching the video: the Editor asks `GET /api/v1/projects/{id}/playback` and plays the link it gets
+with **Media3 ExoPlayer** (`platform/VideoPlayer.android.kt`): the finished AI edit, or the original
+footage while the edit is still running. Tap the timeline to jump. Sample projects have no video and
+keep the old placeholder. On iPhone the player isn't built yet.
+
 Staying logged in: the app opens straight to the Dashboard when a login is saved, then asks
 `/auth/me` in the background. The access token lasts 1 hour; when it has expired, the app quietly
 gets a new one with the refresh token and repeats the request. Only when the refresh token has expired
@@ -181,7 +186,7 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 
 2. **Upload, part 2:** keep uploading in the background (WorkManager), resume after a lost connection, and the iOS picker (PHPicker).
 3. **AI editing, part 2:** captions from speech-to-text, highlight detection, music, and an AI model that plans the edit from the prompt. (Silence removal, reframing, trimming and rendering with FFmpeg are done.)
-4. **Playback:** a real video player (ExoPlayer/Media3 on Android, AVPlayer on iOS).
+4. **Playback, part 2:** the iOS player (AVPlayer), and thumbnails in the project list. (Android plays the real video in the Editor with Media3 ExoPlayer.)
 5. **Publishing:** YouTube Data API and Instagram Graph API.
 
 

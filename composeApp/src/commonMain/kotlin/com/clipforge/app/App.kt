@@ -143,7 +143,7 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
         )
 
         is Screen.Editor -> EditorRoute(
-            viewModel = viewModel(entry) { EditorViewModel(screen.projectId, c.projectRepository) },
+            viewModel = viewModel(entry) { EditorViewModel(screen.projectId, c.projectRepository, c.mediaRepository) },
             onBack = { nav.back() },
             onExport = { nav.push(Screen.Export(it)) },
         )

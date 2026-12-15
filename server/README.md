@@ -362,6 +362,23 @@ SELECT id, status, stage, progress, error FROM edit_jobs ORDER BY created_at DES
 The prompt (`brief`) is stored but not used yet: captions, music, highlights and B-roll need AI
 models and come in later steps. Only one job runs at a time.
 
+## Watching a video (playback)
+
+The Editor asks which video to show for a project:
+```bash
+curl -s localhost:8080/api/v1/projects/<project id>/playback -H "Authorization: Bearer $TOKEN"
+```
+The answer names the newest finished AI edit (`"edited": true`), or the original upload while
+no edit has finished (`"edited": false`), with a `url` that works for one hour **without** a login
+header: the signature in the link is the permission, like upload links. A project with no video
+(e.g. the demo samples) gets `404 NO_VIDEO`.
+
+The link supports **Range requests** (`Range: bytes=1000-1999` → `206 Partial Content`): players
+ask for the piece they need, so they can start before the whole file has arrived and jump to any
+moment. With `STORAGE=s3` the link is a presigned S3 `GET` and the video never passes through this server.
+
+Try it: paste the `url` (with `http://localhost:8080` in front) into VLC → *Media → Open Network Stream*.
+
 ## Files
 
 | File | What it does |
@@ -396,6 +413,7 @@ models and come in later steps. Only one job runs at a time.
 | `storage/FileStorage.kt` | The storage interface: make an upload link, check a file's size, delete |
 | `storage/LocalFileStorage.kt` | Files in a folder on this computer, with HMAC-signed links |
 | `storage/S3FileStorage.kt` | Files in an S3 bucket, with AWS presigned links |
+| `media/PlaybackService.kt` | Which video to play for a project, and its signed link |
 | `routes/JobRoutes.kt` | `POST /jobs` and `GET /jobs/{id}` |
 | `jobs/JobModels.kt` | `EditJob`, its status and stages, and the JSON shapes |
 | `jobs/JobService.kt` | Job rules: checks the project and video, queues the job |
@@ -474,7 +492,7 @@ setting when we connect it.
 ## Not done yet (next lessons)
 
 1. Captions (speech-to-text), and using the prompt to plan the edit with an AI model.
-2. Streaming the edited video to the app's player.
+2. Thumbnails for the project list (one frame of each video, with FFmpeg).
 3. More than one worker, for many users at once.
 
 ## Troubleshooting

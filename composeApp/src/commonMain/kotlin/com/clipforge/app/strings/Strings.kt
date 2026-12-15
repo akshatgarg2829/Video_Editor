@@ -354,6 +354,13 @@ object Strings {
         const val TOOL_TEXT = "Text"
         const val TOOL_CROP = "Crop"
 
+        const val ORIGINAL_FOOTAGE = "Original footage"
+        const val EDITED_VIDEO = "AI edit"
+        const val VIDEO_LOAD_FAILED = "Couldn't load the video. Showing a preview instead."
+        const val VIDEO_PLAY_FAILED = "The video stopped playing. Tap play to try again."
+        const val VIDEO_NOT_ON_IPHONE = "Video playback on iPhone is coming soon."
+        const val SEEK = "Timeline: tap to jump to a moment"
+
         fun toReview(count: Int) = "$count to review"
         fun toolSoon(tool: String) = "$tool tools arrive with the video engine."
         fun time(position: String, duration: String) = "$position / $duration"

@@ -1,5 +1,6 @@
 package com.clipforge.app.domain.repository
 
+import com.clipforge.app.domain.model.VideoSource
 import com.clipforge.app.domain.model.AiSuggestion
 import com.clipforge.app.domain.model.AuthProvider
 import com.clipforge.app.domain.model.EditJob
@@ -52,6 +53,13 @@ interface MediaRepository {
      */
     fun upload(video: PickedVideo): Flow<UploadState>
     suspend fun getMedia(id: String): MediaFile?
+
+    /**
+     * The video to play for [projectId]: its finished AI edit, or else the original footage.
+     * Null when the project has no video (e.g. the sample projects). Throws when the server
+     * can't be reached, so the screen can say so.
+     */
+    suspend fun playbackFor(projectId: String): VideoSource?
 }
 
 interface EditJobRepository {

@@ -3,10 +3,13 @@ package com.clipforge.app.presentation.editor
 import androidx.lifecycle.viewModelScope
 import com.clipforge.app.domain.model.AiSuggestion
 import com.clipforge.app.domain.model.ProjectStatus
+import com.clipforge.app.domain.model.VideoSource
+import com.clipforge.app.domain.repository.MediaRepository
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.util.formatDuration
 import com.clipforge.app.presentation.common.MviViewModel
 import com.clipforge.app.strings.Strings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -16,13 +19,23 @@ enum class EditorTool(val label: String) { AI(Strings.Editor.TOOL_AI), Trim(Stri
 
 data class SuggestionUi(val suggestion: AiSuggestion, val applied: Boolean)
 
+/**
+ * "Jump to [positionMillis]". [id] changes with every request, so asking for the same
+ * position twice still makes the player seek.
+ */
+data class SeekRequest(val positionMillis: Long, val id: Int)
+
 data class EditorUiState(
     val isLoading: Boolean = true,
     val title: String = "",
     val subtitle: String = "",
     val durationSeconds: Int = 0,
-    val positionSeconds: Int = 0,
+    val positionMillis: Long = 0,
     val isPlaying: Boolean = false,
+    /** The real video, when the project has one. Null: the gradient placeholder with simulated playback. */
+    val video: VideoSource? = null,
+    val isVideoLoading: Boolean = false,
+    val seek: SeekRequest? = null,
     val selectedTool: EditorTool = EditorTool.AI,
     val suggestions: List<SuggestionUi> = emptyList(),
     /** Suggestion ids in the order they were applied, newest last. */
@@ -32,8 +45,10 @@ data class EditorUiState(
 ) {
     val canUndo: Boolean get() = history.isNotEmpty()
     val remainingSuggestions: Int get() = suggestions.count { !it.applied }
+    val positionSeconds: Int get() = (positionMillis / 1000).toInt()
     val timeLabel: String get() = Strings.Editor.time(formatDuration(positionSeconds), formatDuration(durationSeconds))
-    val playheadFraction: Float get() = if (durationSeconds == 0) 0f else positionSeconds.toFloat() / durationSeconds
+    val playheadFraction: Float
+        get() = if (durationSeconds == 0) 0f else (positionMillis / (durationSeconds * 1000f)).coerceIn(0f, 1f)
 }
 
 sealed interface EditorEvent {
@@ -42,6 +57,15 @@ sealed interface EditorEvent {
     data class ApplySuggestion(val id: String) : EditorEvent
     data object Undo : EditorEvent
     data object ExportClicked : EditorEvent
+    /** The timeline was tapped at [fraction] (0 = start, 1 = end). */
+    data class SeekTo(val fraction: Float) : EditorEvent
+
+    // Reported by the video player.
+    data class PlayerProgress(val positionMillis: Long, val durationMillis: Long) : EditorEvent
+    data object PlayerEnded : EditorEvent
+    /** Paused by the system: the app went to the background, a call came in... */
+    data object PlayerPaused : EditorEvent
+    data object PlayerFailed : EditorEvent
 }
 
 sealed interface EditorEffect {
@@ -52,9 +76,12 @@ sealed interface EditorEffect {
 class EditorViewModel(
     private val projectId: String,
     private val projects: ProjectRepository,
+    private val media: MediaRepository,
 ) : MviViewModel<EditorUiState, EditorEvent, EditorEffect>(EditorUiState()) {
 
+    /** Simulated playback, only while there is no real video. */
     private var playback: Job? = null
+    private var nextSeekId = 0
 
     init {
         viewModelScope.launch {
@@ -71,8 +98,30 @@ class EditorViewModel(
                     stillRendering = project.status == ProjectStatus.Editing,
                 )
             }
+            launch { loadVideo() }
             val suggestions = projects.getSuggestions(projectId)
             setState { copy(isLoading = false, suggestions = suggestions.map { SuggestionUi(it, applied = false) }) }
+        }
+    }
+
+    private suspend fun loadVideo() {
+        setState { copy(isVideoLoading = true) }
+        val video = try {
+            media.playbackFor(projectId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            sendEffect(EditorEffect.ShowMessage(Strings.Editor.VIDEO_LOAD_FAILED))
+            null
+        }
+        setState {
+            if (video == null) copy(isVideoLoading = false)
+            else copy(
+                isVideoLoading = false,
+                video = video,
+                // The video's own length is the truth (the edit may differ from the project's estimate).
+                durationSeconds = if (video.durationSeconds > 0) video.durationSeconds else durationSeconds,
+            )
         }
     }
 
@@ -91,7 +140,26 @@ class EditorViewModel(
                 pause()
                 sendEffect(EditorEffect.OpenExport(projectId))
             }
+            is EditorEvent.SeekTo -> seekTo(event.fraction)
+            is EditorEvent.PlayerProgress -> setState {
+                copy(
+                    positionMillis = event.positionMillis.coerceAtLeast(0),
+                    durationSeconds = if (event.durationMillis > 0) ((event.durationMillis + 500) / 1000).toInt() else durationSeconds,
+                )
+            }
+            EditorEvent.PlayerEnded -> setState { copy(isPlaying = false, positionMillis = durationSeconds * 1000L) }
+            EditorEvent.PlayerPaused -> setState { copy(isPlaying = false) }
+            EditorEvent.PlayerFailed -> {
+                setState { copy(isPlaying = false) }
+                sendEffect(EditorEffect.ShowMessage(Strings.Editor.VIDEO_PLAY_FAILED))
+            }
         }
+    }
+
+    private fun seekTo(fraction: Float) {
+        if (currentState.durationSeconds == 0) return
+        val target = (fraction.coerceIn(0f, 1f) * currentState.durationSeconds * 1000).toLong()
+        setState { copy(positionMillis = target, seek = SeekRequest(target, ++nextSeekId)) }
     }
 
     private fun apply(id: String) {
@@ -115,16 +183,22 @@ class EditorViewModel(
         }
     }
 
-    /** Simulated playback until a real player (ExoPlayer / AVPlayer) is wired in. */
     private fun play() {
         if (currentState.durationSeconds == 0) return
-        if (currentState.positionSeconds >= currentState.durationSeconds) setState { copy(positionSeconds = 0) }
+        val atEnd = currentState.positionMillis >= currentState.durationSeconds * 1000L
+        if (currentState.video != null) {
+            // A real player: it plays when isPlaying is true and reports its position back.
+            setState { copy(isPlaying = true, seek = if (atEnd) SeekRequest(0, ++nextSeekId) else seek, positionMillis = if (atEnd) 0 else positionMillis) }
+            return
+        }
+        // No video: simulate playback, one second per second.
+        if (atEnd) setState { copy(positionMillis = 0) }
         setState { copy(isPlaying = true) }
         playback?.cancel()
         playback = viewModelScope.launch {
-            while (isActive && currentState.positionSeconds < currentState.durationSeconds) {
+            while (isActive && currentState.positionMillis < currentState.durationSeconds * 1000L) {
                 delay(1000)
-                setState { copy(positionSeconds = positionSeconds + 1) }
+                setState { copy(positionMillis = positionMillis + 1000) }
             }
             setState { copy(isPlaying = false) }
         }

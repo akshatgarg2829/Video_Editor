@@ -153,4 +153,32 @@ class RemoteMediaRepositoryTest {
         val repo = repository { json(HttpStatusCode.NotFound, """{"code":"MEDIA_NOT_FOUND","message":"x"}""") }
         assertNull(repo.getMedia("med_404"))
     }
+
+    @Test
+    fun playbackLinksAreMadeAbsoluteAndMissingVideosAreNull() = runTest {
+        val repo = repository { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/projects/prj_1/playback" -> json(
+                    HttpStatusCode.OK,
+                    """{"mediaId":"med_2","url":"/api/v1/storage/media/usr_1/med_2?signature=s","contentType":"video/mp4","durationSeconds":19,"edited":true,"expiresAt":"2026-12-15T13:00:00Z"}""",
+                )
+                "/api/v1/projects/prj_s3/playback" -> json(
+                    HttpStatusCode.OK,
+                    """{"mediaId":"med_3","url":"https://bucket.example/med_3?X-Amz-Signature=x","contentType":"video/mp4","durationSeconds":5,"edited":false,"expiresAt":"2026-12-15T13:00:00Z"}""",
+                )
+                "/api/v1/projects/prj_sample/playback" -> json(HttpStatusCode.NotFound, """{"code":"NO_VIDEO","message":"This project has no video yet."}""")
+                else -> json(HttpStatusCode.InternalServerError, """{"code":"INTERNAL_ERROR","message":"Boom"}""")
+            }
+        }
+
+        val local = repo.playbackFor("prj_1")!!
+        assertEquals("http://test.local:8080/api/v1/storage/media/usr_1/med_2?signature=s", local.url)
+        assertEquals(19, local.durationSeconds)
+        assertTrue(local.edited)
+        assertEquals("Bearer access-1", requests.last().headers[HttpHeaders.Authorization])
+        assertEquals("https://bucket.example/med_3?X-Amz-Signature=x", repo.playbackFor("prj_s3")!!.url)
+        assertNull(repo.playbackFor("prj_sample"))
+        val failure = runCatching { repo.playbackFor("prj_broken") }.exceptionOrNull()
+        assertIs<ApiException>(failure)
+    }
 }

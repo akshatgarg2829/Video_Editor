@@ -66,6 +66,16 @@ enum class SessionCheck {
 enum class AuthProvider(val label: String) { Google(Strings.AuthProviders.GOOGLE), Apple(Strings.AuthProviders.APPLE) }
 
 /** A video file chosen for upload. */
+/**
+ * A video the Editor can play: [url] streams it (it works for a limited time, about an hour).
+ * [edited] is false while only the original footage exists (the AI edit isn't finished).
+ */
+data class VideoSource(
+    val url: String,
+    val durationSeconds: Int,
+    val edited: Boolean,
+)
+
 data class MediaFile(
     val id: String,
     val fileName: String,
