@@ -180,7 +180,9 @@ class UploadsApiTest {
         assertEquals(HttpStatusCode.Conflict, early.status)
         assertEquals(ErrorCodes.UPLOAD_INCOMPLETE, early.body<ApiError>().code)
 
-        client.putFile(ticket.upload.url, ByteArray(5))
+        val short = client.putFile(ticket.upload.url, ByteArray(5))
+        assertEquals(HttpStatusCode.BadRequest, short.status) // a cut-off upload isn't kept
+        assertEquals(ErrorCodes.UPLOAD_INCOMPLETE, short.body<ApiError>().code)
         assertEquals(HttpStatusCode.Conflict, client.post("/api/v1/uploads/${ticket.media.id}/complete") { bearerAuth(token) }.status)
     }
 

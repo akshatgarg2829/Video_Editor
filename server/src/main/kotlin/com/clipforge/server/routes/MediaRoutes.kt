@@ -29,7 +29,7 @@ import io.ktor.server.routing.route
  * | POST /api/v1/uploads                    | start an upload, get an upload link   | 201, 400           |
  * | POST /api/v1/uploads/{id}/complete      | confirm the file arrived              | 200, 404, 409      |
  * | GET  /api/v1/media/{id}                 | read one media file's details         | 200, 404           |
- * | PUT  /api/v1/storage/{key...}           | receive the file (local storage only) | 204, 403, 413      |
+ * | PUT  /api/v1/storage/{key...}           | receive the file (local storage only) | 204, 400, 403, 413 |
  *
  * The first three need a login. The PUT doesn't: its signed link is the permission.
  */
@@ -82,12 +82,15 @@ fun Route.mediaRoutes(mediaService: MediaService, localStorage: LocalFileStorage
                 }
                 return@put call.respond(HttpStatusCode.Forbidden, ApiError(ErrorCodes.INVALID_UPLOAD_LINK, message))
             }
-            // The link allows exactly `size` bytes: fewer is caught by /complete, more is refused here.
+            // The link allows exactly `size` bytes: more is refused, fewer (a cut-off upload) isn't kept.
             val written = localStorage.write(key, call.receiveChannel(), maxBytes = size!!)
-            if (written == null) {
-                call.respond(HttpStatusCode.PayloadTooLarge, ApiError(ErrorCodes.FILE_TOO_LARGE, "The file is bigger than announced."))
-            } else {
-                call.respond(HttpStatusCode.NoContent)
+            when (written) {
+                null -> call.respond(HttpStatusCode.PayloadTooLarge, ApiError(ErrorCodes.FILE_TOO_LARGE, "The file is bigger than announced."))
+                size -> call.respond(HttpStatusCode.NoContent)
+                else -> {
+                    localStorage.delete(key)
+                    call.respond(HttpStatusCode.BadRequest, ApiError(ErrorCodes.UPLOAD_INCOMPLETE, "The file didn't arrive completely. Please try again."))
+                }
             }
         }
     }
