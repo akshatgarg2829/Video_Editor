@@ -82,11 +82,13 @@ data class JobDto(
     val progress: Int,
     val error: String? = null,
     val outputMediaId: String? = null,
+    /** Length of the edited video, once it's done. */
+    val outputDurationSeconds: Int? = null,
     val createdAt: String,
     val updatedAt: String,
 )
 
-fun EditJob.toDto() = JobDto(
+fun EditJob.toDto(outputDurationSeconds: Int? = null) = JobDto(
     id = id,
     projectId = projectId,
     mediaId = mediaId,
@@ -95,6 +97,7 @@ fun EditJob.toDto() = JobDto(
     progress = progress,
     error = error,
     outputMediaId = outputMediaId,
+    outputDurationSeconds = outputDurationSeconds,
     createdAt = createdAt.toString(),
     updatedAt = updatedAt.toString(),
 )

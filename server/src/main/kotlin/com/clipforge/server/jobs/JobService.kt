@@ -66,7 +66,11 @@ class JobService(
         return CreateJobResult.Success(job.toDto())
     }
 
-    suspend fun get(userId: String, id: String): JobDto? = jobs.find(userId, id)?.toDto()
+    suspend fun get(userId: String, id: String): JobDto? {
+        val job = jobs.find(userId, id) ?: return null
+        val output = job.outputMediaId?.let { media.find(userId, it) }
+        return job.toDto(outputDurationSeconds = output?.durationSeconds)
+    }
 
     companion object {
         const val MAX_BRIEF_LENGTH = 2000

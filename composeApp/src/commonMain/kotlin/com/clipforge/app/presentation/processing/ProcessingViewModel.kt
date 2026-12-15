@@ -85,8 +85,9 @@ class ProcessingViewModel(
                 projectId = projectId,
                 title = projectTitle,
                 subtitle = Strings.Processing.subtitle(settings.type.shortLabel, settings.aspectRatio.label, output),
-                minutesLeft = if (isComplete) 0 else ceil((1f - progress) * TOTAL_MINUTES).toInt().coerceAtLeast(1),
+                minutesLeft = if (isFinished) 0 else ceil((1f - progress) * TOTAL_MINUTES).toInt().coerceAtLeast(1),
                 steps = stepsFor(progress),
+                error = error,
             )
         }
     }

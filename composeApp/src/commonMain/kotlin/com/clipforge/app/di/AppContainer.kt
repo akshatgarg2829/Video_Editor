@@ -1,11 +1,12 @@
 package com.clipforge.app.di
 
-import com.clipforge.app.data.fake.FakeEditJobRepository
 import com.clipforge.app.data.fake.FakeExportRepository
 import com.clipforge.app.data.fake.FakeReportRepository
 import com.clipforge.app.data.fake.InMemorySettingsRepository
 import com.clipforge.app.data.remote.AuthApi
 import com.clipforge.app.data.remote.HttpClientFactory
+import com.clipforge.app.data.remote.JobsApi
+import com.clipforge.app.data.remote.RemoteEditJobRepository
 import com.clipforge.app.data.remote.MediaApi
 import com.clipforge.app.data.remote.RemoteMediaRepository
 import com.clipforge.app.data.remote.VideoFileReader
@@ -61,7 +62,9 @@ class AppContainer(
     val mediaRepository: MediaRepository by lazy {
         RemoteMediaRepository(MediaApi(httpClient, tokenRefresher, apiBaseUrl), videoFileReader)
     }
-    val editJobRepository: EditJobRepository by lazy { FakeEditJobRepository(projectRepository, appScope) }
+    val editJobRepository: EditJobRepository by lazy {
+        RemoteEditJobRepository(JobsApi(httpClient, tokenRefresher), projectRepository, appScope)
+    }
     val exportRepository: ExportRepository by lazy { FakeExportRepository(projectRepository) }
     val reportRepository: ReportRepository by lazy { FakeReportRepository() }
     val settingsRepository: SettingsRepository by lazy { InMemorySettingsRepository() }

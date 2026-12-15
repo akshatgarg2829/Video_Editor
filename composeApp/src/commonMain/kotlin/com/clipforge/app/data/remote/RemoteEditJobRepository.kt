@@ -1,0 +1,112 @@
+package com.clipforge.app.data.remote
+
+import com.clipforge.app.domain.model.AiTool
+import com.clipforge.app.domain.model.EditJob
+import com.clipforge.app.domain.model.EditSettings
+import com.clipforge.app.domain.model.Project
+import com.clipforge.app.domain.model.ProjectStatus
+import com.clipforge.app.domain.repository.EditJobRepository
+import com.clipforge.app.domain.repository.ProjectRepository
+import com.clipforge.app.strings.Strings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.launch
+
+/**
+ * The real [EditJobRepository]: the server does the editing, the app follows along.
+ *
+ * Starting an edit sends `POST /jobs`. Then the app asks `GET /jobs/{id}` every [pollMillis]
+ * ("polling") until the job is done or failed. The polling runs in [scope], which lives as long
+ * as the app, so the Dashboard keeps updating even after you leave the Processing screen.
+ * Each answer also updates the project on the phone (its progress bar, and Ready at the end).
+ *
+ * Polling is the simplest way to follow a slow job. Later, the server could push updates
+ * instead (WebSockets or push notifications).
+ */
+class RemoteEditJobRepository(
+    private val api: JobsApi,
+    private val projects: ProjectRepository,
+    private val scope: CoroutineScope,
+    private val pollMillis: Long = 1_000,
+) : EditJobRepository {
+
+    /** Jobs started on this phone, as the screens see them. */
+    private val jobs = mutableMapOf<String, MutableStateFlow<EditJob>>()
+
+    override suspend fun startJob(project: Project, mediaId: String, settings: EditSettings): String {
+        val dto = api.create(
+            CreateJobRequestDto(
+                projectId = project.id,
+                mediaId = mediaId,
+                aspectRatio = settings.aspectRatio.apiValue,
+                targetSeconds = settings.targetLength.seconds,
+                removeSilences = AiTool.RemoveSilences in settings.tools,
+                brief = settings.brief.trim(),
+            ),
+        )
+        val state = MutableStateFlow(EditJob(dto.id, project.id, project.title, settings, project.sourceDurationSeconds, 0f))
+        jobs[dto.id] = state
+        scope.launch { follow(dto.id, state) }
+        return dto.id
+    }
+
+    /** Emits each update and completes once the job is done or failed. */
+    override fun observeJob(jobId: String): Flow<EditJob> {
+        val state = jobs[jobId] ?: return flow { throw IllegalStateException(Strings.Errors.JOB_LOST) }
+        return state.transformWhile { job ->
+            emit(job)
+            !job.isFinished
+        }
+    }
+
+    private suspend fun follow(jobId: String, state: MutableStateFlow<EditJob>) {
+        while (!state.value.isFinished) {
+            delay(pollMillis)
+            val dto = try {
+                api.get(jobId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException.Http) {
+                if (e.status == 404 || e.status == 401) {
+                    state.value = state.value.copy(error = e.message ?: Strings.Errors.JOB_LOST)
+                }
+                continue
+            } catch (e: ApiException) {
+                continue // no connection for a moment: ask again next time
+            }
+            val job = state.value.copy(
+                progress = dto.progress.coerceIn(0, 100) / 100f,
+                error = if (dto.status == "failed") dto.error ?: Strings.Errors.JOB_FAILED else null,
+            )
+            state.value = job
+            updateProject(job, dto)
+        }
+    }
+
+    /** Mirrors the job on the project, so the Dashboard and Projects screens show it. */
+    private suspend fun updateProject(job: EditJob, dto: JobDto) {
+        val project = projects.getProject(job.projectId) ?: return
+        val updated = when {
+            job.isComplete -> project.copy(
+                status = ProjectStatus.Ready,
+                progressPercent = 100,
+                durationSeconds = dto.outputDurationSeconds ?: project.durationSeconds,
+                updatedLabel = Strings.Common.JUST_NOW,
+            )
+            job.isFailed -> project.copy(status = ProjectStatus.Draft, progressPercent = 0)
+            else -> project.copy(status = ProjectStatus.Editing, progressPercent = (job.progress * 100).toInt())
+        }
+        try {
+            projects.updateProject(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The server already has the right status; the list catches up on its next refresh.
+        }
+    }
+}

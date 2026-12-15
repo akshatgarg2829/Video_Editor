@@ -249,12 +249,26 @@ class ProcessingViewModelTest {
 
     @Test fun stepStatesFollowProgress() {
         val steps = ProcessingViewModel.stepsFor(0.4f)
-        assertEquals(listOf(StepStatus.Done, StepStatus.Done, StepStatus.Active, StepStatus.Pending, StepStatus.Pending, StepStatus.Pending), steps.map { it.status })
-        // Highlights runs 0.28 → 0.50, so 0.40 is ~54% of the way.
-        assertEquals(54, steps[2].percent)
+        assertEquals(listOf(StepStatus.Done, StepStatus.Done, StepStatus.Done, StepStatus.Active, StepStatus.Pending), steps.map { it.status })
+        // Rendering runs 0.30 → 0.97, so 0.40 is ~14% of the way.
+        assertEquals(14, steps[3].percent)
         assertTrue(ProcessingViewModel.stepsFor(1f).all { it.status == StepStatus.Done })
         assertEquals(StepStatus.Active, ProcessingViewModel.stepsFor(0f).first().status)
         assertEquals(JobStage.entries.size, steps.size)
+    }
+
+    @Test fun aFailedJobShowsWhy() = runTest {
+        val failing = object : com.clipforge.app.domain.repository.EditJobRepository {
+            override suspend fun startJob(project: com.clipforge.app.domain.model.Project, mediaId: String, settings: com.clipforge.app.domain.model.EditSettings) = "job_1"
+            override fun observeJob(jobId: String) = kotlinx.coroutines.flow.flowOf(
+                com.clipforge.app.domain.model.EditJob("job_1", "prj_1", "Raw", DefaultEditSettingsUseCase()(EditType.Gaming), 60, 0.2f, error = "This file has no video in it."),
+            )
+        }
+        val vm = ProcessingViewModel("job_1", failing)
+        advanceUntilIdle()
+        assertEquals("This file has no video in it.", vm.state.value.error)
+        assertFalse(vm.state.value.isDone)
+        assertEquals(0, vm.state.value.minutesLeft)
     }
 
     @Test fun followsJobUntilDoneThenOpensEditor() = runTest {

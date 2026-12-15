@@ -130,6 +130,7 @@ class FfmpegVideoProcessor(
         } catch (e: IOException) {
             throw VideoProcessingException("The video tools (FFmpeg) aren't installed on the server.", e)
         }
+        LiveProcesses.add(process)
         val tail = ArrayDeque<String>()
         try {
             process.inputStream.bufferedReader().useLines { lines ->
@@ -150,6 +151,24 @@ class FfmpegVideoProcessor(
             throw e
         } finally {
             if (process.isAlive) process.destroyForcibly()
+            LiveProcesses.remove(process)
         }
     }
+}
+
+/**
+ * The FFmpeg processes running right now. If the server is stopped mid-edit
+ * (Ctrl+C, or the operating system asks it to stop), a JVM shutdown hook kills
+ * them, so no FFmpeg keeps running on its own. The job itself is picked up
+ * again on the next start (see JobWorker.start).
+ */
+private object LiveProcesses {
+    private val processes = java.util.concurrent.ConcurrentHashMap.newKeySet<Process>()
+
+    init {
+        Runtime.getRuntime().addShutdownHook(Thread { processes.forEach { it.destroyForcibly() } })
+    }
+
+    fun add(process: Process) { processes.add(process) }
+    fun remove(process: Process) { processes.remove(process) }
 }

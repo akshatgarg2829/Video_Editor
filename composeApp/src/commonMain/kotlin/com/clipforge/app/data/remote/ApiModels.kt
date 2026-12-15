@@ -123,6 +123,33 @@ data class CreateUploadResponseDto(
     val upload: UploadTicketDto,
 )
 
+/** Body of `POST /api/v1/jobs`: start an AI edit of an uploaded video. */
+@Serializable
+data class CreateJobRequestDto(
+    val projectId: String,
+    val mediaId: String,
+    val aspectRatio: String,
+    val targetSeconds: Int? = null,
+    val removeSilences: Boolean,
+    val brief: String,
+)
+
+/**
+ * An AI edit as the server reports it. `status`: queued, running, done or failed.
+ * `progress` is 0–100; `stage` names the current step (e.g. "finding_silences").
+ */
+@Serializable
+data class JobDto(
+    val id: String,
+    val projectId: String,
+    val status: String,
+    val stage: String,
+    val progress: Int,
+    val error: String? = null,
+    val outputMediaId: String? = null,
+    val outputDurationSeconds: Int? = null,
+)
+
 /** The server's single error shape, e.g. `{"code":"INVALID_CREDENTIALS","message":"..."}`. */
 @Serializable
 data class ApiErrorDto(
@@ -144,6 +171,8 @@ object ApiErrorCodes {
     const val UPLOAD_INCOMPLETE = "UPLOAD_INCOMPLETE"
     const val INVALID_UPLOAD_LINK = "INVALID_UPLOAD_LINK"
     const val FILE_TOO_LARGE = "FILE_TOO_LARGE"
+    const val JOB_NOT_FOUND = "JOB_NOT_FOUND"
+    const val MEDIA_NOT_READY = "MEDIA_NOT_READY"
 }
 
 /** Converts the API's user into the app's own domain model. */

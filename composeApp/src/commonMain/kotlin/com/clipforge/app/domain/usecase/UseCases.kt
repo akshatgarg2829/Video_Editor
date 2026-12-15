@@ -193,7 +193,13 @@ class StartAiEditUseCase(
         } catch (e: Exception) {
             return StartEditResult.Failed(e.message ?: Strings.Errors.PROJECT_CREATE_FAILED)
         }
-        val jobId = jobs.startJob(project, settings)
+        val jobId = try {
+            jobs.startJob(project, media.id, settings)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return StartEditResult.Failed(e.message ?: Strings.Errors.JOB_FAILED)
+        }
         return StartEditResult.Started(jobId, project.id)
     }
 

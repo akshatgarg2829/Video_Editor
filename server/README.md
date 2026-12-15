@@ -304,6 +304,64 @@ S3_SECRET_KEY=minioadmin
 ```
 For a phone uploading to MinIO on your computer, also run `adb reverse tcp:9000 tcp:9000`.
 
+## AI edit jobs
+
+Starting an AI edit creates a **job**. The job waits in the `edit_jobs` table until a background
+worker inside this server picks it up and edits the video with **FFmpeg**:
+
+| Stage (`stage`) | Progress | What happens |
+|---|---|---|
+| `analysing` | 0–5 % | Download the footage to a temp folder, read its length with `ffprobe` |
+| `finding_silences` | 5–25 % | `silencedetect` finds every pause longer than 0.7 s (quieter than −35 dB) |
+| `cutting` | 25–30 % | Plan the cuts: keep the talking parts (`video/EditPlan.kt`), trim to the target length |
+| `rendering` | 30–97 % | One FFmpeg run cuts, joins, reframes to 16:9 / 9:16 / 1:1 and encodes H.264 + AAC |
+| `saving` | 97–100 % | Store the result as a new video (`media` row, `<name>_edit.mp4`), set the project to Ready |
+
+Because progress is saved in the database, it survives the app being closed. If the server stops
+mid-edit, the job goes back to the queue on the next start and runs again from the beginning.
+
+### Install FFmpeg (once)
+
+**Windows:**
+1. Download a build from https://www.gyan.dev/ffmpeg/builds/: **ffmpeg-release-essentials.zip**.
+2. Unzip it to `C:\ffmpeg` (so that `C:\ffmpeg\bin\ffmpeg.exe` exists).
+3. Add `C:\ffmpeg\bin` to **Path**: Start → "Edit the system environment variables" →
+   Environment Variables → *User variables* → Path → Edit → New → `C:\ffmpeg\bin` → OK.
+4. **Restart Android Studio**, then check in its Terminal: `ffmpeg -version`.
+
+If you'd rather not change Path, set `FFMPEG_PATH=C:\ffmpeg\bin\ffmpeg.exe` and
+`FFPROBE_PATH=C:\ffmpeg\bin\ffprobe.exe` in the run configuration instead.
+Without FFmpeg the server still starts; jobs fail with "The video tools (FFmpeg) aren't installed on the server."
+
+**Mac:** `brew install ffmpeg`. **Linux:** `sudo apt install ffmpeg`.
+
+### Try it with curl
+
+After uploading a video (above) and creating a project:
+```bash
+curl -s -X POST localhost:8080/api/v1/jobs -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"projectId":"<project id>","mediaId":"<media id>","aspectRatio":"portrait","targetSeconds":60,"removeSilences":true}'
+```
+```bash
+curl -s localhost:8080/api/v1/jobs/<job id> -H "Authorization: Bearer $TOKEN"
+```
+Repeat the second command to watch `stage` and `progress` change. When `status` is `done`,
+`outputMediaId` is the edited video, saved under `uploads/media/<user id>/`.
+
+| Answer | When |
+|---|---|
+| `201 Created` | Job queued |
+| `400 VALIDATION_FAILED` | Brief over 2000 characters, or `targetSeconds` not between 5 and 43200 |
+| `404 PROJECT_NOT_FOUND` / `MEDIA_NOT_FOUND` / `JOB_NOT_FOUND` | Doesn't exist, or belongs to someone else |
+| `409 MEDIA_NOT_READY` | The upload hasn't been completed yet |
+
+In psql:
+```sql
+SELECT id, status, stage, progress, error FROM edit_jobs ORDER BY created_at DESC;
+```
+
+The prompt (`brief`) is stored but not used yet: captions, music, highlights and B-roll need AI
+models and come in later steps. Only one job runs at a time.
+
 ## Files
 
 | File | What it does |
@@ -338,6 +396,14 @@ For a phone uploading to MinIO on your computer, also run `adb reverse tcp:9000 
 | `storage/FileStorage.kt` | The storage interface: make an upload link, check a file's size, delete |
 | `storage/LocalFileStorage.kt` | Files in a folder on this computer, with HMAC-signed links |
 | `storage/S3FileStorage.kt` | Files in an S3 bucket, with AWS presigned links |
+| `routes/JobRoutes.kt` | `POST /jobs` and `GET /jobs/{id}` |
+| `jobs/JobModels.kt` | `EditJob`, its status and stages, and the JSON shapes |
+| `jobs/JobService.kt` | Job rules: checks the project and video, queues the job |
+| `jobs/JobRepository.kt` | The `edit_jobs` table: create, claim the next job, save progress, finish |
+| `jobs/JobWorker.kt` | The background worker: download, edit, save the result, update the project |
+| `video/VideoProcessor.kt` | The interface for "edit this video" (a fake one is used in tests) |
+| `video/FfmpegVideoProcessor.kt` | Runs `ffprobe` and `ffmpeg`, reads their progress |
+| `video/EditPlan.kt` | Pure Kotlin: which parts to keep, output size, the FFmpeg filter text |
 | `plugins/*.kt` | JSON, request logging, error pages, rate limiting |
 
 ## Key ideas, briefly
@@ -375,6 +441,8 @@ For a phone uploading to MinIO on your computer, also run `adb reverse tcp:9000 
 | `UPLOAD_DIR` / `UPLOAD_SIGNING_SECRET` | `uploads` / derived from `JWT_SECRET` | Local storage folder and the secret that signs its links |
 | `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` | none / `us-east-1` / `clipforge-uploads` | Where the bucket is (no endpoint = Amazon S3) |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | required with `STORAGE=s3` | Bucket login. Keep them secret |
+| `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe` (found on Path) | Where the video tools are |
+| `JOB_WORK_DIR` | the system temp folder + `clipforge-jobs` | Where jobs keep temporary files while editing |
 
 In Android Studio, set these in the run configuration: **Run → Edit Configurations → ApplicationKt →
 Environment variables**.
@@ -405,7 +473,9 @@ setting when we connect it.
 
 ## Not done yet (next lessons)
 
-1. AI edit jobs: a job table and workers, so progress is real and survives restarts.
+1. Captions (speech-to-text), and using the prompt to plan the edit with an AI model.
+2. Streaming the edited video to the app's player.
+3. More than one worker, for many users at once.
 
 ## Troubleshooting
 

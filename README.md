@@ -11,7 +11,7 @@ login → dashboard → upload → AI settings → AI processing → editor → 
 The backend is simulated by in-memory fake repositories (with realistic delays), so every button works; swapping in the real API later only touches `data/` and `di/`.
 
 Login uses the real API in `server/`, so start the server first (`./gradlew :server:run`), then log in with
-`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). Projects (Dashboard and Projects screens, and every new AI edit) are saved on the server too. Videos you pick on the New Project screen are really uploaded to the server. AI editing progress, reports and export still run on sample data. See "Connecting the app to the server" below.
+`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). Projects (Dashboard and Projects screens, and every new AI edit) are saved on the server too. Videos you pick on the New Project screen are really uploaded to the server. "Generate AI edit" starts a real job on the server: it removes silences, reframes and trims the video with FFmpeg, and the Processing screen shows the server's real progress (FFmpeg must be installed on the computer running the server; see "AI edit jobs" in `server/README.md`). Captions, music, the editor preview, reports and export still run on sample data. See "Connecting the app to the server" below.
 
 | # | Screen | ViewModel | UI |
 |---|--------|-----------|----|
@@ -161,6 +161,11 @@ Which address to use:
 Android only allows plain `http://` to the local addresses listed in `network_security_config.xml`.
 On iOS, add `NSAppTransportSecurity → NSAllowsLocalNetworking = YES` to the Info.plist when the Xcode project is created.
 
+AI edits: "Generate AI edit" calls `POST /api/v1/jobs`. The app then asks `GET /api/v1/jobs/{id}`
+every second and moves the Processing screen and the project's progress along. The edit runs on the
+server, so closing the app doesn't stop it; the project shows Ready when it's done.
+(`data/remote/JobsApi.kt`, `data/remote/RemoteEditJobRepository.kt`.)
+
 Staying logged in: the app opens straight to the Dashboard when a login is saved, then asks
 `/auth/me` in the background. The access token lasts 1 hour; when it has expired, the app quietly
 gets a new one with the refresh token and repeats the request. Only when the refresh token has expired
@@ -175,7 +180,7 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 ## Next steps
 
 2. **Upload, part 2:** keep uploading in the background (WorkManager), resume after a lost connection, and the iOS picker (PHPicker).
-3. **AI editing pipeline (server side):** transcription, highlight detection, silence and filler cuts, captions, music, then rendering with FFmpeg.
+3. **AI editing, part 2:** captions from speech-to-text, highlight detection, music, and an AI model that plans the edit from the prompt. (Silence removal, reframing, trimming and rendering with FFmpeg are done.)
 4. **Playback:** a real video player (ExoPlayer/Media3 on Android, AVPlayer on iOS).
 5. **Publishing:** YouTube Data API and Instagram Graph API.
 

@@ -125,12 +125,11 @@ object Strings {
     }
 
     object JobStages {
-        const val ANALYSING = "Uploading & analysing footage"
-        const val TRANSCRIBING = "Transcribing speech"
-        const val HIGHLIGHTS = "Finding highlights & best moments"
-        const val CUTTING = "Cutting silences & dead time"
-        const val POLISHING = "Captions, music & FX"
-        const val RENDERING = "Rendering 1080p"
+        const val ANALYSING = "Analysing footage"
+        const val FINDING_SILENCES = "Finding silences & dead time"
+        const val CUTTING = "Planning the cuts"
+        const val RENDERING = "Cutting, reframing & rendering"
+        const val SAVING = "Saving your edit"
     }
 
     object VideoQualities {
@@ -180,6 +179,7 @@ object Strings {
         const val PROJECT_CREATE_FAILED = "Couldn't create the project. Try again."
         const val EXPORT_FAILED = "Export failed. Try again."
         const val JOB_LOST = "Lost track of this edit."
+        const val JOB_FAILED = "The edit failed. Please try again."
         const val SERVER_UNREACHABLE = "Can't reach the server. Check your connection and that the server is running."
         const val TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a minute and try again."
         const val SERVER_ERROR = "Something went wrong on our side. Please try again."

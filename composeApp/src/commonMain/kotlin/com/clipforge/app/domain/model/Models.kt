@@ -131,13 +131,13 @@ data class EditSettings(
 
 // ----------------------------------------------------------------- AI edit job
 
+/** The steps of an AI edit, with the share of the total progress each one ends at (same as the server's). */
 enum class JobStage(val label: String, val endsAt: Float) {
-    Analysing(Strings.JobStages.ANALYSING, 0.12f),
-    Transcribing(Strings.JobStages.TRANSCRIBING, 0.28f),
-    Highlights(Strings.JobStages.HIGHLIGHTS, 0.50f),
-    Cutting(Strings.JobStages.CUTTING, 0.66f),
-    Polishing(Strings.JobStages.POLISHING, 0.86f),
-    Rendering(Strings.JobStages.RENDERING, 1.00f),
+    Analysing(Strings.JobStages.ANALYSING, 0.05f),
+    FindingSilences(Strings.JobStages.FINDING_SILENCES, 0.25f),
+    Cutting(Strings.JobStages.CUTTING, 0.30f),
+    Rendering(Strings.JobStages.RENDERING, 0.97f),
+    Saving(Strings.JobStages.SAVING, 1.00f),
     ;
 
     val startsAt: Float get() = if (ordinal == 0) 0f else entries[ordinal - 1].endsAt
@@ -151,8 +151,12 @@ data class EditJob(
     val sourceDurationSeconds: Int,
     /** 0f..1f */
     val progress: Float,
+    /** Why the edit failed, or null while it's running or once it's done. */
+    val error: String? = null,
 ) {
-    val isComplete: Boolean get() = progress >= 1f
+    val isComplete: Boolean get() = error == null && progress >= 1f
+    val isFailed: Boolean get() = error != null
+    val isFinished: Boolean get() = isComplete || isFailed
 }
 
 // ----------------------------------------------------------------- Editor

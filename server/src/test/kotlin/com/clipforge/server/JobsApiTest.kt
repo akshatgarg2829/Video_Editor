@@ -146,6 +146,7 @@ class JobsApiTest {
         assertEquals(JobStatus.Done, done.status)
         assertEquals(JobStage.Done, done.stage)
         assertEquals(100, done.progress)
+        assertEquals(7, done.outputDurationSeconds)
         assertEquals(EditRequest(AspectRatio.Portrait, 60, true), processor.requests.single())
 
         val output = client.get("/api/v1/media/${done.outputMediaId}") { bearerAuth(token) }.body<MediaDto>()

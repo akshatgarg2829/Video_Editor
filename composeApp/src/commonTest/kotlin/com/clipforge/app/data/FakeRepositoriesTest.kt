@@ -92,7 +92,7 @@ class FakeEditJobRepositoryTest {
     @Test fun jobRunsToCompletionAndUpdatesProject() = runTest {
         val projects = InMemoryProjectRepository(listOf(project("1", status = ProjectStatus.Editing)), latencyMs = 0)
         val jobs = FakeEditJobRepository(projects, backgroundScope, tickMs = 100, step = 0.25f)
-        val id = jobs.startJob(projects.getProject("1")!!, DefaultEditSettingsUseCase()(EditType.Gaming))
+        val id = jobs.startJob(projects.getProject("1")!!, "med_1", DefaultEditSettingsUseCase()(EditType.Gaming))
 
         val progress = jobs.observeJob(id).toList().map { it.progress }
         assertEquals(listOf(0f, 0.25f, 0.5f, 0.75f, 1f), progress)
@@ -106,7 +106,7 @@ class FakeEditJobRepositoryTest {
     @Test fun jobKeepsRunningWithoutObservers() = runTest {
         val projects = InMemoryProjectRepository(listOf(project("1", status = ProjectStatus.Editing)), latencyMs = 0)
         val jobs = FakeEditJobRepository(projects, backgroundScope, tickMs = 100, step = 0.5f)
-        jobs.startJob(projects.getProject("1")!!, DefaultEditSettingsUseCase()(EditType.Gaming))
+        jobs.startJob(projects.getProject("1")!!, "med_1", DefaultEditSettingsUseCase()(EditType.Gaming))
         // Jobs run in backgroundScope, which advanceUntilIdle() doesn't wait for: move the clock instead.
         advanceTimeBy(1_000)
         assertEquals(ProjectStatus.Ready, projects.getProject("1")!!.status)

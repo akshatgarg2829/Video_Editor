@@ -55,8 +55,8 @@ interface MediaRepository {
 }
 
 interface EditJobRepository {
-    /** Starts an AI edit for [project] and returns the job id. */
-    suspend fun startJob(project: Project, settings: EditSettings): String
+    /** Starts an AI edit of the uploaded video [mediaId] for [project] and returns the job id. */
+    suspend fun startJob(project: Project, mediaId: String, settings: EditSettings): String
     fun observeJob(jobId: String): Flow<EditJob>
 }
 

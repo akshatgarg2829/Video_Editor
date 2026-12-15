@@ -70,6 +70,8 @@ internal fun apiErrorMessage(status: Int, error: ApiErrorDto?): String = when {
     status == 401 -> Strings.Errors.WRONG_CREDENTIALS
     error?.code == ApiErrorCodes.PROJECT_NOT_FOUND -> Strings.Errors.PROJECT_GONE
     error?.code == ApiErrorCodes.MEDIA_NOT_FOUND -> Strings.Errors.MEDIA_GONE
+    error?.code == ApiErrorCodes.JOB_NOT_FOUND -> Strings.Errors.JOB_LOST
+    error?.code == ApiErrorCodes.MEDIA_NOT_READY -> Strings.Errors.UPLOAD_INCOMPLETE
     error?.code == ApiErrorCodes.UPLOAD_INCOMPLETE -> Strings.Errors.UPLOAD_INCOMPLETE
     error?.code == ApiErrorCodes.INVALID_UPLOAD_LINK -> Strings.Errors.UPLOAD_LINK_EXPIRED
     error?.code == ApiErrorCodes.FILE_TOO_LARGE || status == 413 -> Strings.Errors.FILE_TOO_LARGE
