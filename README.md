@@ -11,7 +11,7 @@ login → dashboard → upload → AI settings → AI processing → editor → 
 The backend is simulated by in-memory fake repositories (with realistic delays), so every button works; swapping in the real API later only touches `data/` and `di/`.
 
 Login uses the real API in `server/`, so start the server first (`./gradlew :server:run`), then log in with
-`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). Projects (Dashboard and Projects screens, and every new AI edit) are saved on the server too. Upload, AI editing progress, reports and export still run on sample data. See "Connecting the app to the server" below.
+`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). Projects (Dashboard and Projects screens, and every new AI edit) are saved on the server too. Videos you pick on the New Project screen are really uploaded to the server. AI editing progress, reports and export still run on sample data. See "Connecting the app to the server" below.
 
 | # | Screen | ViewModel | UI |
 |---|--------|-----------|----|
@@ -138,6 +138,17 @@ LoginViewModel → LoginUseCase → AuthRepository (interface)
   (Android Keystore key, AES-GCM) and `KeychainSessionStore` (iOS Keychain).
 - `HttpClientFactory.kt` adds `Authorization: Bearer <token>` to every request once logged in.
 - `ApiModels.kt`: the JSON shapes, matching the server's.
+- `MediaApi.kt` + `RemoteMediaRepository.kt`: video upload in three steps: ask the server for an upload
+  link (`POST /uploads`), stream the file to that link with progress (no login token: the link's
+  signature is the permission; marked with `SkipAuth`), then confirm (`POST /uploads/{id}/complete`).
+  Failures become `UploadState.Failed` with a message, and the screen offers "Try again".
+- `VideoFileReader.kt`: opens a picked video as a stream. `AndroidVideoFileReader` reads `content://` URIs.
+- `platform/Platform.kt` → `rememberVideoPicker`: the system picker. Android uses the Photo Picker
+  (Gallery, no storage permission needed) or the Files app (Files). iOS shows "not available yet" for now.
+
+Uploading from a real phone: the phone sends the video to the same address as the API, so the
+`adb reverse tcp:8080 tcp:8080` command covers it. The server keeps files in `server/uploads/`
+(see "Uploading videos" in `server/README.md`, including S3/MinIO storage).
 
 Which address to use:
 
@@ -159,11 +170,11 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 ## Design
 
 - Theme: dark "creator studio", violet → pink brand gradient. Tokens live in `ui/theme/Color.kt` and match the clickable prototype. Every text color meets WCAG AA contrast on its background (ratios are listed in that file).
-- Font: the design uses **Plus Jakarta Sans**. The app currently uses the system font; to switch, add the font files under `composeApp/src/commonMain/composeResources/font/` and update `ui/theme/Theme.kt`.
+- Font: **Plus Jakarta Sans** (in `composeApp/src/commonMain/composeResources/font/`, OFL licence in `composeApp/PLUS_JAKARTA_SANS_OFL.txt`), set up in `ui/theme/Theme.kt`.
 
 ## Next steps
 
-2. **Video upload:** a platform picker (Android Photo Picker, iOS PHPicker) via `expect`/`actual`, plus resumable uploads.
+2. **Upload, part 2:** keep uploading in the background (WorkManager), resume after a lost connection, and the iOS picker (PHPicker).
 3. **AI editing pipeline (server side):** transcription, highlight detection, silence and filler cuts, captions, music, then rendering with FFmpeg.
 4. **Playback:** a real video player (ExoPlayer/Media3 on Android, AVPlayer on iOS).
 5. **Publishing:** YouTube Data API and Instagram Graph API.

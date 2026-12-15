@@ -8,6 +8,7 @@ import com.clipforge.app.domain.model.EditSettings
 import com.clipforge.app.domain.model.ExportResult
 import com.clipforge.app.domain.model.ExportSettings
 import com.clipforge.app.domain.model.MediaFile
+import com.clipforge.app.domain.model.PickedVideo
 import com.clipforge.app.domain.model.Plan
 import com.clipforge.app.domain.model.Preferences
 import com.clipforge.app.domain.model.Project
@@ -127,23 +128,26 @@ class InMemoryProjectRepository(
     }
 }
 
+/** Pretends to upload. Used by tests; the app uses [com.clipforge.app.data.remote.RemoteMediaRepository]. */
 class FakeMediaRepository(
-    private val sample: MediaFile = SampleData.pickedVideo,
     private val chunkBytes: Long = 60_000_000,
     private val chunkDelayMs: Long = 50,
+    /** When set, uploads fail with this message after the first chunk. */
+    var failWith: String? = null,
 ) : MediaRepository {
     private val known = mutableMapOf<String, MediaFile>()
+    private var nextId = 1
 
-    override suspend fun pickVideo(): MediaFile = sample.also { known[it.id] = it }
-
-    override fun upload(file: MediaFile): Flow<UploadState> = flow {
-        known[file.id] = file
+    override fun upload(video: PickedVideo): Flow<UploadState> = flow {
         var sent = 0L
-        while (sent < file.sizeBytes) {
-            emit(UploadState.InProgress(file, sent))
+        while (sent < video.sizeBytes) {
+            emit(UploadState.InProgress(video, sent))
             delay(chunkDelayMs)
-            sent = (sent + chunkBytes).coerceAtMost(file.sizeBytes)
+            failWith?.let { emit(UploadState.Failed(video, it)); return@flow }
+            sent = (sent + chunkBytes).coerceAtMost(video.sizeBytes)
         }
+        val file = MediaFile("med_${nextId++}", video.fileName, video.sizeBytes, video.durationSeconds)
+        known[file.id] = file
         emit(UploadState.Done(file))
     }
 

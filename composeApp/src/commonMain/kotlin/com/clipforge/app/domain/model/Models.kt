@@ -73,11 +73,27 @@ data class MediaFile(
     val durationSeconds: Int,
 )
 
+/**
+ * A video the user chose on the phone, before it's uploaded.
+ *
+ * [uri] is the platform's address for the file (Android: a `content://` URI from the picker).
+ * The app never copies the file: it reads it straight from there while uploading.
+ */
+data class PickedVideo(
+    val uri: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val durationSeconds: Int,
+)
+
 sealed interface UploadState {
-    data class InProgress(val file: MediaFile, val uploadedBytes: Long) : UploadState {
-        val fraction: Float get() = if (file.sizeBytes == 0L) 0f else uploadedBytes.toFloat() / file.sizeBytes
+    data class InProgress(val video: PickedVideo, val uploadedBytes: Long) : UploadState {
+        val fraction: Float get() = if (video.sizeBytes == 0L) 0f else uploadedBytes.toFloat() / video.sizeBytes
     }
+    /** Uploaded and confirmed by the server: [file] has the server's media id. */
     data class Done(val file: MediaFile) : UploadState
+    data class Failed(val video: PickedVideo, val message: String) : UploadState
 }
 
 // ----------------------------------------------------------------- AI edit settings

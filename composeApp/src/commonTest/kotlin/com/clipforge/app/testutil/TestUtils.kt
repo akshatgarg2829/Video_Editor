@@ -33,3 +33,6 @@ fun project(
 ) = Project(id, title, type, status, duration, source, "Just now", aspectRatio = AspectRatio.Landscape)
 
 val sampleMedia = MediaFile("m1", "gameplay_raw_0412.mp4", 2_400_000_000, 2526)
+
+/** The video "picked" in tests (2.4 GB, 42:06). */
+val sampleVideo = com.clipforge.app.data.sample.SampleData.pickedVideo

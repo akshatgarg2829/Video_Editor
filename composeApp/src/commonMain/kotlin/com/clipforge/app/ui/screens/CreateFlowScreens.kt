@@ -108,6 +108,9 @@ import com.clipforge.app.ui.theme.CfColors
 import com.clipforge.app.ui.theme.color
 import com.clipforge.app.ui.theme.icon
 import com.clipforge.app.ui.theme.thumbnailColors
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.TextButton
+import com.clipforge.app.platform.rememberVideoPicker
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- New project
@@ -116,8 +119,15 @@ import kotlinx.coroutines.launch
 fun NewProjectRoute(viewModel: NewProjectViewModel, onBack: () -> Unit, onContinue: (EditType, String) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
+    val scope = rememberCoroutineScope()
+    // The system picker; its answer goes back to the ViewModel as an event.
+    val picker = rememberVideoPicker(
+        onResult = { video -> viewModel.onEvent(NewProjectEvent.VideoPicked(video)) },
+        onUnavailable = { scope.launch { snackbar.showSnackbar(Strings.NewProject.PICKER_UNAVAILABLE) } },
+    )
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
+            is NewProjectEffect.LaunchPicker -> picker.launch(fromFiles = effect.source == UploadSource.Files)
             is NewProjectEffect.OpenAiSettings -> onContinue(effect.type, effect.mediaId)
             is NewProjectEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
@@ -148,7 +158,11 @@ fun NewProjectScreen(state: NewProjectUiState, onEvent: (NewProjectEvent) -> Uni
         if (upload == null) {
             DropZone(isPicking = state.isPicking, onEvent = onEvent)
         } else {
-            UploadCard(upload, onCancel = { onEvent(NewProjectEvent.CancelUpload) })
+            UploadCard(
+                upload,
+                onCancel = { onEvent(NewProjectEvent.CancelUpload) },
+                onRetry = { onEvent(NewProjectEvent.RetryUpload) },
+            )
         }
 
         Text(Strings.NewProject.WHAT_ARE_YOU_MAKING, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
@@ -212,10 +226,18 @@ private fun DropZone(isPicking: Boolean, onEvent: (NewProjectEvent) -> Unit) {
 }
 
 @Composable
-private fun UploadCard(upload: UploadUi, onCancel: () -> Unit) {
+private fun UploadCard(upload: UploadUi, onCancel: () -> Unit, onRetry: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
-            .border(1.dp, if (upload.isDone) CfColors.Success.copy(alpha = 0.6f) else CfColors.Border, RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                when {
+                    upload.isDone -> CfColors.Success.copy(alpha = 0.6f)
+                    upload.isFailed -> CfColors.Error.copy(alpha = 0.6f)
+                    else -> CfColors.Border
+                },
+                RoundedCornerShape(16.dp),
+            )
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -232,18 +254,34 @@ private fun UploadCard(upload: UploadUi, onCancel: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            GradientProgress(upload.fraction)
-            Text(upload.detail, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+            if (!upload.isFailed) GradientProgress(upload.fraction)
+            Text(
+                upload.detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (upload.isFailed) CfColors.Error else CfColors.TextSecondary,
+            )
         }
         Spacer(Modifier.width(8.dp))
         HapticOnChange(upload.isDone, HapticFeedbackType.Confirm)
+        HapticOnChange(upload.isFailed, HapticFeedbackType.Reject)
         AnimatedContent(
-            targetState = upload.isDone,
+            targetState = when {
+                upload.isDone -> UploadCardEnd.Done
+                upload.isFailed -> UploadCardEnd.Failed
+                else -> UploadCardEnd.Progress
+            },
             transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.6f)).togetherWith(fadeOut()) },
-            label = "uploadDone",
-        ) { done ->
-            if (done) {
+            label = "uploadEnd",
+        ) { end ->
+            if (end == UploadCardEnd.Done) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = Strings.NewProject.UPLOADED, tint = CfColors.Success, modifier = Modifier.size(24.dp))
+            } else if (end == UploadCardEnd.Failed) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onRetry) { Text(Strings.NewProject.RETRY, color = CfColors.PrimaryText) }
+                    IconButton(onClick = onCancel) {
+                        Icon(Icons.Rounded.Close, contentDescription = Strings.NewProject.CANCEL_UPLOAD, tint = CfColors.TextSecondary)
+                    }
+                }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val percent by animatedCount(upload.percent)
@@ -256,6 +294,8 @@ private fun UploadCard(upload: UploadUi, onCancel: () -> Unit) {
         }
     }
 }
+
+private enum class UploadCardEnd { Progress, Done, Failed }
 
 @Composable
 private fun PresetCard(type: EditType, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {

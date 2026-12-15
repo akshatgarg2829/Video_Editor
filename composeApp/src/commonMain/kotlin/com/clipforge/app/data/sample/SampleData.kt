@@ -6,6 +6,7 @@ import com.clipforge.app.domain.model.ChartPoint
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.Kpi
 import com.clipforge.app.domain.model.MediaFile
+import com.clipforge.app.domain.model.PickedVideo
 import com.clipforge.app.domain.model.Plan
 import com.clipforge.app.domain.model.Project
 import com.clipforge.app.domain.model.ProjectStatus
@@ -30,7 +31,13 @@ object SampleData {
         Project("6", "Budget Desk Setup 2026", EditType.YouTube, ProjectStatus.Draft, 1325, 1325, "1 week ago", thumbnailIndex = 5),
     )
 
-    val pickedVideo = MediaFile(id = "m1", fileName = "gameplay_raw_0412.mp4", sizeBytes = 2_400_000_000, durationSeconds = 2526)
+    val pickedVideo = PickedVideo(
+        uri = "content://sample/gameplay_raw_0412.mp4",
+        fileName = "gameplay_raw_0412.mp4",
+        sizeBytes = 2_400_000_000,
+        mimeType = "video/mp4",
+        durationSeconds = 2526,
+    )
 
     fun suggestionsFor(type: EditType): List<AiSuggestion> = when (type) {
         EditType.Gaming -> listOf(

@@ -69,6 +69,10 @@ internal fun apiErrorMessage(status: Int, error: ApiErrorDto?): String = when {
         Strings.Errors.SESSION_EXPIRED
     status == 401 -> Strings.Errors.WRONG_CREDENTIALS
     error?.code == ApiErrorCodes.PROJECT_NOT_FOUND -> Strings.Errors.PROJECT_GONE
+    error?.code == ApiErrorCodes.MEDIA_NOT_FOUND -> Strings.Errors.MEDIA_GONE
+    error?.code == ApiErrorCodes.UPLOAD_INCOMPLETE -> Strings.Errors.UPLOAD_INCOMPLETE
+    error?.code == ApiErrorCodes.INVALID_UPLOAD_LINK -> Strings.Errors.UPLOAD_LINK_EXPIRED
+    error?.code == ApiErrorCodes.FILE_TOO_LARGE || status == 413 -> Strings.Errors.FILE_TOO_LARGE
     error?.code == ApiErrorCodes.EMAIL_TAKEN || status == 409 -> Strings.Errors.EMAIL_TAKEN
     error?.code == ApiErrorCodes.TOO_MANY_REQUESTS || status == 429 -> Strings.Errors.TOO_MANY_ATTEMPTS
     error?.code == ApiErrorCodes.VALIDATION_FAILED ->

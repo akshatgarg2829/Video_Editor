@@ -7,6 +7,7 @@ import com.clipforge.app.domain.model.EditSettings
 import com.clipforge.app.domain.model.ExportResult
 import com.clipforge.app.domain.model.ExportSettings
 import com.clipforge.app.domain.model.MediaFile
+import com.clipforge.app.domain.model.PickedVideo
 import com.clipforge.app.domain.model.Plan
 import com.clipforge.app.domain.model.Preferences
 import com.clipforge.app.domain.model.Project
@@ -45,9 +46,11 @@ interface ProjectRepository {
 }
 
 interface MediaRepository {
-    /** Picks the footage to upload. Replaced by the platform video picker later. */
-    suspend fun pickVideo(): MediaFile?
-    fun upload(file: MediaFile): Flow<UploadState>
+    /**
+     * Uploads [video] and reports progress. Ends with [UploadState.Done] or [UploadState.Failed]
+     * (it never throws). Cancelling the collecting coroutine stops the upload.
+     */
+    fun upload(video: PickedVideo): Flow<UploadState>
     suspend fun getMedia(id: String): MediaFile?
 }
 

@@ -27,6 +27,9 @@ import com.clipforge.app.presentation.processing.StepStatus
 import com.clipforge.app.strings.Strings
 import com.clipforge.app.testutil.MainDispatcherRule
 import com.clipforge.app.testutil.sampleMedia
+import com.clipforge.app.testutil.sampleVideo
+import com.clipforge.app.domain.model.UploadState
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -47,7 +50,13 @@ class NewProjectViewModelTest {
     @BeforeTest fun setUp() = main.setUp()
     @AfterTest fun tearDown() = main.tearDown()
 
-    private val media = FakeMediaRepository(sample = sampleMedia, chunkBytes = 600_000_000, chunkDelayMs = 100)
+    private val media = FakeMediaRepository(chunkBytes = 600_000_000, chunkDelayMs = 100)
+
+    /** What the screen does: PickVideo → the picker opens → the user chooses → VideoPicked. */
+    private fun NewProjectViewModel.pickSample() {
+        onEvent(NewProjectEvent.PickVideo())
+        onEvent(NewProjectEvent.VideoPicked(sampleVideo))
+    }
 
     @Test fun presetIsPreselected() {
         assertEquals(EditType.Podcast, NewProjectViewModel(media, EditType.Podcast).state.value.selectedType)
@@ -57,7 +66,7 @@ class NewProjectViewModelTest {
     @Test fun uploadProgressesToDone() = runTest {
         val vm = NewProjectViewModel(media)
         assertFalse(vm.state.value.canContinue)
-        vm.onEvent(NewProjectEvent.PickVideo())
+        vm.pickSample()
         runCurrent()
         val start = assertNotNull(vm.state.value.upload)
         assertEquals("gameplay_raw_0412.mp4", start.fileName)
@@ -80,29 +89,82 @@ class NewProjectViewModelTest {
 
     @Test fun continueAfterUploadOpensSettingsWithType() = runTest {
         val vm = NewProjectViewModel(media)
-        vm.onEvent(NewProjectEvent.PickVideo())
-        advanceUntilIdle()
-        vm.onEvent(NewProjectEvent.TypeSelected(EditType.Shorts))
         vm.effects.test {
+            vm.pickSample()
+            assertEquals(NewProjectEffect.LaunchPicker(UploadSource.Gallery), awaitItem())
+            advanceUntilIdle()
+            vm.onEvent(NewProjectEvent.TypeSelected(EditType.Shorts))
             vm.onEvent(NewProjectEvent.Continue)
-            assertEquals(NewProjectEffect.OpenAiSettings(EditType.Shorts, sampleMedia.id), awaitItem())
+            assertEquals(NewProjectEffect.OpenAiSettings(EditType.Shorts, "med_1"), awaitItem())
         }
     }
 
     @Test fun cancelRemovesUpload() = runTest {
         val vm = NewProjectViewModel(media)
-        vm.onEvent(NewProjectEvent.PickVideo())
+        vm.pickSample()
         advanceTimeBy(150)
         vm.onEvent(NewProjectEvent.CancelUpload)
         advanceUntilIdle()
         assertNull(vm.state.value.upload)
     }
 
-    @Test fun unsupportedSourceExplainsFallback() = runTest {
+    @Test fun unsupportedSourceExplainsAndDoesNotOpenPicker() = runTest {
         val vm = NewProjectViewModel(media)
         vm.effects.test {
             vm.onEvent(NewProjectEvent.PickVideo(UploadSource.Drive))
             assertIs<NewProjectEffect.ShowMessage>(awaitItem())
+            expectNoEvents()
+        }
+        assertFalse(vm.state.value.isPicking)
+    }
+
+    @Test fun filesSourceOpensFilesPicker() = runTest {
+        val vm = NewProjectViewModel(media)
+        vm.effects.test {
+            vm.onEvent(NewProjectEvent.PickVideo(UploadSource.Files))
+            assertEquals(NewProjectEffect.LaunchPicker(UploadSource.Files), awaitItem())
+        }
+        assertTrue(vm.state.value.isPicking)
+    }
+
+    @Test fun backingOutOfPickerChangesNothing() = runTest {
+        val vm = NewProjectViewModel(media)
+        vm.onEvent(NewProjectEvent.PickVideo())
+        vm.onEvent(NewProjectEvent.VideoPicked(null))
+        advanceUntilIdle()
+        assertFalse(vm.state.value.isPicking)
+        assertNull(vm.state.value.upload)
+    }
+
+    @Test fun failedUploadShowsErrorAndCanBeRetried() = runTest {
+        media.failWith = "Can't reach the server."
+        val vm = NewProjectViewModel(media)
+        vm.effects.test {
+            vm.pickSample()
+            awaitItem() // LaunchPicker
+            advanceUntilIdle()
+            assertEquals(NewProjectEffect.ShowMessage("Can't reach the server."), awaitItem())
+        }
+        val failed = vm.state.value.upload!!
+        assertTrue(failed.isFailed)
+        assertEquals("Can't reach the server.", failed.detail)
+        assertFalse(vm.state.value.canContinue)
+        assertEquals(Strings.NewProject.UPLOAD_FAILED, vm.state.value.continueHint)
+
+        media.failWith = null
+        vm.onEvent(NewProjectEvent.RetryUpload)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.upload!!.isDone)
+    }
+
+    @Test fun cannotPickAgainWhileUploading() = runTest {
+        val vm = NewProjectViewModel(media)
+        vm.pickSample()
+        advanceTimeBy(150)
+        vm.effects.test {
+            assertEquals(NewProjectEffect.LaunchPicker(UploadSource.Gallery), awaitItem()) // from pickSample()
+            vm.onEvent(NewProjectEvent.PickVideo())
+            expectNoEvents()
         }
     }
 }
@@ -112,13 +174,14 @@ class AiSettingsViewModelTest {
     @BeforeTest fun setUp() = main.setUp()
     @AfterTest fun tearDown() = main.tearDown()
 
-    private val media = FakeMediaRepository(sample = sampleMedia)
+    private val media = FakeMediaRepository()
 
     private suspend fun TestScope.vm(type: EditType = EditType.Gaming): Pair<AiSettingsViewModel, InMemoryProjectRepository> {
-        media.pickVideo()
+        val uploaded = media.upload(sampleVideo).last() as UploadState.Done
+        assertEquals("med_1", uploaded.file.id)
         val projects = InMemoryProjectRepository(emptyList(), latencyMs = 0)
         val jobs = FakeEditJobRepository(projects, backgroundScope)
-        val vm = AiSettingsViewModel(type, sampleMedia.id, media, StartAiEditUseCase(projects, jobs))
+        val vm = AiSettingsViewModel(type, uploaded.file.id, media, StartAiEditUseCase(projects, jobs))
         advanceUntilIdle()
         return vm to projects
     }
@@ -128,7 +191,7 @@ class AiSettingsViewModelTest {
         with(vm.state.value) {
             assertEquals(AspectRatio.Portrait, settings.aspectRatio)
             assertEquals(TargetLength.OneMinute, settings.targetLength)
-            assertEquals(sampleMedia, media)
+            assertEquals(sampleMedia.copy(id = "med_1"), media)
             assertTrue(estimatedMinutes >= 1)
             assertTrue(summary.startsWith("5 AI tools on · 9:16 · 60 s"))
         }

@@ -85,6 +85,44 @@ data class UpdateProjectRequestDto(
     val durationSeconds: Int? = null,
 )
 
+/** Body of `POST /api/v1/uploads`: the file the app is about to upload. */
+@Serializable
+data class CreateUploadRequestDto(
+    val fileName: String,
+    val contentType: String,
+    val sizeBytes: Long,
+    val durationSeconds: Int,
+)
+
+/** A media file as the server describes it. `status` is "pending" or "ready". */
+@Serializable
+data class MediaDto(
+    val id: String,
+    val fileName: String,
+    val contentType: String,
+    val sizeBytes: Long,
+    val durationSeconds: Int,
+    val status: String,
+)
+
+/**
+ * Where and how to send the file: [method] to [url] with these [headers]. [url] is absolute
+ * (S3 storage) or a path on our server (local storage).
+ */
+@Serializable
+data class UploadTicketDto(
+    val url: String,
+    val method: String,
+    val headers: Map<String, String> = emptyMap(),
+)
+
+/** Reply to `POST /api/v1/uploads`. */
+@Serializable
+data class CreateUploadResponseDto(
+    val media: MediaDto,
+    val upload: UploadTicketDto,
+)
+
 /** The server's single error shape, e.g. `{"code":"INVALID_CREDENTIALS","message":"..."}`. */
 @Serializable
 data class ApiErrorDto(
@@ -102,6 +140,10 @@ object ApiErrorCodes {
     const val UNAUTHORIZED = "UNAUTHORIZED"
     const val INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN"
     const val PROJECT_NOT_FOUND = "PROJECT_NOT_FOUND"
+    const val MEDIA_NOT_FOUND = "MEDIA_NOT_FOUND"
+    const val UPLOAD_INCOMPLETE = "UPLOAD_INCOMPLETE"
+    const val INVALID_UPLOAD_LINK = "INVALID_UPLOAD_LINK"
+    const val FILE_TOO_LARGE = "FILE_TOO_LARGE"
 }
 
 /** Converts the API's user into the app's own domain model. */

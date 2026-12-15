@@ -118,9 +118,15 @@ class RemoteProjectRepositoryTest {
 
     @Test
     fun createSendsTheSettingsAndAddsTheProjectToTheList() = runTest {
+        // Like a real server: once created, the project is in the list too (a refresh may run at any time).
+        val newProject = projectJson("prj_new", "Gameplay raw", "editing", "2026-12-15T12:00:00Z")
+        var isCreated = false
         val repo = repository { request ->
             if (request.method == HttpMethod.Post) {
-                json(HttpStatusCode.Created, projectJson("prj_new", "Gameplay raw", "editing", "2026-12-15T12:00:00Z"))
+                isCreated = true
+                json(HttpStatusCode.Created, newProject)
+            } else if (isCreated) {
+                json(HttpStatusCode.OK, """{"projects":[$newProject, ${projectJson("prj_1", "Valorant Ace")}]}""")
             } else {
                 json(HttpStatusCode.OK, listBody)
             }
@@ -146,9 +152,15 @@ class RemoteProjectRepositoryTest {
 
     @Test
     fun progressStaysOnThePhoneAndOnlyRealChangesAreSent() = runTest {
+        // Like a real server: after the PATCH, the list shows the new status too.
+        var patched = false
         val repo = repository { request ->
-            when (request.method) {
-                HttpMethod.Patch -> json(HttpStatusCode.OK, projectJson("prj_1", "Valorant Ace", "editing", "2026-12-15T12:00:00Z"))
+            when {
+                request.method == HttpMethod.Patch -> {
+                    patched = true
+                    json(HttpStatusCode.OK, projectJson("prj_1", "Valorant Ace", "editing", "2026-12-15T12:00:00Z"))
+                }
+                patched -> json(HttpStatusCode.OK, """{"projects":[${projectJson("prj_1", "Valorant Ace", "editing", "2026-12-15T12:00:00Z")}]}""")
                 else -> json(HttpStatusCode.OK, listBody)
             }
         }

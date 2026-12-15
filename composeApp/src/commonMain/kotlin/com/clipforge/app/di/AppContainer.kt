@@ -2,11 +2,13 @@ package com.clipforge.app.di
 
 import com.clipforge.app.data.fake.FakeEditJobRepository
 import com.clipforge.app.data.fake.FakeExportRepository
-import com.clipforge.app.data.fake.FakeMediaRepository
 import com.clipforge.app.data.fake.FakeReportRepository
 import com.clipforge.app.data.fake.InMemorySettingsRepository
 import com.clipforge.app.data.remote.AuthApi
 import com.clipforge.app.data.remote.HttpClientFactory
+import com.clipforge.app.data.remote.MediaApi
+import com.clipforge.app.data.remote.RemoteMediaRepository
+import com.clipforge.app.data.remote.VideoFileReader
 import com.clipforge.app.data.remote.ProjectsApi
 import com.clipforge.app.data.remote.RemoteAuthRepository
 import com.clipforge.app.data.remote.RemoteProjectRepository
@@ -38,6 +40,8 @@ class AppContainer(
     val apiBaseUrl: String,
     /** Where the login is saved on this device (encrypted; each platform provides its own). */
     val sessionStore: SessionStore,
+    /** Reads picked videos for uploading (each platform provides its own). */
+    val videoFileReader: VideoFileReader,
     /** Lives as long as the app; used for work that outlives a screen. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) {
@@ -54,7 +58,9 @@ class AppContainer(
     val projectRepository: ProjectRepository by lazy {
         RemoteProjectRepository(ProjectsApi(httpClient, tokenRefresher), currentUserId = { authRepository.currentUser.value?.id })
     }
-    val mediaRepository: MediaRepository by lazy { FakeMediaRepository() }
+    val mediaRepository: MediaRepository by lazy {
+        RemoteMediaRepository(MediaApi(httpClient, tokenRefresher, apiBaseUrl), videoFileReader)
+    }
     val editJobRepository: EditJobRepository by lazy { FakeEditJobRepository(projectRepository, appScope) }
     val exportRepository: ExportRepository by lazy { FakeExportRepository(projectRepository) }
     val reportRepository: ReportRepository by lazy { FakeReportRepository() }

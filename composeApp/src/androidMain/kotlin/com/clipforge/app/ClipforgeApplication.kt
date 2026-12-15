@@ -3,13 +3,18 @@ package com.clipforge.app
 import android.app.Application
 import android.os.Build
 import com.clipforge.app.data.AndroidSessionStore
+import com.clipforge.app.data.AndroidVideoFileReader
 import com.clipforge.app.data.remote.ApiConfig
 import com.clipforge.app.di.AppContainer
 
 /** Holds the app-wide [AppContainer] so repositories outlive activity recreation. */
 class ClipforgeApplication : Application() {
     val container: AppContainer by lazy {
-        AppContainer(apiBaseUrl = apiBaseUrl(), sessionStore = AndroidSessionStore(this))
+        AppContainer(
+            apiBaseUrl = apiBaseUrl(),
+            sessionStore = AndroidSessionStore(this),
+            videoFileReader = AndroidVideoFileReader(this),
+        )
     }
 
     /**

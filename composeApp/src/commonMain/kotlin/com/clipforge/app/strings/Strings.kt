@@ -184,6 +184,11 @@ object Strings {
         const val TOO_MANY_ATTEMPTS = "Too many attempts. Please wait a minute and try again."
         const val SERVER_ERROR = "Something went wrong on our side. Please try again."
         const val UNEXPECTED_RESPONSE = "Got an unexpected reply from the server. Please try again."
+        const val MEDIA_GONE = "This video no longer exists. Upload it again."
+        const val UPLOAD_INCOMPLETE = "The upload didn't finish. Try again."
+        const val UPLOAD_LINK_EXPIRED = "The upload took too long. Try again."
+        const val FILE_TOO_LARGE = "This video is bigger than expected. Pick it again."
+        const val VIDEO_UNREADABLE = "Couldn't read this video from your phone. Try another one."
         fun providerNotAvailable(provider: String) = "$provider sign-in isn't available yet. Use your email for now."
     }
 
@@ -274,7 +279,7 @@ object Strings {
         const val TITLE = Common.NEW_PROJECT
         const val WHAT_ARE_YOU_MAKING = "What are you making?"
         const val TAP_TO_UPLOAD = "Tap to upload footage"
-        const val FORMATS = "MP4, MOV, MKV · up to 4 GB · 4K"
+        const val FORMATS = "MP4, MOV, MKV · up to 2 GB · 4K"
         const val UPLOADED = "Uploaded"
         const val CANCEL_UPLOAD = "Cancel upload"
         const val HINT_UPLOAD_FIRST = "Upload a video to continue"
@@ -284,7 +289,11 @@ object Strings {
         const val SOURCE_DRIVE = "Drive"
         const val SOURCE_RECORD = "Record"
 
-        fun sourceSoon(source: String) = "$source arrives in a later update — using a sample video for now."
+        const val UPLOAD_FAILED = "Upload failed"
+        const val RETRY = "Try again"
+        const val PICKER_UNAVAILABLE = "Picking videos on this device arrives in a later update."
+
+        fun sourceSoon(source: String) = "$source arrives in a later update. Use Gallery or Files for now."
         fun uploadProgress(uploaded: String, total: String, duration: String) = "$uploaded of $total · $duration footage"
         fun uploadDone(total: String, duration: String) = "$total · $duration footage · Uploaded"
     }

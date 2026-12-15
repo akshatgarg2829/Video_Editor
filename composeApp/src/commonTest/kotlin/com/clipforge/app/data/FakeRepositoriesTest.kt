@@ -12,6 +12,7 @@ import com.clipforge.app.domain.usecase.DefaultEditSettingsUseCase
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.testutil.project
 import com.clipforge.app.testutil.sampleMedia
+import com.clipforge.app.testutil.sampleVideo
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -79,10 +80,11 @@ class InMemoryProjectRepositoryTest {
 class FakeMediaRepositoryTest {
     @Test fun uploadReportsProgressThenDone() = runTest {
         val media = FakeMediaRepository(chunkBytes = 1_000_000_000, chunkDelayMs = 10)
-        val states = media.upload(sampleMedia).toList()
+        val states = media.upload(sampleVideo).toList()
         assertEquals(listOf(0L, 1_000_000_000L, 2_000_000_000L), states.dropLast(1).map { (it as UploadState.InProgress).uploadedBytes })
-        assertIs<UploadState.Done>(states.last())
-        assertNotNull(media.getMedia(sampleMedia.id))
+        val done = assertIs<UploadState.Done>(states.last())
+        assertEquals(sampleVideo.sizeBytes, done.file.sizeBytes)
+        assertNotNull(media.getMedia(done.file.id))
     }
 }
 

@@ -11,7 +11,14 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.util.AttributeKey
 import kotlinx.serialization.json.Json
+
+/**
+ * Put on a request that must NOT carry our login token, e.g. uploading a file to a signed
+ * storage link: the link is the permission, and the token must never be sent to S3.
+ */
+val SkipAuth = AttributeKey<Boolean>("SkipAuth")
 
 /**
  * Builds the one [HttpClient] the app uses for every API call.
@@ -52,7 +59,9 @@ object HttpClientFactory {
             install(
                 createClientPlugin("BearerToken") {
                     onRequest { request, _ ->
-                        accessToken()?.let { request.bearerAuth(it) }
+                        if (request.attributes.getOrNull(SkipAuth) != true) {
+                            accessToken()?.let { request.bearerAuth(it) }
+                        }
                     }
                 },
             )
