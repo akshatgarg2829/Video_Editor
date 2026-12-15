@@ -62,6 +62,25 @@ interface MediaRepository {
     suspend fun playbackFor(projectId: String): VideoSource?
 }
 
+/**
+ * Runs the video upload *outside* any screen, so it keeps going when the user leaves the New
+ * Project screen (and on Android, even when the app is closed: see WorkManagerUploadQueue).
+ * One upload at a time, like the screen.
+ */
+interface UploadQueue {
+    /** The current or last upload, or null if there is none. Screens show this. */
+    val current: StateFlow<UploadState?>
+
+    /** Starts uploading [video], replacing any earlier upload. */
+    fun start(video: PickedVideo)
+
+    /** Stops the upload in progress and forgets it. */
+    fun cancel()
+
+    /** Forgets a finished upload (it has been used for a project). */
+    fun clear()
+}
+
 interface EditJobRepository {
     /** Starts an AI edit of the uploaded video [mediaId] for [project] and returns the job id. */
     suspend fun startJob(project: Project, mediaId: String, settings: EditSettings): String

@@ -275,6 +275,18 @@ object Strings {
         fun projectCount(count: Int) = "$count projects"
     }
 
+    /** The upload notification (Android). */
+    object UploadNotification {
+        const val CHANNEL = "Uploads"
+        const val CHANNEL_DESCRIPTION = "Progress of videos being uploaded"
+        const val DONE_TITLE = "Upload finished"
+        const val DONE_TEXT = "Open Clipforge to start the AI edit."
+        const val FAILED_TITLE = "Upload failed"
+
+        fun uploading(fileName: String) = "Uploading $fileName"
+        fun percent(percent: Int) = "$percent%"
+    }
+
     object NewProject {
         const val TITLE = Common.NEW_PROJECT
         const val WHAT_ARE_YOU_MAKING = "What are you making?"
@@ -283,7 +295,7 @@ object Strings {
         const val UPLOADED = "Uploaded"
         const val CANCEL_UPLOAD = "Cancel upload"
         const val HINT_UPLOAD_FIRST = "Upload a video to continue"
-        const val HINT_UPLOADING = "Uploading… you can pick the video type meanwhile"
+        const val HINT_UPLOADING = "Uploading… pick the video type meanwhile, or leave: it keeps going"
         const val SOURCE_GALLERY = "Gallery"
         const val SOURCE_FILES = "Files"
         const val SOURCE_DRIVE = "Drive"

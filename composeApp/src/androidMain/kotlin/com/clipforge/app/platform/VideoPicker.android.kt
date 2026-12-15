@@ -1,6 +1,11 @@
 package com.clipforge.app.platform
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -24,11 +29,26 @@ actual fun rememberVideoPicker(onResult: (PickedVideo?) -> Unit, onUnavailable: 
     val scope = rememberCoroutineScope()
     val latestOnResult by rememberUpdatedState(onResult)
 
+    // Android 13+: the upload notification needs permission. Asked once, when a video is picked.
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     // Called when the picker closes: the chosen file's address, or null if the user backed out.
     val handleUri: (Uri?) -> Unit = { uri ->
         if (uri == null) {
             latestOnResult(null)
         } else {
+            // Normally the app may read the picked file only until it closes. The upload can
+            // continue (or restart) after that, so ask to keep reading it. Not every source allows it.
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: SecurityException) {
+                // Fine: the upload works while the app is open.
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
             // Reading name, size and length touches the disk: do it off the main thread.
             scope.launch { latestOnResult(withContext(Dispatchers.IO) { readVideoInfo(context, uri) }) }
         }

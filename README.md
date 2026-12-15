@@ -166,6 +166,13 @@ every second and moves the Processing screen and the project's progress along. T
 server, so closing the app doesn't stop it; the project shows Ready when it's done.
 (`data/remote/JobsApi.kt`, `data/remote/RemoteEditJobRepository.kt`.)
 
+Background uploads: the upload runs in an app-wide **UploadQueue**, not in the screen, so leaving the
+New Project screen doesn't stop it and coming back shows its progress. On Android it runs in
+**WorkManager** as a foreground service with a progress notification (`data/upload/UploadWorker.kt`),
+so it also finishes when the app is closed, and a "Upload finished" notification opens the app.
+Android 13+ asks for the notification permission the first time you pick a video. On iOS the upload
+continues while the app is open (`InAppUploadQueue`).
+
 Thumbnails: edited projects show a real frame in the project lists. `data/remote/ImageLoader.kt`
 downloads it (and keeps the last 60 in memory); `ui/components/RemoteImage.kt` decodes and fades it
 in over the gradient placeholder.
@@ -188,7 +195,7 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 
 ## Next steps
 
-2. **Upload, part 2:** keep uploading in the background (WorkManager), resume after a lost connection, and the iOS picker (PHPicker).
+2. **Upload, part 2:** resume after a lost connection (instead of starting over), and the iOS picker (PHPicker).
 3. **AI editing, part 2:** captions from speech-to-text, highlight detection, music, and an AI model that plans the edit from the prompt. (Silence removal, reframing, trimming and rendering with FFmpeg are done.)
 4. **Playback, part 2:** the iOS player (AVPlayer). (Android plays the real video in the Editor with Media3 ExoPlayer.)
 5. **Publishing:** YouTube Data API and Instagram Graph API.

@@ -4,12 +4,12 @@ import androidx.lifecycle.viewModelScope
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.PickedVideo
 import com.clipforge.app.domain.model.UploadState
-import com.clipforge.app.domain.repository.MediaRepository
+import com.clipforge.app.domain.repository.UploadQueue
 import com.clipforge.app.domain.util.formatBytes
 import com.clipforge.app.domain.util.formatDuration
 import com.clipforge.app.presentation.common.MviViewModel
 import com.clipforge.app.strings.Strings
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 enum class UploadSource(val label: String) { Gallery(Strings.NewProject.SOURCE_GALLERY), Files(Strings.NewProject.SOURCE_FILES), Drive(Strings.NewProject.SOURCE_DRIVE), Record(Strings.NewProject.SOURCE_RECORD) }
@@ -66,13 +66,26 @@ sealed interface NewProjectEffect {
  * PickVideo → effect LaunchPicker → the screen opens the picker → event VideoPicked → upload.
  */
 class NewProjectViewModel(
-    private val media: MediaRepository,
+    private val uploads: UploadQueue,
     preset: EditType? = null,
 ) : MviViewModel<NewProjectUiState, NewProjectEvent, NewProjectEffect>(
     NewProjectUiState(selectedType = preset ?: EditType.Gaming),
 ) {
-    private var uploadJob: Job? = null
     private var lastVideo: PickedVideo? = null
+
+    init {
+        // The upload runs in the UploadQueue, outside this screen: coming back to the screen
+        // shows an upload that is still running (or finished meanwhile).
+        viewModelScope.launch {
+            var previous: UploadState? = uploads.current.value.takeIf { it is UploadState.Failed } // don't repeat an old error
+            uploads.current.filterNotNull().collect { upload ->
+                lastVideo = upload.video ?: lastVideo
+                setState { copy(upload = upload.toUi()) }
+                if (upload is UploadState.Failed && previous !is UploadState.Failed) sendEffect(NewProjectEffect.ShowMessage(upload.message))
+                previous = upload
+            }
+        }
+    }
 
     override fun onEvent(event: NewProjectEvent) {
         when (event) {
@@ -83,7 +96,7 @@ class NewProjectViewModel(
             }
             is NewProjectEvent.TypeSelected -> setState { copy(selectedType = event.type) }
             NewProjectEvent.CancelUpload -> {
-                uploadJob?.cancel()
+                uploads.cancel()
                 lastVideo = null
                 setState { copy(upload = null) }
             }
@@ -94,6 +107,7 @@ class NewProjectViewModel(
                 if (upload == null || !upload.isDone || mediaId == null) {
                     sendEffect(NewProjectEffect.ShowMessage(currentState.continueHint))
                 } else {
+                    uploads.clear() // used now: the next New Project starts empty
                     sendEffect(NewProjectEffect.OpenAiSettings(currentState.selectedType, mediaId))
                 }
             }
@@ -113,14 +127,15 @@ class NewProjectViewModel(
 
     private fun startUpload(video: PickedVideo) {
         lastVideo = video
-        uploadJob?.cancel()
-        uploadJob = viewModelScope.launch {
-            media.upload(video).collect { state ->
-                setState { copy(upload = state.toUi()) }
-                if (state is UploadState.Failed) sendEffect(NewProjectEffect.ShowMessage(state.message))
-            }
-        }
+        uploads.start(video)
     }
+
+    private val UploadState.video: PickedVideo?
+        get() = when (this) {
+            is UploadState.InProgress -> video
+            is UploadState.Failed -> video
+            is UploadState.Done -> null
+        }
 
     private fun UploadState.toUi(): UploadUi = when (this) {
         is UploadState.InProgress -> UploadUi(

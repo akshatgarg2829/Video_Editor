@@ -3,6 +3,12 @@ package com.clipforge.app.presentation
 import app.cash.turbine.test
 import com.clipforge.app.data.fake.FakeEditJobRepository
 import com.clipforge.app.data.fake.FakeMediaRepository
+import com.clipforge.app.data.upload.InAppUploadQueue
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.clipforge.app.data.fake.InMemoryProjectRepository
 import com.clipforge.app.domain.model.AiTool
 import com.clipforge.app.domain.model.AspectRatio
@@ -51,6 +57,8 @@ class NewProjectViewModelTest {
     @AfterTest fun tearDown() = main.tearDown()
 
     private val media = FakeMediaRepository(chunkBytes = 600_000_000, chunkDelayMs = 100)
+    // Created on first use, after setUp() has swapped in the test Main dispatcher.
+    private val uploads by lazy { InAppUploadQueue(media, CoroutineScope(SupervisorJob() + Dispatchers.Main)) }
 
     /** What the screen does: PickVideo → the picker opens → the user chooses → VideoPicked. */
     private fun NewProjectViewModel.pickSample() {
@@ -59,12 +67,12 @@ class NewProjectViewModelTest {
     }
 
     @Test fun presetIsPreselected() {
-        assertEquals(EditType.Podcast, NewProjectViewModel(media, EditType.Podcast).state.value.selectedType)
-        assertEquals(EditType.Gaming, NewProjectViewModel(media).state.value.selectedType)
+        assertEquals(EditType.Podcast, NewProjectViewModel(uploads, EditType.Podcast).state.value.selectedType)
+        assertEquals(EditType.Gaming, NewProjectViewModel(uploads).state.value.selectedType)
     }
 
     @Test fun uploadProgressesToDone() = runTest {
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         assertFalse(vm.state.value.canContinue)
         vm.pickSample()
         runCurrent()
@@ -80,7 +88,7 @@ class NewProjectViewModelTest {
     }
 
     @Test fun continueBeforeUploadShowsHint() = runTest {
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         vm.effects.test {
             vm.onEvent(NewProjectEvent.Continue)
             assertEquals(NewProjectEffect.ShowMessage(Strings.NewProject.HINT_UPLOAD_FIRST), awaitItem())
@@ -88,7 +96,7 @@ class NewProjectViewModelTest {
     }
 
     @Test fun continueAfterUploadOpensSettingsWithType() = runTest {
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         vm.effects.test {
             vm.pickSample()
             assertEquals(NewProjectEffect.LaunchPicker(UploadSource.Gallery), awaitItem())
@@ -100,7 +108,7 @@ class NewProjectViewModelTest {
     }
 
     @Test fun cancelRemovesUpload() = runTest {
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         vm.pickSample()
         advanceTimeBy(150)
         vm.onEvent(NewProjectEvent.CancelUpload)
@@ -109,7 +117,7 @@ class NewProjectViewModelTest {
     }
 
     @Test fun unsupportedSourceExplainsAndDoesNotOpenPicker() = runTest {
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         vm.effects.test {
             vm.onEvent(NewProjectEvent.PickVideo(UploadSource.Drive))
             assertIs<NewProjectEffect.ShowMessage>(awaitItem())
@@ -119,7 +127,7 @@ class NewProjectViewModelTest {
     }
 
     @Test fun filesSourceOpensFilesPicker() = runTest {
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         vm.effects.test {
             vm.onEvent(NewProjectEvent.PickVideo(UploadSource.Files))
             assertEquals(NewProjectEffect.LaunchPicker(UploadSource.Files), awaitItem())
@@ -127,8 +135,32 @@ class NewProjectViewModelTest {
         assertTrue(vm.state.value.isPicking)
     }
 
+    @Test fun theUploadKeepsGoingAfterLeavingTheScreen() = runTest {
+        val first = NewProjectViewModel(uploads)
+        first.pickSample()
+        advanceTimeBy(150)
+        first.viewModelScope.cancel() // the user left the screen: its ViewModel is gone
+
+        advanceTimeBy(100)
+        val again = NewProjectViewModel(uploads) // ...and came back
+        runCurrent()
+        assertEquals(50, again.state.value.upload!!.percent)
+        advanceUntilIdle()
+        assertTrue(again.state.value.canContinue)
+    }
+
+    @Test fun continuingForgetsTheUsedUpload() = runTest {
+        val vm = NewProjectViewModel(uploads)
+        vm.pickSample()
+        advanceUntilIdle()
+        vm.onEvent(NewProjectEvent.Continue)
+        assertNull(uploads.current.value)
+        assertTrue(vm.state.value.canContinue) // this screen still shows it (the user may come back)
+        assertNull(NewProjectViewModel(uploads).state.value.upload)
+    }
+
     @Test fun backingOutOfPickerChangesNothing() = runTest {
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         vm.onEvent(NewProjectEvent.PickVideo())
         vm.onEvent(NewProjectEvent.VideoPicked(null))
         advanceUntilIdle()
@@ -138,7 +170,7 @@ class NewProjectViewModelTest {
 
     @Test fun failedUploadShowsErrorAndCanBeRetried() = runTest {
         media.failWith = "Can't reach the server."
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         vm.effects.test {
             vm.pickSample()
             awaitItem() // LaunchPicker
@@ -158,7 +190,7 @@ class NewProjectViewModelTest {
     }
 
     @Test fun cannotPickAgainWhileUploading() = runTest {
-        val vm = NewProjectViewModel(media)
+        val vm = NewProjectViewModel(uploads)
         vm.pickSample()
         advanceTimeBy(150)
         vm.effects.test {

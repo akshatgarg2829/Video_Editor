@@ -23,6 +23,8 @@ import com.clipforge.app.domain.repository.MediaRepository
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.repository.ReportRepository
 import com.clipforge.app.domain.repository.SettingsRepository
+import com.clipforge.app.data.upload.InAppUploadQueue
+import com.clipforge.app.domain.repository.UploadQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +48,8 @@ class AppContainer(
     val videoFileReader: VideoFileReader,
     /** Lives as long as the app; used for work that outlives a screen. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    /** Builds the platform's upload queue; null = [InAppUploadQueue] (uploads stop when the app closes). */
+    private val uploadQueueFactory: ((AppContainer) -> UploadQueue)? = null,
 ) {
     // Networking: every request carries the saved token, if there is one.
     val httpClient: HttpClient by lazy {
@@ -66,6 +70,9 @@ class AppContainer(
     val editJobRepository: EditJobRepository by lazy {
         RemoteEditJobRepository(JobsApi(httpClient, tokenRefresher), projectRepository, appScope)
     }
+    /** Runs uploads outside the screens. Android passes its WorkManager version (survives closing the app). */
+    val uploadQueue: UploadQueue by lazy { uploadQueueFactory?.invoke(this) ?: InAppUploadQueue(mediaRepository, appScope) }
+
     /** Downloads and caches thumbnails (see ui/components/RemoteImage.kt). */
     val imageLoader: ImageLoader by lazy { ImageLoader(httpClient, apiBaseUrl) }
     val exportRepository: ExportRepository by lazy { FakeExportRepository(projectRepository) }

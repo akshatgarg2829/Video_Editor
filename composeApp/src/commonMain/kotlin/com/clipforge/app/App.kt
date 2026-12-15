@@ -118,7 +118,7 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
         )
 
         is Screen.NewProject -> NewProjectRoute(
-            viewModel = viewModel(entry) { NewProjectViewModel(c.mediaRepository, screen.preset) },
+            viewModel = viewModel(entry) { NewProjectViewModel(c.uploadQueue, screen.preset) },
             onBack = { nav.back() },
             onContinue = { type, mediaId -> nav.push(Screen.AiSettings(type, mediaId)) },
         )
