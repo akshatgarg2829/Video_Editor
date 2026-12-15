@@ -45,6 +45,7 @@ object ProjectsTable : Table("projects") {
     val sourceDurationSeconds = integer("source_duration_seconds")
     val createdAt = timestampWithTimeZone("created_at")
     val updatedAt = timestampWithTimeZone("updated_at")
+    val thumbnailKey = varchar("thumbnail_key", 200).nullable() // added by V6
 
     override val primaryKey = PrimaryKey(id)
 }

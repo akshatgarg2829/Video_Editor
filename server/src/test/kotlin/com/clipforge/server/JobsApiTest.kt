@@ -68,6 +68,10 @@ class JobsApiTest {
             Files.write(output, ByteArray(42) { it.toByte() })
             return ProcessedVideo(durationSeconds = 7, sizeBytes = 42)
         }
+
+        override suspend fun thumbnail(input: Path, output: Path) {
+            Files.write(output, byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)) // starts like a JPEG
+        }
     }
 
     private val processor = FakeProcessor()
@@ -157,6 +161,16 @@ class JobsApiTest {
         val project = client.get("/api/v1/projects/$projectId") { bearerAuth(token) }.body<ProjectDto>()
         assertEquals(ProjectStatus.Ready, project.status)
         assertEquals(7, project.durationSeconds)
+
+        // A thumbnail of the edit, loadable without a login, and the same link on every request
+        // within the hour (so the app can cache the picture).
+        val thumb = project.thumbnailUrl!!
+        assertTrue("_edit?" in thumb)
+        val picture = client.get(thumb)
+        assertEquals(ContentType.Image.JPEG, picture.headers[HttpHeaders.ContentType]?.let(ContentType::parse))
+        assertEquals(5, picture.readRawBytes().size)
+        val list = client.get("/api/v1/projects") { bearerAuth(token) }.body<com.clipforge.server.projects.ProjectListResponse>()
+        assertEquals(thumb, list.projects.single { it.id == projectId }.thumbnailUrl)
     }
 
     @Test

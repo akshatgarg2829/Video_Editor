@@ -89,7 +89,6 @@ fun Application.module(
     )
     val authService = AuthService(userRepository, passwordHasher, tokenService, refreshTokenService)
 
-    val projectService = ProjectService(projectRepository, clock)
 
     // Uploaded videos: a folder on this computer, or an S3 bucket (see UploadConfig).
     val storage = when (val s = config.uploads.storage) {
@@ -105,6 +104,12 @@ fun Application.module(
         maxUploadBytes = config.uploads.maxUploadBytes,
         uploadLinkTtlSeconds = config.uploads.linkTtlSeconds,
     )
+
+    // Thumbnail links change once an hour (not on every request), so the app can cache the pictures.
+    val projectService = ProjectService(projectRepository, clock, thumbnailLink = { key ->
+        val hour = clock.instant().epochSecond / 3600
+        storage.presignDownload(key, "image/jpeg", java.time.Instant.ofEpochSecond((hour + 2) * 3600))
+    })
 
     // AI edits: a background worker runs queued jobs with FFmpeg (see jobs/JobWorker.kt).
     val mediaRepository = DatabaseMediaRepository(database)

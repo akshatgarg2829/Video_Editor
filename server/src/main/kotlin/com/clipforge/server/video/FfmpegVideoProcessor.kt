@@ -88,6 +88,17 @@ class FfmpegVideoProcessor(
     private data class ProbeInfo(val duration: Double, val hasAudio: Boolean)
 
     /** `ffprobe` answers in JSON: the format's duration and one entry per stream (video, audio...). */
+    override suspend fun thumbnail(input: Path, output: Path) {
+        // "thumbnail" looks at the first 60 frames and keeps the most typical one, which skips
+        // black or blurry first frames. scale=480:-2 makes it 480 px wide, keeping the shape.
+        run(
+            listOf(
+                ffmpeg, "-hide_banner", "-nostdin", "-y", "-i", input.toString(),
+                "-vf", "thumbnail=60,scale=480:-2", "-frames:v", "1", "-q:v", "4", output.toString(),
+            ),
+        ) { }
+    }
+
     private suspend fun probe(file: Path): ProbeInfo {
         val output = StringBuilder()
         run(listOf(ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", file.toString())) {

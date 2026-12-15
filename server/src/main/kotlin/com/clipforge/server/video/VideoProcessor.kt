@@ -24,4 +24,7 @@ interface VideoProcessor {
         request: EditRequest,
         onProgress: suspend (ProcessingStep, Double) -> Unit,
     ): ProcessedVideo
+
+    /** Saves one typical frame of the video at [input] as a small JPEG (480 px wide) at [output]. */
+    suspend fun thumbnail(input: Path, output: Path)
 }

@@ -91,6 +91,7 @@ class JobWorker(
             report(job, JobStage.Analysing, 0.0)
             val input = folder.resolve("input")
             storage.download(footage.storageKey, input)
+            makeThumbnail(job, input, folder, "src") // the project shows a frame while it's being edited
 
             val output = folder.resolve("edit.mp4")
             val result = processor.process(input, output, EditRequest(job.aspectRatio, job.targetSeconds, job.removeSilences)) { step, fraction ->
@@ -101,6 +102,7 @@ class JobWorker(
             val outputId = "med_" + job.id.removePrefix("job_")
             val key = "media/${job.userId}/$outputId"
             storage.upload(key, output, "video/mp4")
+            makeThumbnail(job, output, folder, "edit") // then a frame of the finished edit
             val now = now()
             media.create(
                 Media(
@@ -137,6 +139,24 @@ class JobWorker(
             }
         } finally {
             folder.toFile().deleteRecursively()
+        }
+    }
+
+    /**
+     * Takes one frame of [video], stores it and points the project at it. A thumbnail is a
+     * nice-to-have: if it fails, the edit carries on without one.
+     */
+    private suspend fun makeThumbnail(job: EditJob, video: Path, folder: Path, which: String) {
+        try {
+            val jpeg = folder.resolve("thumb_$which.jpg")
+            processor.thumbnail(video, jpeg)
+            val key = "thumbs/${job.userId}/${job.id.removePrefix("job_")}_$which"
+            storage.upload(key, jpeg, "image/jpeg")
+            projects.setThumbnail(job.userId, job.projectId, key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Job {}: no thumbnail ({})", job.id, e.message)
         }
     }
 

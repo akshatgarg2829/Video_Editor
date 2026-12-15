@@ -58,6 +58,16 @@ class FfmpegVideoProcessorTest {
     }
 
     @Test
+    fun `takes a small jpeg thumbnail`() = runBlocking<Unit> {
+        if (!ffmpegInstalled()) return@runBlocking
+        val dir = Files.createTempDirectory("ffmpeg-test")
+        val jpeg = dir.resolve("thumb.jpg")
+        FfmpegVideoProcessor().thumbnail(makeClip(dir), jpeg)
+        val image = javax.imageio.ImageIO.read(jpeg.toFile())
+        assertEquals(480, image.width) // 480 px wide, height keeps the shape
+    }
+
+    @Test
     fun `a file that isn't a video fails with a readable message`() = runBlocking<Unit> {
         if (!ffmpegInstalled()) return@runBlocking
         val dir = Files.createTempDirectory("ffmpeg-test")

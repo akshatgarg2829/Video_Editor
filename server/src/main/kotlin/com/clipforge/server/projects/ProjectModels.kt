@@ -48,6 +48,8 @@ data class Project(
     val sourceDurationSeconds: Int,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** Where the project's thumbnail JPEG is in file storage; null until one is made. */
+    val thumbnailKey: String? = null,
 )
 
 // ---------------------------------------------------------------------------
@@ -89,6 +91,8 @@ data class ProjectDto(
     val sourceDurationSeconds: Int,
     val createdAt: String,
     val updatedAt: String,
+    /** A link to a small JPEG of the video (works for at least an hour), or null if there's none yet. */
+    val thumbnailUrl: String? = null,
 )
 
 /**
@@ -100,7 +104,7 @@ data class ProjectListResponse(
     val projects: List<ProjectDto>,
 )
 
-fun Project.toDto() = ProjectDto(
+fun Project.toDto(thumbnailUrl: String? = null) = ProjectDto(
     id = id,
     title = title,
     type = type,
@@ -110,4 +114,5 @@ fun Project.toDto() = ProjectDto(
     sourceDurationSeconds = sourceDurationSeconds,
     createdAt = createdAt.toString(),
     updatedAt = updatedAt.toString(),
+    thumbnailUrl = thumbnailUrl,
 )

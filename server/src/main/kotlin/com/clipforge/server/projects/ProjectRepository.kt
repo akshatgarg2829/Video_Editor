@@ -27,6 +27,9 @@ interface ProjectRepository {
     suspend fun update(project: Project): Boolean
 
     /** Returns false if the project doesn't exist for this user. */
+    /** Remembers where the project's thumbnail is. Separate from [update], so it never undoes other changes. */
+    suspend fun setThumbnail(userId: String, id: String, key: String): Boolean
+
     suspend fun delete(userId: String, id: String): Boolean
 }
 
@@ -78,6 +81,13 @@ class DatabaseProjectRepository(private val db: Database) : ProjectRepository {
         } == 1
     }
 
+    // SQL: UPDATE projects SET thumbnail_key = ? WHERE user_id = ? AND id = ?
+    override suspend fun setThumbnail(userId: String, id: String, key: String): Boolean = db.query {
+        ProjectsTable.update({ (ProjectsTable.userId eq userId) and (ProjectsTable.id eq id) }) {
+            it[thumbnailKey] = key
+        } == 1
+    }
+
     // SQL: DELETE FROM projects WHERE user_id = ? AND id = ?
     override suspend fun delete(userId: String, id: String): Boolean = db.query {
         ProjectsTable.deleteWhere { (ProjectsTable.userId eq userId) and (ProjectsTable.id eq id) } == 1
@@ -95,5 +105,6 @@ class DatabaseProjectRepository(private val db: Database) : ProjectRepository {
         sourceDurationSeconds = this[ProjectsTable.sourceDurationSeconds],
         createdAt = this[ProjectsTable.createdAt].toInstant(),
         updatedAt = this[ProjectsTable.updatedAt].toInstant(),
+        thumbnailKey = this[ProjectsTable.thumbnailKey],
     )
 }

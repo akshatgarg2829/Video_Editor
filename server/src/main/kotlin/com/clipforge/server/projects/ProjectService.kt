@@ -22,12 +22,16 @@ sealed interface ProjectResult {
 class ProjectService(
     private val projects: ProjectRepository,
     private val clock: Clock,
+    /** Turns a thumbnail's storage key into a link the app can load. No storage in tests: no links. */
+    private val thumbnailLink: (key: String) -> String? = { null },
     private val newProjectId: () -> String = { "prj_" + UUID.randomUUID().toString().replace("-", "") },
 ) {
 
-    suspend fun list(userId: String): List<ProjectDto> = projects.listForUser(userId).map { it.toDto() }
+    suspend fun list(userId: String): List<ProjectDto> = projects.listForUser(userId).map { it.dto() }
 
-    suspend fun get(userId: String, id: String): ProjectDto? = projects.find(userId, id)?.toDto()
+    suspend fun get(userId: String, id: String): ProjectDto? = projects.find(userId, id)?.dto()
+
+    private fun Project.dto() = toDto(thumbnailUrl = thumbnailKey?.let(thumbnailLink))
 
     suspend fun create(userId: String, request: CreateProjectRequest): ProjectResult {
         val title = request.title.trim()
@@ -54,7 +58,7 @@ class ProjectService(
                 updatedAt = now,
             ),
         )
-        return ProjectResult.Success(project.toDto())
+        return ProjectResult.Success(project.dto())
     }
 
     suspend fun update(userId: String, id: String, request: UpdateProjectRequest): ProjectResult {
@@ -73,7 +77,7 @@ class ProjectService(
             updatedAt = now(),
         )
         if (!projects.update(changed)) return ProjectResult.NotFound // deleted in the meantime
-        return ProjectResult.Success(changed.toDto())
+        return ProjectResult.Success(changed.dto())
     }
 
     suspend fun delete(userId: String, id: String): Boolean = projects.delete(userId, id)
