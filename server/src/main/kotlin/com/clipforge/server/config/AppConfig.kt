@@ -14,6 +14,7 @@ data class AppConfig(
     val loginRateLimit: RateLimitConfig,
     val database: DatabaseConfig,
     val uploads: UploadConfig = UploadConfig(),
+    val jobs: JobConfig = JobConfig(),
 ) {
     companion object {
         /** A secret that is only safe on your own machine. Never use it in production. */
@@ -50,6 +51,11 @@ data class AppConfig(
                     maxUploadBytes = env["MAX_UPLOAD_MB"]?.toLongOrNull()?.let { it * 1024 * 1024 } ?: UploadConfig.TWO_GIGABYTES,
                     linkTtlSeconds = env["UPLOAD_LINK_TTL_SECONDS"]?.toLongOrNull() ?: 3600,
                     storage = storageFrom(env, secret),
+                ),
+                jobs = JobConfig(
+                    ffmpegPath = env["FFMPEG_PATH"] ?: "ffmpeg",
+                    ffprobePath = env["FFPROBE_PATH"] ?: "ffprobe",
+                    workDir = env["JOB_WORK_DIR"] ?: JobConfig.defaultWorkDir(),
                 ),
             )
         }
@@ -127,4 +133,19 @@ sealed interface StorageConfig {
 
     /** An S3-compatible bucket: MinIO, Cloudflare R2, Amazon S3... */
     data class S3(val settings: S3Settings) : StorageConfig
+}
+
+/**
+ * Settings for the AI edit worker. FFmpeg must be installed (see server/README.md); if it isn't on
+ * the PATH, give the full path to the programs, e.g. FFMPEG_PATH=C:\\ffmpeg\\bin\\ffmpeg.exe.
+ */
+data class JobConfig(
+    val ffmpegPath: String = "ffmpeg",
+    val ffprobePath: String = "ffprobe",
+    /** Temporary files while a job runs. */
+    val workDir: String = defaultWorkDir(),
+) {
+    companion object {
+        fun defaultWorkDir(): String = System.getProperty("java.io.tmpdir") + "/clipforge-jobs"
+    }
 }

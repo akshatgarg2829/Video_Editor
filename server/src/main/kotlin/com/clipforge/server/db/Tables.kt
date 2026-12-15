@@ -64,3 +64,26 @@ object MediaTable : Table("media") {
 
     override val primaryKey = PrimaryKey(id)
 }
+
+/** Kotlin description of the `edit_jobs` table (created by `V5__create_edit_jobs.sql`). */
+object EditJobsTable : Table("edit_jobs") {
+    val id = varchar("id", 40)
+    val userId = varchar("user_id", 40)
+    val projectId = varchar("project_id", 40)
+    val mediaId = varchar("media_id", 40)
+    val aspectRatio = varchar("aspect_ratio", 20)
+    val targetSeconds = integer("target_seconds").nullable()
+    val removeSilences = bool("remove_silences")
+    val brief = varchar("brief", 2000)
+    val status = varchar("status", 20)
+    val stage = varchar("stage", 30)
+    val progress = integer("progress")
+    val error = varchar("error", 500).nullable()
+    val outputMediaId = varchar("output_media_id", 40).nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+    val updatedAt = timestampWithTimeZone("updated_at")
+    val startedAt = timestampWithTimeZone("started_at").nullable()
+    val finishedAt = timestampWithTimeZone("finished_at").nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}

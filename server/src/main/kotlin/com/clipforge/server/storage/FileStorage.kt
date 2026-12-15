@@ -1,5 +1,6 @@
 package com.clipforge.server.storage
 
+import java.nio.file.Path
 import java.time.Instant
 
 /**
@@ -24,6 +25,12 @@ interface FileStorage {
 
     /** Deletes the file if it exists. */
     suspend fun delete(key: String)
+
+    /** Copies the stored file to [target] on this computer (the video worker needs a local file). */
+    suspend fun download(key: String, target: Path)
+
+    /** Stores the file at [source] under [key] (e.g. an edited video). */
+    suspend fun upload(key: String, source: Path, contentType: String)
 }
 
 /** What the app needs to upload a file: where, how, and with which headers. */

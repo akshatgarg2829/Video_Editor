@@ -98,6 +98,18 @@ class LocalFileStorage(
         withContext(Dispatchers.IO) { Files.deleteIfExists(pathOf(key)) }
     }
 
+    override suspend fun download(key: String, target: Path) {
+        withContext(Dispatchers.IO) { Files.copy(pathOf(key), target, StandardCopyOption.REPLACE_EXISTING) }
+    }
+
+    override suspend fun upload(key: String, source: Path, contentType: String) {
+        withContext(Dispatchers.IO) {
+            val path = pathOf(key)
+            Files.createDirectories(path.parent)
+            Files.copy(source, path, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
     /** The file for [key], refusing anything that could escape [directory] (like "../"). */
     private fun pathOf(key: String): Path {
         require(isValidKey(key)) { "Invalid storage key" }

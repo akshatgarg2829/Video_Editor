@@ -10,7 +10,12 @@ import com.clipforge.server.auth.RefreshTokenService
 import com.clipforge.server.config.AppConfig
 import com.clipforge.server.config.StorageConfig
 import com.clipforge.server.db.DatabaseFactory
+import com.clipforge.server.jobs.DatabaseJobRepository
+import com.clipforge.server.jobs.JobService
+import com.clipforge.server.jobs.JobWorker
 import com.clipforge.server.media.DatabaseMediaRepository
+import com.clipforge.server.video.FfmpegVideoProcessor
+import com.clipforge.server.video.VideoProcessor
 import com.clipforge.server.media.MediaService
 import com.clipforge.server.storage.LocalFileStorage
 import com.clipforge.server.storage.S3FileStorage
@@ -49,7 +54,11 @@ fun main() {
  *
  * Tests call this same function with their own [config], so they test the real server.
  */
-fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
+fun Application.module(
+    config: AppConfig = AppConfig.fromEnvironment(),
+    /** Tests pass a fake; normally FFmpeg does the editing. */
+    videoProcessor: VideoProcessor? = null,
+) {
     // 1. Plugins: cross-cutting behaviour that applies to every request.
     configureSerialization()
     configureMonitoring()
@@ -95,6 +104,18 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
         uploadLinkTtlSeconds = config.uploads.linkTtlSeconds,
     )
 
+    // AI edits: a background worker runs queued jobs with FFmpeg (see jobs/JobWorker.kt).
+    val mediaRepository = DatabaseMediaRepository(database)
+    val jobRepository = DatabaseJobRepository(database)
+    val worker = JobWorker(
+        jobRepository, projectRepository, mediaRepository, storage,
+        videoProcessor ?: FfmpegVideoProcessor(config.jobs.ffmpegPath, config.jobs.ffprobePath),
+        clock, Path.of(config.jobs.workDir),
+    )
+    worker.start()
+    monitor.subscribe(ApplicationStopped) { worker.stop() }
+    val jobService = JobService(jobRepository, projectRepository, mediaRepository, clock, onQueued = worker::wakeUp)
+
     // 4. Routes: which URL runs which code.
-    configureRouting(authService, projectService, mediaService, storage as? LocalFileStorage)
+    configureRouting(authService, projectService, mediaService, storage as? LocalFileStorage, jobService)
 }

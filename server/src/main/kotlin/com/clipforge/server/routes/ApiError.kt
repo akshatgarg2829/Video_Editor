@@ -29,5 +29,7 @@ object ErrorCodes {
     const val UPLOAD_INCOMPLETE = "UPLOAD_INCOMPLETE"
     const val INVALID_UPLOAD_LINK = "INVALID_UPLOAD_LINK"
     const val FILE_TOO_LARGE = "FILE_TOO_LARGE"
+    const val JOB_NOT_FOUND = "JOB_NOT_FOUND"
+    const val MEDIA_NOT_READY = "MEDIA_NOT_READY"
     const val INTERNAL = "INTERNAL_ERROR"
 }

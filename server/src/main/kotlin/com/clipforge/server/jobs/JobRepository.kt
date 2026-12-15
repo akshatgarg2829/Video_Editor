@@ -1,0 +1,145 @@
+package com.clipforge.server.jobs
+
+import com.clipforge.server.db.EditJobsTable
+import com.clipforge.server.db.query
+import com.clipforge.server.projects.AspectRatio
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
+import java.time.Instant
+import java.time.ZoneOffset
+
+/** Reads and writes edit jobs. User-facing reads always filter by owner. */
+interface JobRepository {
+    suspend fun create(job: EditJob): EditJob
+    suspend fun find(userId: String, id: String): EditJob?
+
+    /**
+     * Takes the oldest queued job and marks it running, or returns null if there is none.
+     * "Claiming" is one UPDATE that only succeeds while the job is still queued, so two workers
+     * can never run the same job.
+     */
+    suspend fun claimNext(now: Instant): EditJob?
+
+    suspend fun updateProgress(id: String, stage: JobStage, progress: Int, now: Instant)
+    suspend fun markDone(id: String, outputMediaId: String, now: Instant)
+    suspend fun markFailed(id: String, error: String, now: Instant)
+
+    /** After a restart: jobs left "running" were interrupted, so they go back in the queue. Returns how many. */
+    suspend fun requeueRunning(now: Instant): Int
+}
+
+class DatabaseJobRepository(private val db: Database) : JobRepository {
+
+    override suspend fun create(job: EditJob): EditJob {
+        db.query {
+            EditJobsTable.insert {
+                it[id] = job.id
+                it[userId] = job.userId
+                it[projectId] = job.projectId
+                it[mediaId] = job.mediaId
+                it[aspectRatio] = job.aspectRatio.dbValue
+                it[targetSeconds] = job.targetSeconds
+                it[removeSilences] = job.removeSilences
+                it[brief] = job.brief
+                it[status] = job.status.dbValue
+                it[stage] = job.stage.dbValue
+                it[progress] = job.progress
+                it[error] = job.error
+                it[outputMediaId] = job.outputMediaId
+                it[createdAt] = job.createdAt.atOffset(ZoneOffset.UTC)
+                it[updatedAt] = job.updatedAt.atOffset(ZoneOffset.UTC)
+            }
+        }
+        return job
+    }
+
+    override suspend fun find(userId: String, id: String): EditJob? = db.query {
+        EditJobsTable.selectAll()
+            .where { (EditJobsTable.userId eq userId) and (EditJobsTable.id eq id) }
+            .singleOrNull()
+            ?.toJob()
+    }
+
+    override suspend fun claimNext(now: Instant): EditJob? = db.query {
+        val next = EditJobsTable.selectAll()
+            .where { EditJobsTable.status eq JobStatus.Queued.dbValue }
+            .orderBy(EditJobsTable.createdAt to SortOrder.ASC)
+            .limit(1)
+            .singleOrNull()
+            ?: return@query null
+        val id = next[EditJobsTable.id]
+        val claimed = EditJobsTable.update({ (EditJobsTable.id eq id) and (EditJobsTable.status eq JobStatus.Queued.dbValue) }) {
+            it[status] = JobStatus.Running.dbValue
+            it[startedAt] = now.atOffset(ZoneOffset.UTC)
+            it[updatedAt] = now.atOffset(ZoneOffset.UTC)
+        } == 1
+        if (claimed) next.toJob().copy(status = JobStatus.Running) else null
+    }
+
+    override suspend fun updateProgress(id: String, stage: JobStage, progress: Int, now: Instant) {
+        db.query {
+            EditJobsTable.update({ EditJobsTable.id eq id }) {
+                it[EditJobsTable.stage] = stage.dbValue
+                it[EditJobsTable.progress] = progress.coerceIn(0, 100)
+                it[updatedAt] = now.atOffset(ZoneOffset.UTC)
+            }
+        }
+    }
+
+    override suspend fun markDone(id: String, outputMediaId: String, now: Instant) {
+        db.query {
+            EditJobsTable.update({ EditJobsTable.id eq id }) {
+                it[status] = JobStatus.Done.dbValue
+                it[stage] = JobStage.Done.dbValue
+                it[progress] = 100
+                it[EditJobsTable.outputMediaId] = outputMediaId
+                it[updatedAt] = now.atOffset(ZoneOffset.UTC)
+                it[finishedAt] = now.atOffset(ZoneOffset.UTC)
+            }
+        }
+    }
+
+    override suspend fun markFailed(id: String, error: String, now: Instant) {
+        db.query {
+            EditJobsTable.update({ EditJobsTable.id eq id }) {
+                it[status] = JobStatus.Failed.dbValue
+                it[EditJobsTable.error] = error.take(500)
+                it[updatedAt] = now.atOffset(ZoneOffset.UTC)
+                it[finishedAt] = now.atOffset(ZoneOffset.UTC)
+            }
+        }
+    }
+
+    override suspend fun requeueRunning(now: Instant): Int = db.query {
+        EditJobsTable.update({ EditJobsTable.status eq JobStatus.Running.dbValue }) {
+            it[status] = JobStatus.Queued.dbValue
+            it[stage] = JobStage.Queued.dbValue
+            it[progress] = 0
+            it[updatedAt] = now.atOffset(ZoneOffset.UTC)
+        }
+    }
+
+    private fun ResultRow.toJob() = EditJob(
+        id = this[EditJobsTable.id],
+        userId = this[EditJobsTable.userId],
+        projectId = this[EditJobsTable.projectId],
+        mediaId = this[EditJobsTable.mediaId],
+        aspectRatio = AspectRatio.entries.first { it.dbValue == this[EditJobsTable.aspectRatio] },
+        targetSeconds = this[EditJobsTable.targetSeconds],
+        removeSilences = this[EditJobsTable.removeSilences],
+        brief = this[EditJobsTable.brief],
+        status = JobStatus.entries.first { it.dbValue == this[EditJobsTable.status] },
+        stage = JobStage.fromDb(this[EditJobsTable.stage]),
+        progress = this[EditJobsTable.progress],
+        error = this[EditJobsTable.error],
+        outputMediaId = this[EditJobsTable.outputMediaId],
+        createdAt = this[EditJobsTable.createdAt].toInstant(),
+        updatedAt = this[EditJobsTable.updatedAt].toInstant(),
+    )
+}

@@ -8,7 +8,9 @@ import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
+import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
@@ -16,6 +18,8 @@ import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -88,6 +92,22 @@ class S3FileStorage(private val settings: S3Settings, private val clock: Clock) 
             null
         } catch (e: S3Exception) {
             if (e.statusCode() == 404) null else throw e
+        }
+    }
+
+    override suspend fun download(key: String, target: Path) {
+        withContext(Dispatchers.IO) {
+            Files.deleteIfExists(target) // the SDK refuses to overwrite
+            client.getObject(GetObjectRequest.builder().bucket(settings.bucket).key(key).build(), target)
+        }
+    }
+
+    override suspend fun upload(key: String, source: Path, contentType: String) {
+        withContext(Dispatchers.IO) {
+            client.putObject(
+                PutObjectRequest.builder().bucket(settings.bucket).key(key).contentType(contentType).build(),
+                RequestBody.fromFile(source),
+            )
         }
     }
 

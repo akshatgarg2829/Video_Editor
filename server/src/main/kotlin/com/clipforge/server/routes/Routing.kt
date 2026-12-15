@@ -1,6 +1,7 @@
 package com.clipforge.server.routes
 
 import com.clipforge.server.auth.AuthService
+import com.clipforge.server.jobs.JobService
 import com.clipforge.server.media.MediaService
 import com.clipforge.server.storage.LocalFileStorage
 import com.clipforge.server.projects.ProjectService
@@ -21,6 +22,7 @@ fun Application.configureRouting(
     projectService: ProjectService,
     mediaService: MediaService,
     localStorage: LocalFileStorage?,
+    jobService: JobService,
 ) {
     routing {
         // Quick "is the server up?" check: GET http://localhost:8080/health
@@ -32,6 +34,7 @@ fun Application.configureRouting(
             authRoutes(authService)
             projectRoutes(projectService)
             mediaRoutes(mediaService, localStorage)
+            jobRoutes(jobService)
         }
 
         // Catch-all: any address not matched above. "{...}" matches every path, but only
