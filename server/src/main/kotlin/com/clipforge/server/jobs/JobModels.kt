@@ -24,7 +24,8 @@ enum class JobStage(val dbValue: String, val endsAt: Int) {
     @SerialName("analysing") Analysing("analysing", 5),
     @SerialName("finding_silences") FindingSilences("finding_silences", 25),
     @SerialName("cutting") Cutting("cutting", 30),
-    @SerialName("rendering") Rendering("rendering", 97),
+    @SerialName("rendering") Rendering("rendering", 90),
+    @SerialName("captions") Captions("captions", 97),
     @SerialName("saving") Saving("saving", 100),
     @SerialName("done") Done("done", 100),
     ;
@@ -50,6 +51,8 @@ data class EditJob(
     /** Longest the result may be, in seconds; null keeps everything. */
     val targetSeconds: Int?,
     val removeSilences: Boolean,
+    /** Make captions (speech-to-text) for the edited video. */
+    val captions: Boolean,
     val brief: String,
     val status: JobStatus,
     val stage: JobStage,
@@ -68,6 +71,7 @@ data class CreateJobRequest(
     val aspectRatio: AspectRatio = AspectRatio.Landscape,
     val targetSeconds: Int? = null,
     val removeSilences: Boolean = true,
+    val captions: Boolean = false,
     val brief: String = "",
 )
 

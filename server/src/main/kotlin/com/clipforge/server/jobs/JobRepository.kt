@@ -49,6 +49,7 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
                 it[aspectRatio] = job.aspectRatio.dbValue
                 it[targetSeconds] = job.targetSeconds
                 it[removeSilences] = job.removeSilences
+                it[captions] = job.captions
                 it[brief] = job.brief
                 it[status] = job.status.dbValue
                 it[stage] = job.stage.dbValue
@@ -144,6 +145,7 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
         aspectRatio = AspectRatio.entries.first { it.dbValue == this[EditJobsTable.aspectRatio] },
         targetSeconds = this[EditJobsTable.targetSeconds],
         removeSilences = this[EditJobsTable.removeSilences],
+        captions = this[EditJobsTable.captions],
         brief = this[EditJobsTable.brief],
         status = JobStatus.entries.first { it.dbValue == this[EditJobsTable.status] },
         stage = JobStage.fromDb(this[EditJobsTable.stage]),

@@ -2,6 +2,10 @@ package com.clipforge.server
 
 import com.clipforge.server.auth.LoginResponse
 import com.clipforge.server.auth.RegisterRequest
+import com.clipforge.server.captions.CaptionSegment
+import com.clipforge.server.captions.CaptionsDto
+import com.clipforge.server.captions.Transcriber
+import com.clipforge.server.captions.Transcript
 import com.clipforge.server.config.AppConfig
 import com.clipforge.server.config.JobConfig
 import com.clipforge.server.config.JwtConfig
@@ -74,7 +78,20 @@ class JobsApiTest {
         }
     }
 
+    /** Pretends to listen: always "hears" the same two lines. */
+    private class FakeTranscriber : Transcriber {
+        var failWith: String? = null
+        val heard = mutableListOf<Path>()
+
+        override suspend fun transcribe(video: Path, workDir: Path): Transcript {
+            heard.add(video) // (a Path is also a list of its folder names, so "+=" would be ambiguous)
+            failWith?.let { throw VideoProcessingException(it) }
+            return Transcript("en", listOf(CaptionSegment(0, 1500, "Hello there"), CaptionSegment(1500, 3000, "and welcome")))
+        }
+    }
+
     private val processor = FakeProcessor()
+    private val transcriber = FakeTranscriber()
     private val dir: Path = Files.createTempDirectory("jobs-test")
 
     private fun apiTest(block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) = testApplication {
@@ -90,6 +107,7 @@ class JobsApiTest {
                     jobs = JobConfig(workDir = dir.resolve("work").toString()),
                 ),
                 videoProcessor = processor,
+                transcriber = transcriber,
             )
         }
         block(createClient { install(ContentNegotiation) { json() } })
@@ -254,5 +272,50 @@ class JobsApiTest {
         assertEquals(HttpStatusCode.Forbidden, client.get(edited.url.replace("signature=", "signature=x")).status)
         val other = client.signUp("play2@test.dev")
         assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/projects/$projectId/playback") { bearerAuth(other) }.status)
+    }
+
+    private suspend fun HttpClient.captions(token: String, mediaId: String) =
+        get("/api/v1/media/$mediaId/captions") { bearerAuth(token) }
+
+    @Test
+    fun `asking for captions stores them for the edited video`() = apiTest { client ->
+        val token = client.signUp("cap@example.com")
+        val job = client.startJob(token, CreateJobRequest(client.project(token), client.upload(token), captions = true)).body<JobDto>()
+        val done = client.waitForJob(token, job.id)
+        assertEquals(JobStatus.Done, done.status)
+        assertEquals(1, transcriber.heard.size)
+        assertTrue(transcriber.heard.single().fileName.toString().startsWith("edit")) // the edit, not the raw footage
+
+        val response = client.captions(token, done.outputMediaId!!)
+        assertEquals(HttpStatusCode.OK, response.status)
+        val captions = response.body<CaptionsDto>()
+        assertEquals("en", captions.language)
+        assertEquals(listOf("Hello there", "and welcome"), captions.segments.map { it.text })
+        assertEquals(1500, captions.segments[1].startMs)
+
+        // Someone else can't read them: it looks exactly like "no captions".
+        val other = client.signUp("other-cap@example.com")
+        assertEquals(HttpStatusCode.NotFound, client.captions(other, done.outputMediaId!!).status)
+    }
+
+    @Test
+    fun `no captions when they weren't asked for`() = apiTest { client ->
+        val token = client.signUp("nocap@example.com")
+        val job = client.startJob(token, CreateJobRequest(client.project(token), client.upload(token))).body<JobDto>()
+        val done = client.waitForJob(token, job.id)
+        assertTrue(transcriber.heard.isEmpty())
+        val response = client.captions(token, done.outputMediaId!!)
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertEquals(ErrorCodes.NO_CAPTIONS, response.body<ApiError>().code)
+    }
+
+    @Test
+    fun `if captions fail, the edit still finishes without them`() = apiTest { client ->
+        transcriber.failWith = "Whisper crashed"
+        val token = client.signUp("capfail@example.com")
+        val job = client.startJob(token, CreateJobRequest(client.project(token), client.upload(token), captions = true)).body<JobDto>()
+        val done = client.waitForJob(token, job.id)
+        assertEquals(JobStatus.Done, done.status)
+        assertEquals(HttpStatusCode.NotFound, client.captions(token, done.outputMediaId!!).status)
     }
 }

@@ -1,5 +1,6 @@
 package com.clipforge.server.routes
 
+import com.clipforge.server.captions.CaptionService
 import com.clipforge.server.auth.AuthService
 import com.clipforge.server.jobs.JobService
 import com.clipforge.server.media.MediaService
@@ -25,6 +26,7 @@ fun Application.configureRouting(
     projectService: ProjectService,
     mediaService: MediaService,
     playbackService: PlaybackService,
+    captionService: CaptionService,
     localStorage: LocalFileStorage?,
     jobService: JobService,
 ) {
@@ -40,7 +42,7 @@ fun Application.configureRouting(
         route("/api/v1") {
             authRoutes(authService)
             projectRoutes(projectService)
-            mediaRoutes(mediaService, playbackService, localStorage)
+            mediaRoutes(mediaService, playbackService, captionService, localStorage)
             jobRoutes(jobService)
         }
 

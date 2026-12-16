@@ -1,5 +1,7 @@
 package com.clipforge.server.routes
 
+import com.clipforge.server.captions.CaptionService
+import com.clipforge.server.captions.CaptionsResult
 import com.clipforge.server.media.CompleteUploadResult
 import com.clipforge.server.media.CreateUploadRequest
 import com.clipforge.server.media.CreateUploadResult
@@ -33,11 +35,17 @@ import io.ktor.server.routing.route
  * | POST /api/v1/uploads                    | start an upload, get an upload link   | 201, 400           |
  * | POST /api/v1/uploads/{id}/complete      | confirm the file arrived              | 200, 404, 409      |
  * | GET  /api/v1/media/{id}                 | read one media file's details         | 200, 404           |
+ * | GET  /api/v1/media/{id}/captions        | the video's captions, line by line    | 200, 404           |
  * | PUT  /api/v1/storage/{key...}           | receive the file (local storage only) | 204, 400, 403, 413 |
  *
  * The first three need a login. The PUT doesn't: its signed link is the permission.
  */
-fun Route.mediaRoutes(mediaService: MediaService, playbackService: PlaybackService, localStorage: LocalFileStorage?) {
+fun Route.mediaRoutes(
+    mediaService: MediaService,
+    playbackService: PlaybackService,
+    captionService: CaptionService,
+    localStorage: LocalFileStorage?,
+) {
     authenticate(JWT_AUTH) {
         route("/uploads") {
             post {
@@ -76,6 +84,17 @@ fun Route.mediaRoutes(mediaService: MediaService, playbackService: PlaybackServi
             when (val media = mediaService.get(call.userId(), call.parameters["id"]!!)) {
                 null -> call.respondMediaNotFound()
                 else -> call.respond(HttpStatusCode.OK, media)
+            }
+        }
+
+        // What's said in a video, line by line with timings (made by Whisper during an AI edit).
+        get("/media/{id}/captions") {
+            when (val result = captionService.forMedia(call.userId(), call.parameters["id"]!!)) {
+                is CaptionsResult.Success -> call.respond(HttpStatusCode.OK, result.captions)
+                CaptionsResult.NoCaptions -> call.respond(
+                    HttpStatusCode.NotFound,
+                    ApiError(ErrorCodes.NO_CAPTIONS, "This video has no captions."),
+                )
             }
         }
     }

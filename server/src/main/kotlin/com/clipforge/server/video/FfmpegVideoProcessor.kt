@@ -1,9 +1,5 @@
 package com.clipforge.server.video
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -11,10 +7,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Edits videos with **FFmpeg**, the free command-line tool almost every video app uses inside.
@@ -130,56 +124,11 @@ class FfmpegVideoProcessor(
     private fun outTimeSeconds(line: String): Double? =
         line.takeIf { it.startsWith("out_time_us=") }?.substringAfter('=')?.toLongOrNull()?.takeIf { it >= 0 }?.let { it / 1_000_000.0 }
 
-    /**
-     * Runs a program and hands each line it prints to [onLine] (its normal and error output
-     * together). Fails with the last lines of output if it exits with an error. If the coroutine
-     * is cancelled (server stopping), the program is stopped too.
-     */
-    private suspend fun run(command: List<String>, onLine: suspend (String) -> Unit) = withContext(Dispatchers.IO) {
-        val process = try {
-            ProcessBuilder(command).redirectErrorStream(true).start()
-        } catch (e: IOException) {
-            throw VideoProcessingException("The video tools (FFmpeg) aren't installed on the server.", e)
-        }
-        LiveProcesses.add(process)
-        val tail = ArrayDeque<String>()
-        try {
-            process.inputStream.bufferedReader().useLines { lines ->
-                for (line in lines) {
-                    ensureActive() // stop reading if the job was cancelled
-                    onLine(line)
-                    tail.addLast(line)
-                    if (tail.size > 15) tail.removeFirst()
-                }
-            }
-            val exit = runInterruptible { process.waitFor() }
-            if (exit != 0) {
-                log.warn("{} failed ({}):\n{}", command.first(), exit, tail.joinToString("\n"))
-                throw VideoProcessingException("Editing failed while processing the video.")
-            }
-        } catch (e: CancellationException) {
-            process.destroyForcibly()
-            throw e
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
-            LiveProcesses.remove(process)
-        }
-    }
-}
-
-/**
- * The FFmpeg processes running right now. If the server is stopped mid-edit
- * (Ctrl+C, or the operating system asks it to stop), a JVM shutdown hook kills
- * them, so no FFmpeg keeps running on its own. The job itself is picked up
- * again on the next start (see JobWorker.start).
- */
-private object LiveProcesses {
-    private val processes = java.util.concurrent.ConcurrentHashMap.newKeySet<Process>()
-
-    init {
-        Runtime.getRuntime().addShutdownHook(Thread { processes.forEach { it.destroyForcibly() } })
-    }
-
-    fun add(process: Process) { processes.add(process) }
-    fun remove(process: Process) { processes.remove(process) }
+    /** Runs an FFmpeg program; see [runProgram]. */
+    private suspend fun run(command: List<String>, onLine: suspend (String) -> Unit) = runProgram(
+        command,
+        missingMessage = "The video tools (FFmpeg) aren't installed on the server.",
+        failedMessage = "Editing failed while processing the video.",
+        onLine = onLine,
+    )
 }

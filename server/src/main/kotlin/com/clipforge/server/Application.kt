@@ -29,6 +29,10 @@ import com.clipforge.server.plugins.configureSecurity
 import com.clipforge.server.plugins.configureSerialization
 import com.clipforge.server.plugins.configureStatusPages
 import com.clipforge.server.routes.configureRouting
+import com.clipforge.server.captions.CaptionService
+import com.clipforge.server.captions.DatabaseCaptionRepository
+import com.clipforge.server.captions.Transcriber
+import com.clipforge.server.captions.WhisperTranscriber
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopPreparing
 import io.ktor.server.application.ApplicationStopped
@@ -60,6 +64,8 @@ fun Application.module(
     config: AppConfig = AppConfig.fromEnvironment(),
     /** Tests pass a fake; normally FFmpeg does the editing. */
     videoProcessor: VideoProcessor? = null,
+    /** Tests pass a fake; normally Whisper makes captions, if WHISPER_MODEL is set. */
+    transcriber: Transcriber? = null,
 ) {
     // 1. Plugins: cross-cutting behaviour that applies to every request.
     configureSerialization()
@@ -114,10 +120,18 @@ fun Application.module(
     // AI edits: a background worker runs queued jobs with FFmpeg (see jobs/JobWorker.kt).
     val mediaRepository = DatabaseMediaRepository(database)
     val jobRepository = DatabaseJobRepository(database)
+    val captionRepository = DatabaseCaptionRepository(database)
+    // Captions: speech-to-text with Whisper, only when a model file is configured.
+    val speechToText = transcriber ?: config.jobs.whisperModel?.let { model ->
+        WhisperTranscriber(config.jobs.whisperPath, model, config.jobs.ffmpegPath, config.jobs.captionLanguage, config.jobs.whisperThreads)
+    }
+    log.info(if (speechToText != null) "Captions: on (Whisper)" else "Captions: off (set WHISPER_MODEL to turn them on)")
     val worker = JobWorker(
         jobRepository, projectRepository, mediaRepository, storage,
         videoProcessor ?: FfmpegVideoProcessor(config.jobs.ffmpegPath, config.jobs.ffprobePath),
         clock, Path.of(config.jobs.workDir),
+        captions = captionRepository,
+        transcriber = speechToText,
     )
     worker.start()
     // Stop the worker *before* the database closes (ApplicationStopPreparing comes first).
@@ -130,5 +144,6 @@ fun Application.module(
     )
 
     // 4. Routes: which URL runs which code.
-    configureRouting(authService, projectService, mediaService, playbackService, storage as? LocalFileStorage, jobService)
+    val captionService = CaptionService(captionRepository)
+    configureRouting(authService, projectService, mediaService, playbackService, captionService, storage as? LocalFileStorage, jobService)
 }

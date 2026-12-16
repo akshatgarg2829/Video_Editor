@@ -32,5 +32,6 @@ object ErrorCodes {
     const val JOB_NOT_FOUND = "JOB_NOT_FOUND"
     const val MEDIA_NOT_READY = "MEDIA_NOT_READY"
     const val NO_VIDEO = "NO_VIDEO"
+    const val NO_CAPTIONS = "NO_CAPTIONS"
     const val INTERNAL = "INTERNAL_ERROR"
 }

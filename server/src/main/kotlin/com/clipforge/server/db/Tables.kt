@@ -75,6 +75,7 @@ object EditJobsTable : Table("edit_jobs") {
     val aspectRatio = varchar("aspect_ratio", 20)
     val targetSeconds = integer("target_seconds").nullable()
     val removeSilences = bool("remove_silences")
+    val captions = bool("captions")
     val brief = varchar("brief", 2000)
     val status = varchar("status", 20)
     val stage = varchar("stage", 30)
@@ -87,4 +88,25 @@ object EditJobsTable : Table("edit_jobs") {
     val finishedAt = timestampWithTimeZone("finished_at").nullable()
 
     override val primaryKey = PrimaryKey(id)
+}
+
+/** One captioned video (migration V7). */
+object CaptionTracksTable : Table("caption_tracks") {
+    val mediaId = varchar("media_id", 40)
+    val userId = varchar("user_id", 40)
+    val language = varchar("language", 10)
+    val createdAt = timestampWithTimeZone("created_at")
+
+    override val primaryKey = PrimaryKey(mediaId)
+}
+
+/** One line of a caption track, with when it starts and ends in the video. */
+object CaptionSegmentsTable : Table("caption_segments") {
+    val mediaId = varchar("media_id", 40)
+    val position = integer("position")
+    val startMs = integer("start_ms")
+    val endMs = integer("end_ms")
+    val text = varchar("text", 500)
+
+    override val primaryKey = PrimaryKey(mediaId, position)
 }

@@ -1,5 +1,8 @@
 package com.clipforge.server.jobs
 
+import com.clipforge.server.captions.CaptionRepository
+import com.clipforge.server.captions.Transcriber
+import com.clipforge.server.captions.Transcript
 import com.clipforge.server.media.Media
 import com.clipforge.server.media.MediaRepository
 import com.clipforge.server.media.MediaStatus
@@ -36,7 +39,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * 1. copies the footage from storage into a temporary folder,
  * 2. lets the [VideoProcessor] edit it, saving stage and progress in the database as it goes,
- * 3. stores the result as a new media file and marks the project ready.
+ * 3. if the job asks for captions, lets the [Transcriber] write down what's said in the edit,
+ * 4. stores the result as a new media file (with its captions) and marks the project ready.
  *
  * Any error marks the job failed with a message for the user; the worker carries on.
  */
@@ -49,6 +53,9 @@ class JobWorker(
     private val clock: Clock,
     /** Where temporary files go while a job runs (deleted afterwards). */
     private val workDir: Path,
+    private val captions: CaptionRepository,
+    /** Speech-to-text, or null when it isn't set up (jobs then finish without captions). */
+    private val transcriber: Transcriber?,
     private val idleCheckMillis: Long = 3_000,
 ) {
     private val log = LoggerFactory.getLogger(JobWorker::class.java)
@@ -98,6 +105,9 @@ class JobWorker(
                 report(job, step.toStage(), fraction)
             }
 
+            // Captions are made from the *edited* video, so their timings match what the user plays.
+            val transcript = if (job.captions) makeCaptions(job, output, folder) else null
+
             report(job, JobStage.Saving, 0.0)
             val outputId = "med_" + job.id.removePrefix("job_")
             val key = "media/${job.userId}/$outputId"
@@ -118,6 +128,8 @@ class JobWorker(
                     uploadedAt = now,
                 ),
             )
+            // After the media row exists: the captions table points at it.
+            transcript?.let { captions.save(job.userId, outputId, it, now) }
             projects.find(job.userId, job.projectId)?.let {
                 projects.update(it.copy(status = ProjectStatus.Ready, durationSeconds = result.durationSeconds, updatedAt = now))
             }
@@ -157,6 +169,30 @@ class JobWorker(
             throw e
         } catch (e: Exception) {
             log.warn("Job {}: no thumbnail ({})", job.id, e.message)
+        }
+    }
+
+    /**
+     * Listens to the edited [video] and returns its captions. Like thumbnails, captions are a
+     * nice-to-have: if Whisper isn't set up or fails, the edit still finishes, without captions.
+     */
+    private suspend fun makeCaptions(job: EditJob, video: Path, folder: Path): Transcript? {
+        if (transcriber == null) {
+            log.warn("Job {}: captions were asked for, but Whisper isn't set up (see WHISPER_MODEL in server/README.md)", job.id)
+            return null
+        }
+        report(job, JobStage.Captions, 0.0)
+        return try {
+            val captionsDir = Files.createDirectories(folder.resolve("captions"))
+            transcriber.transcribe(video, captionsDir).also {
+                log.info("Job {}: {} caption line(s), language {}", job.id, it.segments.size, it.language)
+                report(job, JobStage.Captions, 1.0)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Job {}: no captions ({})", job.id, e.message)
+            null
         }
     }
 

@@ -56,6 +56,10 @@ data class AppConfig(
                     ffmpegPath = env["FFMPEG_PATH"] ?: "ffmpeg",
                     ffprobePath = env["FFPROBE_PATH"] ?: "ffprobe",
                     workDir = env["JOB_WORK_DIR"] ?: JobConfig.defaultWorkDir(),
+                    whisperPath = env["WHISPER_PATH"] ?: "whisper-cli",
+                    whisperModel = env["WHISPER_MODEL"]?.takeIf { it.isNotBlank() },
+                    captionLanguage = env["CAPTION_LANGUAGE"] ?: "auto",
+                    whisperThreads = env["WHISPER_THREADS"]?.toIntOrNull() ?: 4,
                 ),
             )
         }
@@ -144,6 +148,13 @@ data class JobConfig(
     val ffprobePath: String = "ffprobe",
     /** Temporary files while a job runs. */
     val workDir: String = defaultWorkDir(),
+    /** The whisper.cpp program that makes captions (see server/README.md, "Captions"). */
+    val whisperPath: String = "whisper-cli",
+    /** The Whisper model file, e.g. C:\\whisper\\ggml-base.bin. Null: captions are off. */
+    val whisperModel: String? = null,
+    /** "auto" detects the language; or force one, e.g. "en" or "hi". */
+    val captionLanguage: String = "auto",
+    val whisperThreads: Int = 4,
 ) {
     companion object {
         fun defaultWorkDir(): String = System.getProperty("java.io.tmpdir") + "/clipforge-jobs"

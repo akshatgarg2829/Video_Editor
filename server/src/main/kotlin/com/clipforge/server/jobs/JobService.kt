@@ -51,6 +51,7 @@ class JobService(
                 aspectRatio = request.aspectRatio,
                 targetSeconds = request.targetSeconds,
                 removeSilences = request.removeSilences,
+                captions = request.captions,
                 brief = request.brief.trim(),
                 status = JobStatus.Queued,
                 stage = JobStage.Queued,
