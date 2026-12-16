@@ -4,7 +4,8 @@ Everything built since the sign-up API, as a checklist to try on a real Android 
 what to do, what you should see on the phone, and what the server log (the Run panel in Android Studio)
 should show. Tick the box when it works. If something doesn't, see "If something fails" at the end.
 
-Use the branch **`feature/captions`**: it contains everything below. `main` has everything except captions.
+Use the branch **`feature/ai-edit-engine`**: it contains everything below (the AI edit engine, and all
+earlier work).
 
 ---
 
@@ -159,8 +160,9 @@ Use a short video (10–60 seconds) where someone talks with a few pauses; it's 
 ### 9. AI edit jobs (`/api/v1/jobs`, needs FFmpeg)
 
 - [ ] After the upload, choose a type (e.g. Shorts) → **Continue** → AI settings → **Generate AI edit**.
-  - Phone: the Processing screen goes through the steps (Analysing → Finding silences → Planning the cuts →
-    Cutting, reframing & rendering → Writing captions → Saving).
+  - Phone: the Processing screen goes through the steps (Measuring sound, motion & scenes → Listening to every
+    word → Finding the best moments → Cutting, effects, music & captions → Saving).
+  - Log: `Analysed N s: N words (en), N silences, N scene cuts` and `Plan (local): N clips, N s → N s`.
   - Log: `201 Created: POST - /api/v1/projects`, `POST - /api/v1/jobs`, `Job … started`, then `Job … done`.
 - [ ] When it finishes the Editor opens. Press Back → you land on Home, **not** on Processing or AI settings.
 - [ ] The project shows as **Ready** on the Dashboard and in Projects.
@@ -193,22 +195,79 @@ Use a short video (10–60 seconds) where someone talks with a few pauses; it's 
 ### 12. Captions (needs Whisper)
 
 - [ ] Make a new edit with **Auto captions** switched **on** in AI settings (it's on by default).
-  - Processing shows the **Writing captions** step.
-  - Log: `Job …: N caption line(s), language en` before `Job … done`.
-- [ ] Open it in the Editor and play: the spoken line appears over the bottom of the video, changing with
-  the speech and disappearing in pauses.
+- [ ] Open it in the Editor and play: the captions are **in the video itself** (burned in): word-by-word in bold
+  for Shorts and Gaming, normal subtitles for YouTube and Podcast. The app doesn't draw them a second time.
 - [ ] Tap the **Captions** tool at the bottom:
   - "Show on video" switch with the number of lines, then the list of lines with their start times.
   - The line being spoken is highlighted and the list scrolls to keep it in view.
   - Tap a line → the video jumps to it. Log: `200 OK: GET - /api/v1/media/…/captions`.
-  - Switch **Show on video** off → the text over the video disappears; the list still highlights.
+  - **Show on video** is off for burned-in captions (they're already in the picture); switching it on draws the
+    app's own line too.
   - Tap **AI suggestions** (top right of the panel) → back to the suggestions.
 - [ ] An edit made with Auto captions **off** → the Captions panel says the video has no captions.
   Log: `404 Not Found: GET - /api/v1/media/…/captions` (expected).
 - [ ] A sample project → "Captions appear here once the project has a real video."
 - [ ] psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id, position;`
-- [ ] (Optional) Remove `WHISPER_MODEL`, restart the server (log: `Captions: off`), make an edit with captions
-  on → the edit still finishes, just without captions.
+- [ ] (Optional) Remove `WHISPER_MODEL`, restart the server (log: `Speech-to-text: off`), make an edit → it
+  still finishes, edited from sound and picture only (no captions, no filler-word cuts).
+
+### 14. The AI edit for each type and prompt
+
+Use a 1–5 minute video where you talk with some pauses and "umm"s, and a gameplay recording.
+
+- [ ] **YouTube** with your talking video, prompt empty → the Editor's **What the AI did** card (tap it to open)
+  lists what was cut ("Cut 0:40 (22%)", "Removed 6 filler words", "Tightened 9 long pauses"), the zooms,
+  the colour, the cleaned sound, the music, the captions. Play it: no long pauses, no "umm", music quiet under
+  your voice and louder in gaps.
+- [ ] The **title** (on the Export screen) is your video's own topic if you said one ("today I want to show you
+  how I …" → "How I …").
+- [ ] **Shorts** with the same video → about a third as long (max 60 s), vertical, big yellow word-by-word captions,
+  flash transitions between jumps.
+- [ ] **Gaming**, vertical, with your gameplay, prompt "valorant best kills, 30 seconds" → about 30 s of the loudest,
+  busiest moments (gunfire, shouts), the whole game picture over a blurred background (HUD not cropped), zooms
+  on the biggest moments. Log: `Followed your prompt: length about 30s, highlights only, focus on kill…`.
+- [ ] **Gaming**, landscape, prompt "remove the boring menu and loading parts" → the whole match without the menus
+  and waiting (not a short reel).
+- [ ] **Prompt words override the switches**: "no music, black and white, 20 seconds" → no music, grey picture, ~20 s.
+- [ ] Prompt "keep it tight with calm music" → tight cuts and calm music (not energetic).
+
+### 15. Suggestions and new versions
+
+- [ ] In the Editor, the AI suggestions are real (e.g. "Add background music", "Make a 30-second Short",
+  "Bold word-by-word captions"). Tap **Apply** on one or two → **Update edit with N changes** appears.
+- [ ] Tap it → the Processing screen; it finishes **much faster** than the first edit (the analysis is reused;
+  log: no `Analysed` delay, `Plan (local): …` straight away). The Editor then shows the new version.
+- [ ] **Undo** before updating removes the last applied suggestion.
+- [ ] Trash icon (top right) → "Delete this project?" → **Delete** → back to the list, the project is gone.
+
+### 16. Export and share
+
+- [ ] Editor → **Export** → pick 720p/1080p/4K and 30/60 fps, tick YouTube and/or Instagram → **Export & save**.
+  - Progress: "Rendering on the server…" then "Saving to your gallery…".
+  - Then "Saved to your gallery", with the file name. Open the phone's gallery: it's in **Movies/Clipforge**.
+- [ ] **Share to YouTube** → the YouTube app opens its upload screen with the video (if YouTube isn't installed,
+  the share sheet opens). **Share to Instagram Reels** the same. **More apps** → the share sheet.
+- [ ] **Copy title & tags** → "copied"; paste them into the YouTube title box.
+- [ ] Log: `POST - /api/v1/projects/…/export`, `Job … started (export …)`, `GET - /api/v1/media/…/download`.
+
+### 17. Notifications, reports, plan
+
+- [ ] After an edit or export finishes, the bell on Home gets a pink dot. Tap it → **Notifications** lists
+  "Your edit is ready: …" / "Export ready: …"; tapping one opens the project. The dot goes away.
+- [ ] **Reports** tab: the numbers are yours (videos edited, dead time cut, Shorts made, average render time),
+  the chart shows the days you edited, "Edits by type" matches.
+- [ ] The plan card (drawer, Profile) shows AI minutes used = minutes of footage you edited this month.
+
+### 18. Account screens
+
+- [ ] Profile → **Account & password** → change your name → **Save** → "Saved."; the drawer and Profile show it.
+- [ ] Change password with a wrong current password → "That password isn't right." With the right one → "Password
+  changed." Log out and log in with the new password.
+- [ ] **Login → Forgot password?** → your email → **Send code**. Without SMTP set up, the code is in the server log
+  (search `password reset code`). Enter it and a new password → "Password changed" → log in with it.
+- [ ] Profile → **Help & FAQ** (questions open and close), **Privacy policy**, **Terms of use**.
+- [ ] Account → **Delete my account** → wrong password → "That password isn't right."; right password → the welcome
+  screen; logging in with that account no longer works. (Use a test account for this one.)
 
 ### 13. Moving around the app (quick check)
 
@@ -227,9 +286,9 @@ Use a short video (10–60 seconds) where someone talks with a few pauses; it's 
 
 - If Android kills the app during an upload, the upload starts again from zero.
 - The server runs one AI edit at a time; the app asks for progress every second.
-- Captions are shown over the video in the app; they aren't burned into the video file yet.
-- Music, AI suggestions, Reports, Export and the other editor tools (Trim, Music, Text, Crop) are still sample data.
-- iPhone: video picking and playback aren't built yet.
+- The editor tools Trim, Music, Text and Crop aren't built: the AI does those for now.
+- Posting goes through the YouTube/Instagram apps' own upload screens (no direct posting from Clipforge yet).
+- iPhone: video picking, playback and saving aren't built yet.
 
 ## If something fails
 

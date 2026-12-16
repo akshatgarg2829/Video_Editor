@@ -397,7 +397,7 @@ class EditPlanner {
         return clips
     }
 
-    private fun moodFor(style: EditStyle, intent: PromptIntent) = when (intent.fastPace) {
+    private fun moodFor(style: EditStyle, intent: PromptIntent) = intent.musicMood ?: when (intent.fastPace) {
         true -> MusicMood.Energetic
         false -> MusicMood.Calm
         null -> style.music

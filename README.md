@@ -6,12 +6,21 @@ Kotlin Multiplatform app with a shared **Compose Multiplatform** UI. You upload 
 
 ## Status
 
-All 11 screens are built and wired end to end with **clean MVVM**:
-login → dashboard → upload → AI settings → AI processing → editor → export & publish, plus Projects, Reports and Profile.
-The backend is simulated by in-memory fake repositories (with realistic delays), so every button works; swapping in the real API later only touches `data/` and `di/`.
+Every screen works against the real server in `server/` (start it first: `./gradlew :server:run`). Log in with
+`demo@clipforge.ai` / `Clipforge@123`, or sign up. The whole journey is real:
 
-Login uses the real API in `server/`, so start the server first (`./gradlew :server:run`), then log in with
-`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). Projects (Dashboard and Projects screens, and every new AI edit) are saved on the server too. Videos you pick on the New Project screen are really uploaded to the server. "Generate AI edit" starts a real job on the server: it removes silences, reframes and trims the video with FFmpeg, and the Processing screen shows the server's real progress (FFmpeg must be installed on the computer running the server; see "AI edit jobs" in `server/README.md`). With **Auto captions** on, the server also writes captions with Whisper speech-to-text; the Editor's **Captions** tool lists them, highlights the line being spoken, jumps to a line when you tap it, and shows the current line over the video (see "Captions" in `server/README.md`). Music, AI suggestions, reports and export still run on sample data. See "Connecting the app to the server" below.
+- **Accounts:** sign up, log in, stay logged in for weeks, forgot password (emailed code), change name or password, delete the account.
+- **Upload:** pick a video; it uploads in the background with a notification.
+- **AI edit:** the server's **AI edit engine** listens to every word, measures loudness, motion and scenes, scores every moment and
+  edits for the type you chose (YouTube, Shorts, Gaming, Podcast) and what you wrote in the prompt: it cuts dead time, filler words and
+  pauses, picks highlights, adds zooms, transitions, colour, cleaned and levelled sound, original music and burned-in captions
+  (see "The AI edit engine" in `server/README.md`). The Processing screen shows its real stages.
+- **Editor:** plays the edit, shows what the AI did, its best moments and captions; applying its suggestions makes a new version.
+- **Export:** renders 720p/1080p/4K at 30/60 fps on the server, saves it to the phone's gallery, and shares it to YouTube or Instagram
+  with the AI's title and tags.
+- **Reports, plan and notifications** come from your real edits.
+
+The fakes in `data/fake` are only used by tests and previews.
 
 | # | Screen | ViewModel | UI |
 |---|--------|-----------|----|
@@ -26,6 +35,10 @@ Login uses the real API in `server/`, so start the server first (`./gradlew :ser
 | 9 | Projects | `presentation/projects` | `ui/screens/TabScreens.kt` |
 | 10 | Reports | `presentation/reports` | `ui/screens/TabScreens.kt` |
 | 11 | Profile & settings | `presentation/profile` | `ui/screens/TabScreens.kt` |
+| 12 | Notifications | `presentation/notifications` | `ui/screens/AccountScreens.kt` |
+| 13 | Account (name, password, delete) | `presentation/account` | `ui/screens/AccountScreens.kt` |
+| 14 | Forgot password | `presentation/account` | `ui/screens/AccountScreens.kt` |
+| 15 | Help & FAQ, Privacy policy, Terms of use | – (static) | `ui/screens/AccountScreens.kt` |
 
 ## Architecture
 
@@ -195,9 +208,10 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 
 ## Next steps
 
-2. **Upload, part 2:** resume after a lost connection (instead of starting over), and the iOS picker (PHPicker).
-3. **AI editing, part 2:** burning captions into the exported video, caption styles and editing, highlight detection, music, and an AI model that plans the edit from the prompt. (Silence removal, reframing, trimming, rendering and captions are done.)
-4. **Playback, part 2:** the iOS player (AVPlayer). (Android plays the real video in the Editor with Media3 ExoPlayer.)
-5. **Publishing:** YouTube Data API and Instagram Graph API.
-
-
+1. **Upload, part 2:** resume after a lost connection (instead of starting over).
+2. **AI, part 2:** face tracking for reframing, a trained highlight model per game (kill feed, round results), B-roll,
+   editing caption text in the app.
+3. **Publishing, part 2:** post straight to YouTube with the YouTube Data API (needs a Google Cloud project and OAuth).
+4. **Payments:** Google Play Billing for a Pro plan.
+5. **iPhone:** the Xcode project, picker (PHPicker), player (AVPlayer), saving to Photos (needs a Mac).
+6. **Launch:** put the server online (a cloud machine with FFmpeg and Whisper, managed PostgreSQL, HTTPS), signing key, store listing.

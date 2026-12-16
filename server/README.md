@@ -304,27 +304,85 @@ S3_SECRET_KEY=minioadmin
 ```
 For a phone uploading to MinIO on your computer, also run `adb reverse tcp:9000 tcp:9000`.
 
-## AI edit jobs
+## The AI edit engine
 
-Starting an AI edit creates a **job**. The job waits in the `edit_jobs` table until a background
-worker inside this server picks it up and edits the video with **FFmpeg**:
+Starting an AI edit creates a **job**. It waits in the `edit_jobs` table until a background worker
+inside this server runs it through the **AI edit engine** (`engine/`), in three steps:
 
-| Stage (`stage`) | Progress | What happens |
-|---|---|---|
-| `analysing` | 0–5 % | Download the footage to a temp folder, read its length with `ffprobe` |
-| `finding_silences` | 5–25 % | `silencedetect` finds every pause longer than 0.7 s (quieter than −35 dB) |
-| `cutting` | 25–30 % | Plan the cuts: keep the talking parts (`video/EditPlan.kt`), trim to the target length |
-| `rendering` | 30–97 % | One FFmpeg run cuts, joins, reframes to 16:9 / 9:16 / 1:1 and encodes H.264 + AAC |
-| `saving` | 97–100 % | Store the result as a new video (`media` row, `<name>_edit.mp4`), set the project to Ready |
+| Stage (`stage`) | Progress | What happens | Code |
+|---|---|---|---|
+| `analysing` | 0–15 % | One FFmpeg pass measures **loudness** and **motion** every half second, finds **silences** and **scene changes** | `MediaAnalyzer` |
+| `transcribing` | 15–45 % | Whisper writes down **every word with its timing** (and how sure it is) | `SpeechRecognizer` |
+| `planning` | 45–50 % | Scores every moment and decides the edit (below) | `EditPlanner`, `PromptReader`, `EditStyle` |
+| `rendering` | 50–95 % | One FFmpeg run: cuts, zooms, flashes, reframing, colour, clean sound, music, captions | `FfmpegRenderer`, `MusicSynth`, `CaptionBuilder` |
+| `saving` | 95–100 % | Stores the video, its captions, a thumbnail of the best moment and the summary | `jobs/JobWorker.kt` |
 
-Along the way the worker takes a **thumbnail** (a typical frame, 480 px wide JPEG, with FFmpeg's
-`thumbnail` filter): one of the footage when the edit starts, then one of the finished edit. It's
-stored next to the videos (`thumbs/...`) and the project remembers it (`projects.thumbnail_key`,
-migration V6). Projects then come with a `thumbnailUrl`: a signed link that stays the same for an
-hour, so the app can cache the picture. If a thumbnail can't be made, the edit carries on without one.
+The footage's measurements are saved (`analysis/...` in storage), so **re-edits and exports of the
+same video skip analysing and transcribing** and finish in a fraction of the time.
 
-Because progress is saved in the database, it survives the app being closed. If the server stops
-mid-edit, the job goes back to the queue on the next start and runs again from the beginning.
+### How it decides (the "model")
+
+It's a scoring model written by hand, not a neural network trained on data: every half second gets
+a score from things that make a moment worth watching:
+
+- **Loudness** compared with the rest of the video, and **sudden jumps** in volume (a shot, an
+  explosion, a shout: 6 dB above the seconds around it).
+- **Motion**: how much the picture changes.
+- **Speech**: someone is talking.
+- **Excited words**: "let's go", "headshot", "ace", "clutch", "no way", "bhai", "kya baat", "jeet"…
+- **Words from the prompt**: "best kills" looks for "kill", "headshot", "ace"…; "the part about
+  pricing" looks for "pricing".
+
+The footage is split into **units**: spoken sentences, and the stretches between them. A stretch with
+nobody talking, little sound and a still picture is **dead time** (for gameplay: a still picture with
+flat sound, like menus, loading and waiting).
+
+Then the **edit type** decides how to use the scores (`EditStyle.kt`):
+
+| Type | Edit | Pauses kept | Captions | Look | Music | Effects |
+|---|---|---|---|---|---|---|
+| YouTube | everything worth keeping, tightened | 0.5 s | classic subtitles | natural | chill | gentle punch-ins every few sentences, zooms on peaks |
+| Shorts | the best moments, ~35 % of the video, max 60 s | 0.25 s | **bold word-by-word** | vivid | energetic | zooms, white flash between jumps |
+| Gaming | a highlight reel (~30 %), or everything minus dead time if you ask to "remove the boring parts" | 0.4 s | bold | vivid | energetic, quieter | zooms on gunfire/peaks, flashes; vertical videos keep the **whole gameplay over a blurred copy** so the HUD isn't cropped |
+| Podcast | everything worth keeping | 0.6 s | classic | natural | calm | slow punch-ins |
+
+Inside what's kept it cuts **filler words** ("um", "uh", "hmm"), **stutters** ("I I think") and long
+pauses. If there's a target length, a reel takes the best moments until it's reached; a full edit
+drops its weakest sentences first.
+
+**The prompt** (`PromptReader.kt`) understands, in English and Hinglish: lengths ("30 seconds",
+"2 min", "under a minute"), pace ("fast", "tight", "calm"), music on/off and its mood ("calm
+music"), captions on/off, zooms on/off, colour looks (cinematic, vivid, warm, black and white,
+natural), "keep the intro", "remove the boring/loading/menu parts", highlights ("best moments",
+"kills", "funny", "wins", "clutch", "three stars"), topics ("the part about X"), game names
+(Valorant, Clash of Clans, The Division Resurgence, BGMI, Free Fire…) and the spoken language ("hindi").
+
+**Sound**: noise cleanup for voices (`afftdn`), and every edit is levelled to **-14 LUFS**, the
+loudness YouTube plays at. **Music** is composed by `MusicSynth` for each edit (royalty-free, no
+copyright claims) and gets quieter whenever someone talks (`sidechaincompress`).
+
+**Captions** are made from the words that survived the cut, moved to where they now play, and
+burned into the video with FFmpeg's `subtitles` filter (needs a build with libass; the gyan.dev
+builds have it). If FFmpeg can't draw them, the app shows them instead.
+
+**Summary**: the engine explains the edit ("Cut 0:13 (30%)", "Removed 2 filler words"…), lists the
+best moments, writes a title (the topic the video announces, e.g. "How I Edit My Videos", or
+"Valorant Highlights: The Best Moments"), a description and tags, and **suggests another version**
+(add music, captions, a vertical Short, zooms, colour…). The app shows these in the Editor; applying
+one re-runs the edit with that change.
+
+### The optional Claude planner
+
+Set `ANTHROPIC_API_KEY` and the engine also asks **Claude** (Anthropic's large language model) to
+choose the moments from the transcript and the scores, following the prompt with full
+understanding, and to write the title and description. Only text is sent (what's said, the scores and
+the prompt), never the video. If anything goes wrong, the built-in planner's edit is used. The log
+says `Edit planner: Claude (...)`. Turn it off with `EDIT_PLANNER=local`; pick the model with
+`CLAUDE_MODEL` (default `claude-opus-5-5`). This costs money per edit on your Anthropic account.
+
+Thumbnails: a frame of the footage when the edit starts, then the **best moment** of the finished
+edit. Because progress is saved in the database, it survives the app being closed. If the server
+stops mid-edit, the job goes back to the queue on the next start.
 
 ### Install FFmpeg (once)
 
@@ -368,6 +426,27 @@ SELECT id, status, stage, progress, error FROM edit_jobs ORDER BY created_at DES
 The prompt (`brief`) is stored but not used yet: captions, music, highlights and B-roll need AI
 models and come in later steps. Only one job runs at a time.
 
+## Suggestions, re-edits, exports, notifications, reports, account
+
+| Method and path | Does |
+|---|---|
+| `GET /api/v1/projects/{id}/edit` | what the AI did: summary, best moments, title, tags, suggestions |
+| `POST /api/v1/projects/{id}/reedit` `{"changes":{"music":"true"}}` | edit again with a suggestion applied (fast: reuses the analysis) |
+| `POST /api/v1/projects/{id}/export` `{"quality":"uhd","fps":60}` | render the edit at 720p (`hd`), 1080p (`fullhd`) or 4K (`uhd`), 30 or 60 fps |
+| `GET /api/v1/media/{id}/download` | a 1-hour link to save the file, and its name |
+| `GET /api/v1/notifications`, `POST /api/v1/notifications/read` | "Your edit is ready", "Export ready"… |
+| `GET /api/v1/reports?period=week\|month\|year` | edits per day/week/month, dead time cut, Shorts made, render time, edits by type, storage |
+| `GET /api/v1/me/usage` | plan, AI minutes used this month (minutes of footage edited), storage |
+| `PATCH /api/v1/me` `{"name":"..."}` | change your name |
+| `POST /api/v1/me/password` `{"currentPassword":"...","newPassword":"..."}` | change your password; other phones are signed out (wrong password: 403) |
+| `DELETE /api/v1/me` `{"password":"..."}` | delete the account, its projects, videos and files |
+| `POST /api/v1/auth/forgot-password` `{"email":"..."}` | email a 6-digit code (always answers the same, so nobody can find out who has an account) |
+| `POST /api/v1/auth/reset-password` `{"email","code","newPassword"}` | set a new password; the code works once, for 30 minutes, 5 tries |
+
+**Emails** go through any SMTP server when `SMTP_HOST` is set (Gmail with an app password, Brevo,
+Mailgun, Amazon SES…). Without it, the email is written to the server log, so on your computer you
+can read the reset code there.
+
 ## Watching a video (playback)
 
 The Editor asks which video to show for a project:
@@ -387,20 +466,22 @@ Try it: paste the `url` (with `http://localhost:8080` in front) into VLC → *Me
 
 ## Captions (speech-to-text)
 
-When an AI edit is started with `"captions": true` (the app sends it when **Auto captions** is on
-in AI settings), the job adds one more stage after rendering, **captions** (90 → 97%):
+Speech-to-text runs on the **footage**, in the `transcribing` stage, word by word (`whisper-cli -ml 1
+-sow -ojf`): every word with its start, end and Whisper's confidence. The engine uses the words to
+cut fillers and pauses, find excited moments and the topic, and make captions:
 
-1. FFmpeg pulls the sound out of the *edited* video as a small 16 kHz mono WAV file
-   (`-vn -ac 1 -ar 16000`), the format the speech model wants.
+1. FFmpeg pulls the sound out as a small 16 kHz mono WAV file (`-vn -ac 1 -ar 16000`), the format
+   the speech model wants.
 2. **whisper.cpp** (`whisper-cli`), a free speech-to-text program that runs on your own computer,
-   writes the words with their times as JSON.
-3. `WhisperTranscriber.parse` turns that into lines of at most 42 characters, skips marks like
-   `[BLANK_AUDIO]` or `(music)`, and the lines are saved in the `caption_tracks` and
-   `caption_segments` tables (migration `V7__create_captions.sql`).
+   writes the words as JSON.
+3. `WhisperWordRecognizer.parse` keeps real words: it drops marks like `[BLANK_AUDIO]`, words Whisper
+   was unsure of, and repetition loops.
+4. After the edit, the words that survived the cut are moved to where they now play and grouped into
+   caption lines (`CaptionBuilder`), burned into the video when **Auto captions** is on, and saved in
+   the `caption_tracks` / `caption_segments` tables (migration `V7`) for the app's Captions panel.
 
-The captions are made from the edited video, not the upload, so their times match what the player
-shows. If speech-to-text isn't set up or fails, the edit still finishes, just without captions
-(the log says why).
+Without `WHISPER_MODEL` the engine still edits from sound and picture, but can't cut filler words or
+make captions.
 
 ### Set up Whisper on Windows (once)
 
@@ -492,11 +573,16 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | `jobs/JobService.kt` | Job rules: checks the project and video, queues the job |
 | `jobs/JobRepository.kt` | The `edit_jobs` table: create, claim the next job, save progress, finish |
 | `jobs/JobWorker.kt` | The background worker: download, edit, save the result, update the project |
-| `captions/Transcriber.kt`, `captions/WhisperTranscriber.kt` | Speech-to-text: runs FFmpeg + whisper.cpp and reads its JSON |
+| `engine/AiEditEngine.kt` | The AI edit engine: analyse → plan → render |
+| `engine/MediaAnalyzer.kt`, `engine/SpeechRecognizer.kt` | Loudness, motion, silences, scenes; every word with Whisper |
+| `engine/EditPlanner.kt`, `engine/EditStyle.kt`, `engine/PromptReader.kt` | Scoring moments, the edit types, understanding the prompt |
+| `engine/FfmpegRenderer.kt`, `engine/CaptionBuilder.kt`, `engine/MusicSynth.kt` | Rendering, captions (ASS), original background music |
+| `engine/Summarizer.kt`, `engine/ClaudePlanner.kt` | The edit's summary, title, tags and suggestions; the optional Claude planner |
+| `account/`, `notifications/`, `reports/` | Account changes and forgot password, notifications, reports and plan usage |
 | `captions/CaptionRepository.kt`, `captions/CaptionService.kt` | Saves captions per video file and answers `GET /media/{id}/captions` |
 | `video/ProgramRunner.kt` | Runs an outside program (FFmpeg, whisper-cli) and stops it if the server shuts down |
 | `video/VideoProcessor.kt` | The interface for "edit this video" (a fake one is used in tests) |
-| `video/FfmpegVideoProcessor.kt` | Runs `ffprobe` and `ffmpeg`, reads their progress |
+| `video/ProgramRunner.kt`, `video/EditPlan.kt` | Runs FFmpeg/Whisper and stops them on shutdown; silence parsing and segment helpers |
 | `video/EditPlan.kt` | Pure Kotlin: which parts to keep, output size, the FFmpeg filter text |
 | `plugins/*.kt` | JSON, request logging, error pages, rate limiting |
 
@@ -542,6 +628,9 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | `CAPTION_LANGUAGE` | `auto` | The spoken language (`en`, `hi`, …), or `auto` to detect it |
 | `WHISPER_THREADS` | `4` | CPU threads Whisper may use |
 | `WHISPER_VAD_MODEL` | none | Voice-detection model (ggml-silero-….bin): Whisper only hears the parts with a voice |
+| `ANTHROPIC_API_KEY` | none | Turns on the Claude planner (text only is sent to Anthropic; costs per edit) |
+| `EDIT_PLANNER` / `CLAUDE_MODEL` | Claude when a key is set / `claude-opus-5-5` | `local` turns Claude off; the model Claude plans with |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `MAIL_FROM` | none (log) / `587` | Where "forgot password" emails go out |
 
 In Android Studio, set these in the run configuration: **Run → Edit Configurations → ApplicationKt →
 Environment variables**.
@@ -572,7 +661,7 @@ setting when we connect it.
 
 ## Not done yet (next lessons)
 
-1. Burning captions into the exported video, and using the prompt to plan the edit with an AI model.
+1. More AI: face tracking for reframing, a trained highlight model per game, B-roll.
 2. Thumbnails in several sizes, and a disk cache in the app.
 3. More than one worker, for many users at once.
 

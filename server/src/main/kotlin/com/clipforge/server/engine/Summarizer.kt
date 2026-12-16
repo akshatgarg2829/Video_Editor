@@ -98,6 +98,8 @@ object Summarizer {
         "some", "also", "only", "know", "think", "right", "want", "get", "got", "let", "lets", "can", "all", "one", "out",
         "thing", "things", "everyone", "everybody", "channel", "video", "videos", "welcome", "back", "first", "second",
         "third", "next", "time", "guys", "hello", "subscribe", "something", "anything", "nothing", "stuff", "make", "made",
+        "keep", "show", "important", "really", "people", "happens", "happen", "watching", "watch", "quiet", "parts", "part",
+        "good", "great", "much", "many", "need", "look", "going", "come", "said", "says", "start", "thanks", "thank",
         "हम", "है", "हैं", "के", "की", "का", "में", "और", "यह", "से", "को", "तो", "भी", "पर",
     )
 
@@ -106,13 +108,36 @@ object Summarizer {
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
             .filter { it.value >= 2 || words.size < 40 }.take(count).map { it.key }
 
+    /**
+     * The video's own topic sentence, if it says one: "today I want to show you how I edit my
+     * videos" → "How I Edit My Videos". Creators usually announce the topic in the first minute.
+     */
+    fun announcedTopic(units: List<EditPlanner.Unit>): String? {
+        val pattern = Regex(
+            "(?:i\\s+(?:want|wanna|am going|'m going|will|'ll)\\s+(?:to\\s+)?(?:show you|talk about|teach you|tell you about|explain)|" +
+                "let'?s talk about|we(?:'re| are)(?: going to)? (?:talk about|look at|learn)|this video is about|in this video,?\\s+(?:i|we)(?:'ll| will)?\\s+(?:show you|talk about))\\s+(.{6,70}?)(?:[.!?]|$)",
+            RegexOption.IGNORE_CASE,
+        )
+        val small = setOf("a", "an", "the", "and", "or", "of", "to", "in", "on", "at", "for", "with")
+        for (u in units.filter { it.speech }.take(12)) {
+            val topic = pattern.find(u.text)?.groupValues?.get(1)?.trim()?.trimEnd(',', ' ') ?: continue
+            if (topic.split(" ").size < 2) continue
+            return topic.split(" ").mapIndexed { i, w ->
+                if (i > 0 && w.lowercase() in small) w.lowercase() else w.replaceFirstChar(Char::uppercase)
+            }.joinToString(" ")
+        }
+        return null
+    }
+
     private fun title(type: ProjectType, game: String?, keywords: List<String>, units: List<EditPlanner.Unit>, highlights: Boolean): String {
         val topic = keywords.take(2).joinToString(" & ") { it.replaceFirstChar(Char::uppercase) }
+        val announced = announcedTopic(units)
         // A Short's title is its hook: the first good sentence; otherwise the strongest one.
         val lines = units.filter { it.speech && it.text.length in 12..70 }
         val bestLine = (lines.firstOrNull { it.score > 0 } ?: lines.maxByOrNull { it.score })?.text?.trim()
         return when {
             game != null && highlights -> "$game Highlights: The Best Moments"
+            announced != null && type != ProjectType.Shorts -> announced
             game != null -> "$game Gameplay" + if (topic.isNotEmpty()) " – $topic" else ""
             type == ProjectType.Shorts && bestLine != null -> bestLine.trimEnd('.', ',').replaceFirstChar(Char::uppercase)
             type == ProjectType.Gaming -> "Gaming Highlights" + if (topic.isNotEmpty()) ": $topic" else ""
@@ -150,7 +175,12 @@ object Summarizer {
         if (plan.music == null) list += Suggestion("music", "Add background music", "Royalty-free music that gets quieter whenever someone talks.", mapOf("music" to "true"))
         if (plan.captions.isEmpty() && analysis.words.size >= 5) list += Suggestion("captions", "Add captions", "${analysis.words.size} spoken words found. Captions keep viewers watching with the sound off.", mapOf("captions" to "true"))
         if (plan.captions.isNotEmpty() && plan.captionStyle == CaptionStyle.Classic) list += Suggestion("bold_captions", "Bold word-by-word captions", "Big captions that highlight each word as it's said, the Shorts style.", mapOf("captionStyle" to "bold"))
-        if (request.type != ProjectType.Shorts && output > 45) list += Suggestion("short", "Make a 45-second Short", "The best moments, vertical, with bold captions.", mapOf("type" to "shorts", "aspectRatio" to "portrait", "target" to "45"))
+        if (request.type != ProjectType.Shorts && output > 20) {
+            val seconds = minOf(45, (output * 0.6).toInt().coerceAtLeast(15))
+            // "an 18-second", "an 8-second", "an 11-second": the number is read aloud.
+            val article = if (seconds == 11 || seconds == 18 || seconds.toString().startsWith("8")) "an" else "a"
+            list += Suggestion("short", "Make $article $seconds-second Short", "The best moments, vertical, with bold captions.", mapOf("type" to "shorts", "aspectRatio" to "portrait", "target" to "$seconds"))
+        }
         if (plan.clips.none { it.zoom > 1.0 }) list += Suggestion("zooms", "Punch-in zooms", "Zoom in on the strongest moments to make them hit harder.", mapOf("hypeFx" to "true"))
         if (plan.color == null) list += Suggestion("color", "Colour grade", "Richer colours and contrast.", mapOf("colorGrade" to "true"))
         if (!highlightMode && output > 120) list += Suggestion("tighten", "Tighten to 2 minutes", "Keep only the strongest parts.", mapOf("target" to "120"))

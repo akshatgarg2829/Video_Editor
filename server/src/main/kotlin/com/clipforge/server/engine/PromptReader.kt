@@ -8,6 +8,8 @@ data class PromptIntent(
     val targetSeconds: Int? = null,
     val fastPace: Boolean? = null,
     val music: Boolean? = null,
+    /** "calm music", "energetic beat"...: the music's mood, separate from the editing pace. */
+    val musicMood: MusicMood? = null,
     val captions: Boolean? = null,
     val zooms: Boolean? = null,
     val color: ColorLook? = null,
@@ -28,7 +30,7 @@ data class PromptIntent(
     fun describe(): List<String> = buildList {
         targetSeconds?.let { add("length about ${it}s") }
         fastPace?.let { add(if (it) "fast pace" else "calm pace") }
-        music?.let { add(if (it) "with music" else "no music") }
+        music?.let { add(if (it) "with ${musicMood?.label?.plus(" ") ?: ""}music" else "no music") }
         captions?.let { add(if (it) "with captions" else "no captions") }
         zooms?.let { add(if (it) "with zooms" else "no zooms") }
         color?.let { add("${it.label} colour") }
@@ -95,9 +97,19 @@ object PromptReader {
         if (target == null && has("half a minute", "half minute")) target = 30
         target = target?.coerceIn(5, 3 * 60 * 60)
 
+        // Music mood words right before "music"/"beat"/"bgm" describe the music, not the pace.
+        val musicMood = Regex("(calm|chill|relaxed|soft|lofi|lo fi|slow|peaceful|energetic|upbeat|hype|fast|epic|intense)\\s+(music|beat|beats|bgm|song|track)").find(text)?.groupValues?.get(1)?.let { w ->
+            when (w) {
+                "calm", "soft", "slow", "peaceful", "relaxed" -> MusicMood.Calm
+                "chill", "lofi", "lo fi" -> MusicMood.Chill
+                else -> MusicMood.Energetic
+            }
+        }
+        val paceText = Regex("(calm|chill|relaxed|soft|lofi|lo fi|slow|peaceful|energetic|upbeat|hype|fast|epic|intense)\\s+(music|beat|beats|bgm|song|track)").replace(text, " ")
+        fun pace(vararg phrases: String) = phrases.any { " $it " in paceText }
         val fast = when {
-            has("fast", "fast paced", "energetic", "hype", "tight", "quick", "snappy", "punchy", "high energy", "tez") -> true
-            has("calm", "slow", "relaxed", "chill", "smooth", "aaram se") -> false
+            pace("fast", "fast paced", "energetic", "hype", "tight", "quick", "snappy", "punchy", "high energy", "tez") -> true
+            pace("calm", "slow", "relaxed", "chill", "smooth", "aaram se") -> false
             else -> null
         }
         val music = when {
@@ -147,7 +159,8 @@ object PromptReader {
         return PromptIntent(
             targetSeconds = target,
             fastPace = fast,
-            music = music,
+            music = music ?: musicMood?.let { true },
+            musicMood = musicMood,
             captions = captions,
             zooms = zooms,
             color = color,

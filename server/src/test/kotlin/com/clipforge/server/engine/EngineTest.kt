@@ -46,6 +46,27 @@ class EngineTest {
     }
 
     @Test
+    fun `music mood is read apart from the editing pace`() {
+        val a = PromptReader.read("keep it tight, with captions and calm music")
+        assertEquals(true, a.fastPace) // "tight" is about the editing
+        assertEquals(MusicMood.Calm, a.musicMood)
+        assertEquals(true, a.music)
+        val b = PromptReader.read("chill music please")
+        assertEquals(MusicMood.Chill, b.musicMood)
+        assertNull(b.fastPace)
+    }
+
+    @Test
+    fun `the title is the topic the video announces`() {
+        val units = listOf(
+            EditPlanner.Unit(Segment(0.0, 2.0), speech = true, dead = false, score = 0.2, text = "Hey everyone, welcome back."),
+            EditPlanner.Unit(Segment(2.0, 5.0), speech = true, dead = false, score = 0.3, text = "Today I want to show you how I edit my videos."),
+        )
+        assertEquals("How I Edit My Videos", Summarizer.announcedTopic(units))
+        assertNull(Summarizer.announcedTopic(units.take(1)))
+    }
+
+    @Test
     fun `focus words come from what the prompt is about`() {
         val intent = PromptReader.read("keep the part where I talk about pricing and the new update")
         assertTrue("pricing" in intent.focusWords)
