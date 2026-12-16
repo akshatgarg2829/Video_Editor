@@ -57,5 +57,15 @@ class EditPlanTest {
         assertTrue("[v0][a0][v1][a1]concat=n=2:v=1:a=1[vjoined][aout]" in graph, graph)
         assertTrue("crop=720:1280" in graph, graph)
         assertEquals(720 to 1280, EditPlan.outputSize(AspectRatio.Portrait))
+        assertTrue('\n' !in graph, "one line, for the command line")
+    }
+
+    @Test
+    fun `the longest possible filter fits on a Windows command line`() {
+        // Worst case: the most segments, far into a long video (big numbers), with sound.
+        val segments = List(EditPlan.MAX_SEGMENTS) { i -> Segment(10_000.0 + i * 2, 10_001.0 + i * 2) }
+        val graph = EditPlan.filterGraph(segments, hasAudio = true, width = 1080, height = 1080)
+        // Windows allows 32,767 characters for the whole command; leave room for paths and options.
+        assertTrue(graph.length < 25_000, "filter is ${graph.length} characters")
     }
 }

@@ -34,8 +34,11 @@ object EditPlan {
     /** Bits left over shorter than this are dropped: they'd only look like a glitch. */
     const val MIN_SEGMENT_SECONDS = 0.3
 
-    /** Many tiny cuts make FFmpeg slow; more than this and the shortest gaps are kept instead. */
-    const val MAX_SEGMENTS = 200
+    /**
+     * Many tiny cuts make FFmpeg slow; more than this and the shortest gaps are kept instead.
+     * It also keeps the filter (passed on the command line) well under Windows' 32,767-character limit.
+     */
+    const val MAX_SEGMENTS = 150
 
     /**
      * Reads FFmpeg's `silencedetect` output, which looks like:
@@ -117,6 +120,8 @@ object EditPlan {
      * The FFmpeg filter that cuts out everything but [segments], joins the rest, and reframes it:
      * scale until the frame is filled, then crop the middle (so a 16:9 video becomes a 9:16 Short
      * by keeping the centre).
+     *
+     * One line, with `;` between the steps: it's passed straight on FFmpeg's command line.
      */
     fun filterGraph(segments: List<Segment>, hasAudio: Boolean, width: Int, height: Int): String {
         val parts = StringBuilder()
@@ -124,16 +129,16 @@ object EditPlan {
         segments.forEachIndexed { i, s ->
             val start = s.start.fmt()
             val end = s.end.fmt()
-            parts.append("[0:v]trim=start=$start:end=$end,setpts=PTS-STARTPTS[v$i];\n")
+            parts.append("[0:v]trim=start=$start:end=$end,setpts=PTS-STARTPTS[v$i];")
             inputs.append("[v$i]")
             if (hasAudio) {
-                parts.append("[0:a]atrim=start=$start:end=$end,asetpts=PTS-STARTPTS[a$i];\n")
+                parts.append("[0:a]atrim=start=$start:end=$end,asetpts=PTS-STARTPTS[a$i];")
                 inputs.append("[a$i]")
             }
         }
         val audio = if (hasAudio) 1 else 0
         val joinedAudio = if (hasAudio) "[aout]" else ""
-        parts.append("${inputs}concat=n=${segments.size}:v=1:a=$audio[vjoined]$joinedAudio;\n")
+        parts.append("${inputs}concat=n=${segments.size}:v=1:a=$audio[vjoined]$joinedAudio;")
         parts.append("[vjoined]scale=$width:$height:force_original_aspect_ratio=increase,crop=$width:$height,setsar=1,fps=30[vout]")
         return parts.toString()
     }

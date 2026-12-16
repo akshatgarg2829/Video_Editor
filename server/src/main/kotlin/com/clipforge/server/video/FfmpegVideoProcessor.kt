@@ -55,23 +55,20 @@ class FfmpegVideoProcessor(
         onProgress(ProcessingStep.Cutting, 1.0)
 
         val (width, height) = EditPlan.outputSize(request.aspectRatio)
-        val script = Files.createTempFile(output.parent, "filter", ".txt")
-        try {
-            Files.writeString(script, EditPlan.filterGraph(kept, info.hasAudio, width, height))
-            val command = buildList {
-                addAll(listOf(ffmpeg, "-hide_banner", "-nostats", "-y", "-i", input.toString()))
-                addAll(listOf("-filter_complex_script", script.toString(), "-map", "[vout]"))
-                if (info.hasAudio) addAll(listOf("-map", "[aout]", "-c:a", "aac", "-b:a", "128k"))
-                addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"))
-                // "faststart" puts the index at the front, so phones can start playing before the end arrives.
-                addAll(listOf("-movflags", "+faststart", "-progress", "pipe:1", output.toString()))
-            }
-            onProgress(ProcessingStep.Rendering, 0.0)
-            run(command) { line ->
-                outTimeSeconds(line)?.let { onProgress(ProcessingStep.Rendering, it / keptSeconds) }
-            }
-        } finally {
-            Files.deleteIfExists(script)
+        val command = buildList {
+            addAll(listOf(ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-y", "-i", input.toString()))
+            // The filter goes straight on the command line. (Not -filter_complex_script with a file:
+            // FFmpeg 9 removed that option, and its replacement "-/filter_complex" needs FFmpeg 7+.
+            // An inline filter works on every version.)
+            addAll(listOf("-filter_complex", EditPlan.filterGraph(kept, info.hasAudio, width, height), "-map", "[vout]"))
+            if (info.hasAudio) addAll(listOf("-map", "[aout]", "-c:a", "aac", "-b:a", "128k"))
+            addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"))
+            // "faststart" puts the index at the front, so phones can start playing before the end arrives.
+            addAll(listOf("-movflags", "+faststart", "-progress", "pipe:1", output.toString()))
+        }
+        onProgress(ProcessingStep.Rendering, 0.0)
+        run(command) { line ->
+            outTimeSeconds(line)?.let { onProgress(ProcessingStep.Rendering, it / keptSeconds) }
         }
         onProgress(ProcessingStep.Rendering, 1.0)
 
@@ -113,7 +110,7 @@ class FfmpegVideoProcessor(
     private suspend fun findSilences(input: Path, duration: Double, onProgress: suspend (Double) -> Unit): List<Segment> {
         val output = StringBuilder()
         val filter = "silencedetect=noise=${EditPlan.SILENCE_THRESHOLD_DB}dB:d=${EditPlan.MIN_SILENCE_SECONDS}"
-        run(listOf(ffmpeg, "-hide_banner", "-nostats", "-i", input.toString(), "-vn", "-af", filter, "-f", "null", "-progress", "pipe:1", "-")) { line ->
+        run(listOf(ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", input.toString(), "-vn", "-af", filter, "-f", "null", "-progress", "pipe:1", "-")) { line ->
             output.appendLine(line)
             outTimeSeconds(line)?.let { onProgress(it / duration) }
         }
