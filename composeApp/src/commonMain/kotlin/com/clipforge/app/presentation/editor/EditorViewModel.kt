@@ -2,8 +2,10 @@ package com.clipforge.app.presentation.editor
 
 import androidx.lifecycle.viewModelScope
 import com.clipforge.app.domain.model.AiSuggestion
+import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.model.ProjectStatus
 import com.clipforge.app.domain.model.VideoSource
+import com.clipforge.app.domain.model.at
 import com.clipforge.app.domain.repository.MediaRepository
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.util.formatDuration
@@ -25,6 +27,17 @@ data class SuggestionUi(val suggestion: AiSuggestion, val applied: Boolean)
  */
 data class SeekRequest(val positionMillis: Long, val id: Int)
 
+/** Where the captions are: shown in the Captions panel. */
+enum class CaptionsStatus {
+    /** The project has no real video, so there is nothing to caption. */
+    NoVideo,
+    Loading,
+    Ready,
+    /** The video has no captions (they weren't asked for, or speech-to-text is off on the server). */
+    None,
+    Failed,
+}
+
 data class EditorUiState(
     val isLoading: Boolean = true,
     val title: String = "",
@@ -42,11 +55,21 @@ data class EditorUiState(
     val history: List<String> = emptyList(),
     val stillRendering: Boolean = false,
     val notFound: Boolean = false,
+    val captions: List<Caption> = emptyList(),
+    val captionsStatus: CaptionsStatus = CaptionsStatus.NoVideo,
+    /** The "Show on video" switch: draw the current caption over the player. */
+    val showCaptions: Boolean = true,
 ) {
     val canUndo: Boolean get() = history.isNotEmpty()
     val remainingSuggestions: Int get() = suggestions.count { !it.applied }
     val positionSeconds: Int get() = (positionMillis / 1000).toInt()
     val timeLabel: String get() = Strings.Editor.time(formatDuration(positionSeconds), formatDuration(durationSeconds))
+    /** The caption line under the playhead, or null in a pause between lines. */
+    val activeCaption: Caption? get() = captions.at(positionMillis)
+
+    /** The text to draw over the video right now, if any. */
+    val captionOnVideo: String? get() = if (showCaptions) activeCaption?.text else null
+
     val playheadFraction: Float
         get() = if (durationSeconds == 0) 0f else (positionMillis / (durationSeconds * 1000f)).coerceIn(0f, 1f)
 }
@@ -56,6 +79,10 @@ sealed interface EditorEvent {
     data class ToolSelected(val tool: EditorTool) : EditorEvent
     data class ApplySuggestion(val id: String) : EditorEvent
     data object Undo : EditorEvent
+    /** The "Show on video" switch in the Captions panel. */
+    data class ShowCaptionsChanged(val show: Boolean) : EditorEvent
+    /** A line in the Captions panel was tapped: jump to where it starts. */
+    data class CaptionTapped(val caption: Caption) : EditorEvent
     data object ExportClicked : EditorEvent
     /** The timeline was tapped at [fraction] (0 = start, 1 = end). */
     data class SeekTo(val fraction: Float) : EditorEvent
@@ -123,6 +150,27 @@ class EditorViewModel(
                 durationSeconds = if (video.durationSeconds > 0) video.durationSeconds else durationSeconds,
             )
         }
+        if (video != null && video.mediaId.isNotEmpty()) loadCaptions(video.mediaId)
+    }
+
+    /**
+     * Captions belong to one video file. The server makes them from the *edited* video, so
+     * their times match what the player shows. The original footage has none.
+     */
+    private suspend fun loadCaptions(mediaId: String) {
+        setState { copy(captionsStatus = CaptionsStatus.Loading) }
+        val captions = try {
+            media.captionsFor(mediaId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            setState { copy(captionsStatus = CaptionsStatus.Failed) }
+            return
+        }
+        setState {
+            if (captions.isNullOrEmpty()) copy(captions = emptyList(), captionsStatus = CaptionsStatus.None)
+            else copy(captions = captions, captionsStatus = CaptionsStatus.Ready)
+        }
     }
 
     override fun onEvent(event: EditorEvent) {
@@ -130,10 +178,13 @@ class EditorViewModel(
             EditorEvent.TogglePlay -> if (currentState.isPlaying) pause() else play()
             is EditorEvent.ToolSelected -> {
                 setState { copy(selectedTool = event.tool) }
-                if (event.tool != EditorTool.AI) {
+                // AI and Captions have panels; the other tools aren't built yet.
+                if (event.tool != EditorTool.AI && event.tool != EditorTool.Captions) {
                     sendEffect(EditorEffect.ShowMessage(Strings.Editor.toolSoon(event.tool.label)))
                 }
             }
+            is EditorEvent.ShowCaptionsChanged -> setState { copy(showCaptions = event.show) }
+            is EditorEvent.CaptionTapped -> seekToMillis(event.caption.startMillis)
             is EditorEvent.ApplySuggestion -> apply(event.id)
             EditorEvent.Undo -> undo()
             EditorEvent.ExportClicked -> {
@@ -158,7 +209,11 @@ class EditorViewModel(
 
     private fun seekTo(fraction: Float) {
         if (currentState.durationSeconds == 0) return
-        val target = (fraction.coerceIn(0f, 1f) * currentState.durationSeconds * 1000).toLong()
+        seekToMillis((fraction.coerceIn(0f, 1f) * currentState.durationSeconds * 1000).toLong())
+    }
+
+    private fun seekToMillis(positionMillis: Long) {
+        val target = positionMillis.coerceIn(0, currentState.durationSeconds * 1000L)
         setState { copy(positionMillis = target, seek = SeekRequest(target, ++nextSeekId)) }
     }
 

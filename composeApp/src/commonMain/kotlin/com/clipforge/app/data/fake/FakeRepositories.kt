@@ -2,6 +2,7 @@ package com.clipforge.app.data.fake
 
 import com.clipforge.app.data.sample.SampleData
 import com.clipforge.app.domain.model.AiSuggestion
+import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.model.VideoSource
 import com.clipforge.app.domain.model.AuthProvider
 import com.clipforge.app.domain.model.EditJob
@@ -158,6 +159,11 @@ class FakeMediaRepository(
     val videos = mutableMapOf<String, VideoSource>()
 
     override suspend fun playbackFor(projectId: String): VideoSource? = videos[projectId]
+
+    /** Captions by media id. Empty by default: no video has captions. */
+    val captions = mutableMapOf<String, List<Caption>>()
+
+    override suspend fun captionsFor(mediaId: String): List<Caption>? = captions[mediaId]
 }
 
 /**

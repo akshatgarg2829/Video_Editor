@@ -1,5 +1,6 @@
 package com.clipforge.app.domain.repository
 
+import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.model.VideoSource
 import com.clipforge.app.domain.model.AiSuggestion
 import com.clipforge.app.domain.model.AuthProvider
@@ -60,6 +61,12 @@ interface MediaRepository {
      * can't be reached, so the screen can say so.
      */
     suspend fun playbackFor(projectId: String): VideoSource?
+
+    /**
+     * The captions of the video file [mediaId], in order. Null when it has none.
+     * Throws when the server can't be reached.
+     */
+    suspend fun captionsFor(mediaId: String): List<Caption>?
 }
 
 /**

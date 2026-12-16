@@ -1,5 +1,6 @@
 package com.clipforge.app.data.remote
 
+import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.model.PickedVideo
 import com.clipforge.app.domain.model.UploadState
 import com.clipforge.app.strings.Strings
@@ -172,6 +173,7 @@ class RemoteMediaRepositoryTest {
         }
 
         val local = repo.playbackFor("prj_1")!!
+        assertEquals("med_2", local.mediaId)
         assertEquals("http://test.local:8080/api/v1/storage/media/usr_1/med_2?signature=s", local.url)
         assertEquals(19, local.durationSeconds)
         assertTrue(local.edited)
@@ -180,5 +182,26 @@ class RemoteMediaRepositoryTest {
         assertNull(repo.playbackFor("prj_sample"))
         val failure = runCatching { repo.playbackFor("prj_broken") }.exceptionOrNull()
         assertIs<ApiException>(failure)
+    }
+
+    @Test
+    fun captionsAreReadAndMissingCaptionsAreNull() = runTest {
+        val repo = repository { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/media/med_out/captions" -> json(
+                    HttpStatusCode.OK,
+                    """{"mediaId":"med_out","language":"en","segments":[{"startMs":0,"endMs":1800,"text":"Welcome back."},{"startMs":2400,"endMs":4000,"text":"Let's go."}]}""",
+                )
+                "/api/v1/media/med_raw/captions" -> json(HttpStatusCode.NotFound, """{"code":"NO_CAPTIONS","message":"This video has no captions."}""")
+                else -> json(HttpStatusCode.InternalServerError, """{"code":"INTERNAL_ERROR","message":"Boom"}""")
+            }
+        }
+        assertEquals(
+            listOf(Caption(0, 1_800, "Welcome back."), Caption(2_400, 4_000, "Let's go.")),
+            repo.captionsFor("med_out"),
+        )
+        assertEquals("Bearer access-1", requests.last().headers[HttpHeaders.Authorization])
+        assertNull(repo.captionsFor("med_raw"))
+        assertIs<ApiException>(runCatching { repo.captionsFor("med_broken") }.exceptionOrNull())
     }
 }

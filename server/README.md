@@ -385,6 +385,57 @@ moment. With `STORAGE=s3` the link is a presigned S3 `GET` and the video never p
 
 Try it: paste the `url` (with `http://localhost:8080` in front) into VLC → *Media → Open Network Stream*.
 
+## Captions (speech-to-text)
+
+When an AI edit is started with `"captions": true` (the app sends it when **Auto captions** is on
+in AI settings), the job adds one more stage after rendering, **captions** (90 → 97%):
+
+1. FFmpeg pulls the sound out of the *edited* video as a small 16 kHz mono WAV file
+   (`-vn -ac 1 -ar 16000`), the format the speech model wants.
+2. **whisper.cpp** (`whisper-cli`), a free speech-to-text program that runs on your own computer,
+   writes the words with their times as JSON.
+3. `WhisperTranscriber.parse` turns that into lines of at most 42 characters, skips marks like
+   `[BLANK_AUDIO]` or `(music)`, and the lines are saved in the `caption_tracks` and
+   `caption_segments` tables (migration `V7__create_captions.sql`).
+
+The captions are made from the edited video, not the upload, so their times match what the player
+shows. If speech-to-text isn't set up or fails, the edit still finishes, just without captions
+(the log says why).
+
+### Set up Whisper on Windows (once)
+
+1. Download **whisper-bin-x64.zip** from the latest release at
+   https://github.com/ggml-org/whisper.cpp/releases and unzip it to `C:\whisper`
+   (so `C:\whisper\whisper-cli.exe` exists; older zips are inside a `Release` folder).
+2. Download a model file into the same folder: **ggml-base.bin** (148 MB, good for English) from
+   https://huggingface.co/ggerganov/whisper.cpp/tree/main. For Hindi or mixed Hindi/English, use
+   **ggml-small.bin** (488 MB): slower but much more accurate.
+3. In **Run → Edit Configurations → ApplicationKt → Environment variables**, add:
+   ```
+   WHISPER_MODEL=C:\whisper\ggml-base.bin;WHISPER_PATH=C:\whisper\whisper-cli.exe
+   ```
+4. Restart the server. The log says `Captions: on (Whisper)` (or `off` with the reason).
+
+FFmpeg must also be installed (see "AI edit jobs").
+
+### Try it with curl
+
+Start a job with captions (same as before, plus `"captions": true`), wait for `"status":"done"`,
+then ask for the edited video's captions. The `mediaId` is in the playback answer:
+```bash
+curl -s localhost:8080/api/v1/projects/<project id>/playback -H "Authorization: Bearer $TOKEN"
+curl -s localhost:8080/api/v1/media/<mediaId>/captions -H "Authorization: Bearer $TOKEN"
+```
+```json
+{"mediaId":"med_…","language":"en","segments":[
+  {"startMs":0,"endMs":2300,"text":"Welcome back to the channel. Today we are"},
+  {"startMs":2300,"endMs":4750,"text":"testing automatic captions."}]}
+```
+A video without captions (the original upload, or an edit made without them) gets
+`404 NO_CAPTIONS`. Another user's video also gets 404, so nobody can find out it exists.
+
+In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id, position;`
+
 ## Files
 
 | File | What it does |
@@ -425,6 +476,9 @@ Try it: paste the `url` (with `http://localhost:8080` in front) into VLC → *Me
 | `jobs/JobService.kt` | Job rules: checks the project and video, queues the job |
 | `jobs/JobRepository.kt` | The `edit_jobs` table: create, claim the next job, save progress, finish |
 | `jobs/JobWorker.kt` | The background worker: download, edit, save the result, update the project |
+| `captions/Transcriber.kt`, `captions/WhisperTranscriber.kt` | Speech-to-text: runs FFmpeg + whisper.cpp and reads its JSON |
+| `captions/CaptionRepository.kt`, `captions/CaptionService.kt` | Saves captions per video file and answers `GET /media/{id}/captions` |
+| `video/ProgramRunner.kt` | Runs an outside program (FFmpeg, whisper-cli) and stops it if the server shuts down |
 | `video/VideoProcessor.kt` | The interface for "edit this video" (a fake one is used in tests) |
 | `video/FfmpegVideoProcessor.kt` | Runs `ffprobe` and `ffmpeg`, reads their progress |
 | `video/EditPlan.kt` | Pure Kotlin: which parts to keep, output size, the FFmpeg filter text |
@@ -467,6 +521,10 @@ Try it: paste the `url` (with `http://localhost:8080` in front) into VLC → *Me
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | required with `STORAGE=s3` | Bucket login. Keep them secret |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe` (found on Path) | Where the video tools are |
 | `JOB_WORK_DIR` | the system temp folder + `clipforge-jobs` | Where jobs keep temporary files while editing |
+| `WHISPER_MODEL` | none (captions off) | The Whisper model file, e.g. `ggml-base.bin`. Setting it turns captions on |
+| `WHISPER_PATH` | `whisper-cli` (found on Path) | The whisper.cpp program |
+| `CAPTION_LANGUAGE` | `auto` | The spoken language (`en`, `hi`, …), or `auto` to detect it |
+| `WHISPER_THREADS` | `4` | CPU threads Whisper may use |
 
 In Android Studio, set these in the run configuration: **Run → Edit Configurations → ApplicationKt →
 Environment variables**.
@@ -497,7 +555,7 @@ setting when we connect it.
 
 ## Not done yet (next lessons)
 
-1. Captions (speech-to-text), and using the prompt to plan the edit with an AI model.
+1. Burning captions into the exported video, and using the prompt to plan the edit with an AI model.
 2. Thumbnails in several sizes, and a disk cache in the app.
 3. More than one worker, for many users at once.
 

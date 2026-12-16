@@ -46,6 +46,7 @@ class RemoteEditJobRepository(
                 aspectRatio = settings.aspectRatio.apiValue,
                 targetSeconds = settings.targetLength.seconds,
                 removeSilences = AiTool.RemoveSilences in settings.tools,
+                captions = AiTool.Captions in settings.tools,
                 brief = settings.brief.trim(),
             ),
         )

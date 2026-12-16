@@ -76,7 +76,23 @@ data class VideoSource(
     val url: String,
     val durationSeconds: Int,
     val edited: Boolean,
+    /** The server's id for this video file. Captions belong to a file, so they're looked up by it. */
+    val mediaId: String = "",
 )
+
+/**
+ * One line of captions: [text] is on screen from [startMillis] until [endMillis],
+ * measured on the video it belongs to.
+ */
+data class Caption(
+    val startMillis: Long,
+    val endMillis: Long,
+    val text: String,
+)
+
+/** The caption showing at [positionMillis], or null in a pause between lines. */
+fun List<Caption>.at(positionMillis: Long): Caption? =
+    firstOrNull { positionMillis >= it.startMillis && positionMillis < it.endMillis }
 
 data class MediaFile(
     val id: String,
@@ -148,7 +164,9 @@ enum class JobStage(val label: String, val endsAt: Float) {
     Analysing(Strings.JobStages.ANALYSING, 0.05f),
     FindingSilences(Strings.JobStages.FINDING_SILENCES, 0.25f),
     Cutting(Strings.JobStages.CUTTING, 0.30f),
-    Rendering(Strings.JobStages.RENDERING, 0.97f),
+    Rendering(Strings.JobStages.RENDERING, 0.90f),
+    /** Speech-to-text on the edited video. Skipped quickly when captions weren't asked for. */
+    Captions(Strings.JobStages.CAPTIONS, 0.97f),
     Saving(Strings.JobStages.SAVING, 1.00f),
     ;
 

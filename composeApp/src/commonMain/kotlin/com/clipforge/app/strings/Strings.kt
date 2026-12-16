@@ -129,6 +129,7 @@ object Strings {
         const val FINDING_SILENCES = "Finding silences & dead time"
         const val CUTTING = "Planning the cuts"
         const val RENDERING = "Cutting, reframing & rendering"
+        const val CAPTIONS = "Writing captions"
         const val SAVING = "Saving your edit"
     }
 
@@ -373,8 +374,18 @@ object Strings {
         const val VIDEO_NOT_ON_IPHONE = "Video playback on iPhone is coming soon."
         const val SEEK = "Timeline: tap to jump to a moment"
 
+        const val CAPTIONS_TITLE = "Captions"
+        const val CAPTIONS_SHOW = "Show on video"
+        const val CAPTIONS_LOADING = "Loading captions…"
+        const val CAPTIONS_NONE = "This video has no captions yet. Turn on Auto captions in AI settings, then generate a new edit."
+        const val CAPTIONS_NO_VIDEO = "Captions appear here once the project has a real video."
+        const val CAPTIONS_LOAD_FAILED = "Couldn't load the captions."
+        const val CAPTIONS_HINT = "Tap a line to jump to it."
+        const val BACK_TO_AI = "AI suggestions"
+
         fun toReview(count: Int) = "$count to review"
         fun toolSoon(tool: String) = "$tool tools arrive with the video engine."
+        fun captionCount(count: Int) = if (count == 1) "1 line" else "$count lines"
         fun time(position: String, duration: String) = "$position / $duration"
         fun savedSubtitle(edit: String, source: String) = "Saved · $edit edit from $source"
     }

@@ -85,6 +85,11 @@ class MediaApi(
         authorizedCall<PlaybackDto>(refresher) { client.get("${ApiConfig.API_PREFIX}/projects/$projectId/playback") }
             .let { it.copy(url = absoluteUrl(it.url)) }
 
+    /** `GET /api/v1/media/{id}/captions`. A 404 (NO_CAPTIONS) means the video has none. */
+    suspend fun captions(mediaId: String): CaptionsDto = authorizedCall(refresher) {
+        client.get("${ApiConfig.API_PREFIX}/media/$mediaId/captions")
+    }
+
     /** "/api/v1/storage/..." (local storage) → "http://10.0.2.2:8080/api/v1/storage/..."; full URLs stay as they are. */
     private fun absoluteUrl(url: String): String = absoluteUrl(baseUrl, url)
 

@@ -132,6 +132,8 @@ data class CreateJobRequestDto(
     val aspectRatio: String,
     val targetSeconds: Int? = null,
     val removeSilences: Boolean,
+    /** Make captions with speech-to-text after the edit. */
+    val captions: Boolean = false,
     val brief: String,
 )
 
@@ -188,4 +190,19 @@ data class PlaybackDto(
     val durationSeconds: Int,
     val edited: Boolean,
     val expiresAt: String,
+)
+
+/** `GET /api/v1/media/{id}/captions`: the captions of one video file, in order. Times are in milliseconds. */
+@Serializable
+data class CaptionsDto(
+    val mediaId: String,
+    val language: String,
+    val segments: List<CaptionSegmentDto>,
+)
+
+@Serializable
+data class CaptionSegmentDto(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
 )

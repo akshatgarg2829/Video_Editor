@@ -281,9 +281,11 @@ class ProcessingViewModelTest {
 
     @Test fun stepStatesFollowProgress() {
         val steps = ProcessingViewModel.stepsFor(0.4f)
-        assertEquals(listOf(StepStatus.Done, StepStatus.Done, StepStatus.Done, StepStatus.Active, StepStatus.Pending), steps.map { it.status })
-        // Rendering runs 0.30 → 0.97, so 0.40 is ~14% of the way.
-        assertEquals(14, steps[3].percent)
+        assertEquals(listOf(StepStatus.Done, StepStatus.Done, StepStatus.Done, StepStatus.Active, StepStatus.Pending, StepStatus.Pending), steps.map { it.status })
+        // Rendering runs 0.30 → 0.90, so 0.40 is ~16% of the way.
+        assertEquals(16, steps[3].percent)
+        // 0.93 is inside the captions step (0.90 → 0.97).
+        assertEquals(StepStatus.Active, ProcessingViewModel.stepsFor(0.93f)[4].status)
         assertTrue(ProcessingViewModel.stepsFor(1f).all { it.status == StepStatus.Done })
         assertEquals(StepStatus.Active, ProcessingViewModel.stepsFor(0f).first().status)
         assertEquals(JobStage.entries.size, steps.size)

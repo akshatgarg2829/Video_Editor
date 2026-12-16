@@ -70,7 +70,7 @@ class RemoteEditJobRepositoryTest {
         assertEquals(listOf(0f, 0.1f, 0.6f, 1f), updates.map { it.progress })
         assertTrue(updates.last().isComplete)
         val sent = Json.decodeFromString<CreateJobRequestDto>(requests.first().body.toByteArray().decodeToString())
-        assertEquals(CreateJobRequestDto("prj_1", "med_1", "portrait", 60, removeSilences = true, brief = "Make it punchy"), sent)
+        assertEquals(CreateJobRequestDto("prj_1", "med_1", "portrait", 60, removeSilences = true, captions = true, brief = "Make it punchy"), sent)
         assertEquals("Bearer access-1", requests.last().headers[HttpHeaders.Authorization])
 
         val project = projects.getProject("prj_1")!!

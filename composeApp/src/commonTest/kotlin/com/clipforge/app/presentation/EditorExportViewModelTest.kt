@@ -3,7 +3,9 @@ package com.clipforge.app.presentation
 import app.cash.turbine.test
 import com.clipforge.app.data.fake.FakeExportRepository
 import com.clipforge.app.data.fake.FakeMediaRepository
+import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.model.MediaFile
+import com.clipforge.app.presentation.editor.CaptionsStatus
 import com.clipforge.app.domain.model.PickedVideo
 import com.clipforge.app.domain.model.UploadState
 import com.clipforge.app.domain.model.VideoSource
@@ -179,11 +181,65 @@ class EditorViewModelTest {
         assertEquals(0L, vm.state.value.seek?.positionMillis)
     }
 
+    private val lines = listOf(
+        Caption(0, 2_000, "Welcome back to the channel."),
+        Caption(2_000, 4_500, "Today we are testing captions."),
+        Caption(6_000, 8_000, "See you next time."),
+    )
+
+    @Test fun captionsLoadForTheVideoAndFollowThePlayhead() = runTest {
+        media.videos["1"] = VideoSource("http://server/edit.mp4", durationSeconds = 10, edited = true, mediaId = "med_out")
+        media.captions["med_out"] = lines
+        val vm = loaded()
+        assertEquals(CaptionsStatus.Ready, vm.state.value.captionsStatus)
+        assertEquals(3, vm.state.value.captions.size)
+        assertEquals("Welcome back to the channel.", vm.state.value.captionOnVideo)
+
+        vm.onEvent(EditorEvent.PlayerProgress(positionMillis = 3_000, durationMillis = 10_000))
+        assertEquals("Today we are testing captions.", vm.state.value.captionOnVideo)
+        vm.onEvent(EditorEvent.PlayerProgress(positionMillis = 5_000, durationMillis = 10_000))
+        assertNull(vm.state.value.captionOnVideo) // a pause between lines
+
+        vm.onEvent(EditorEvent.ShowCaptionsChanged(false))
+        vm.onEvent(EditorEvent.PlayerProgress(positionMillis = 7_000, durationMillis = 10_000))
+        assertNull(vm.state.value.captionOnVideo) // hidden on the video...
+        assertEquals(lines[2], vm.state.value.activeCaption) // ...but the panel still highlights the line
+    }
+
+    @Test fun tappingACaptionJumpsToIt() = runTest {
+        media.videos["1"] = VideoSource("http://server/edit.mp4", durationSeconds = 10, edited = true, mediaId = "med_out")
+        media.captions["med_out"] = lines
+        val vm = loaded()
+        vm.effects.test {
+            vm.onEvent(EditorEvent.ToolSelected(EditorTool.Captions))
+            expectNoEvents() // the Captions tool has a panel, so no "coming soon" message
+        }
+        assertEquals(EditorTool.Captions, vm.state.value.selectedTool)
+        vm.onEvent(EditorEvent.CaptionTapped(lines[2]))
+        assertEquals(6_000L, vm.state.value.seek?.positionMillis)
+        assertEquals(lines[2], vm.state.value.activeCaption)
+    }
+
+    @Test fun captionStatusExplainsWhyThereAreNone() = runTest {
+        assertEquals(CaptionsStatus.NoVideo, loaded().state.value.captionsStatus) // sample project, no video
+
+        media.videos["1"] = VideoSource("http://server/raw.mp4", durationSeconds = 10, edited = false, mediaId = "med_raw")
+        assertEquals(CaptionsStatus.None, loaded().state.value.captionsStatus) // the original footage has none
+
+        val offline = object : MediaRepository by media {
+            override suspend fun captionsFor(mediaId: String): List<Caption>? = error("offline")
+        }
+        val vm = EditorViewModel("1", repo, offline).also { advanceUntilIdle() }
+        assertEquals(CaptionsStatus.Failed, vm.state.value.captionsStatus)
+        assertEquals("http://server/raw.mp4", vm.state.value.video?.url) // the video still plays
+    }
+
     @Test fun videoProblemsAreExplained() = runTest {
         val broken = object : MediaRepository {
             override fun upload(video: PickedVideo): Flow<UploadState> = emptyFlow()
             override suspend fun getMedia(id: String): MediaFile? = null
             override suspend fun playbackFor(projectId: String): VideoSource? = error("offline")
+            override suspend fun captionsFor(mediaId: String): List<Caption>? = error("offline")
         }
         val vm = EditorViewModel("1", repo, broken)
         vm.effects.test {

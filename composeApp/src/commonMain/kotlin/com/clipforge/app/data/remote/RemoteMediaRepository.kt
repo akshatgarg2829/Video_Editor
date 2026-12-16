@@ -3,6 +3,7 @@ package com.clipforge.app.data.remote
 import com.clipforge.app.domain.model.MediaFile
 import com.clipforge.app.domain.model.PickedVideo
 import com.clipforge.app.domain.model.UploadState
+import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.model.VideoSource
 import com.clipforge.app.domain.repository.MediaRepository
 import com.clipforge.app.strings.Strings
@@ -62,6 +63,13 @@ class RemoteMediaRepository(
         if (e.status == 404) null else throw e
     }
 
+    override suspend fun captionsFor(mediaId: String): List<Caption>? = try {
+        api.captions(mediaId).segments.map { Caption(it.startMs, it.endMs, it.text) }
+    } catch (e: ApiException.Http) {
+        // 404: this video has no captions (they weren't asked for, or speech-to-text is off).
+        if (e.status == 404) null else throw e
+    }
+
     override suspend fun getMedia(id: String): MediaFile? {
         known[id]?.let { return it }
         return try {
@@ -72,6 +80,6 @@ class RemoteMediaRepository(
     }
 }
 
-fun PlaybackDto.toDomain() = VideoSource(url = url, durationSeconds = durationSeconds, edited = edited)
+fun PlaybackDto.toDomain() = VideoSource(url = url, durationSeconds = durationSeconds, edited = edited, mediaId = mediaId)
 
 fun MediaDto.toDomain() = MediaFile(id = id, fileName = fileName, sizeBytes = sizeBytes, durationSeconds = durationSeconds)

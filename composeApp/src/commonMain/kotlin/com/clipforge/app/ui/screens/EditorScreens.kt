@@ -12,6 +12,8 @@ import com.clipforge.app.ui.components.animatedColor
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.shrinkVertically
@@ -99,6 +101,13 @@ import com.clipforge.app.domain.model.VideoQuality
 import com.clipforge.app.presentation.editor.EditorEffect
 import com.clipforge.app.presentation.editor.EditorEvent
 import com.clipforge.app.presentation.editor.EditorTool
+import com.clipforge.app.presentation.editor.CaptionsStatus
+import com.clipforge.app.domain.model.Caption
+import com.clipforge.app.domain.util.formatDuration
+import com.clipforge.app.ui.components.ToggleRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.clipforge.app.presentation.editor.EditorUiState
 import com.clipforge.app.presentation.editor.EditorViewModel
 import com.clipforge.app.presentation.export.ExportEffect
@@ -227,6 +236,11 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                     onError = { onEvent(EditorEvent.PlayerFailed) },
                     modifier = Modifier.fillMaxSize(),
                 )
+                // The caption under the playhead, drawn over the video (not burned into it).
+                CaptionOverlay(
+                    state.captionOnVideo,
+                    Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 40.dp),
+                )
                 Text(
                     if (video.edited) Strings.Editor.EDITED_VIDEO else Strings.Editor.ORIGINAL_FOOTAGE,
                     fontSize = 11.sp,
@@ -322,8 +336,10 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             }
         }
 
-        // AI suggestions
-        Column(
+        // The panel under the timeline: captions when that tool is chosen, else AI suggestions.
+        if (state.selectedTool == EditorTool.Captions) {
+            CaptionsPanel(state, onEvent, Modifier.weight(1f))
+        } else Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -403,6 +419,120 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
             }
         }
     }
+}
+
+/** The current caption line over the video. It fades between lines; null hides it. */
+@Composable
+private fun CaptionOverlay(caption: String?, modifier: Modifier) {
+    // Remembers the last line, so it can keep showing while it fades out.
+    var shown by remember { mutableStateOf("") }
+    if (caption != null) shown = caption
+    AnimatedVisibility(caption != null, modifier = modifier, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
+        Text(
+            shown,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(CfColors.Scrim)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/**
+ * The Captions tool: every line of the video's captions, with the one under the playhead
+ * highlighted. Tapping a line jumps the video there.
+ */
+@Composable
+private fun CaptionsPanel(state: EditorUiState, onEvent: (EditorEvent) -> Unit, modifier: Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(Strings.Editor.CAPTIONS_TITLE, style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary)
+            Text(
+                Strings.Editor.BACK_TO_AI,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = CfColors.PrimaryText,
+                modifier = Modifier.pressable(RoundedCornerShape(8.dp)) { onEvent(EditorEvent.ToolSelected(EditorTool.AI)) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+        when (state.captionsStatus) {
+            CaptionsStatus.Loading -> {
+                Text(Strings.Editor.CAPTIONS_LOADING, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                SkeletonListRows(3)
+            }
+            CaptionsStatus.NoVideo -> PanelNote(Strings.Editor.CAPTIONS_NO_VIDEO)
+            CaptionsStatus.None -> PanelNote(Strings.Editor.CAPTIONS_NONE)
+            CaptionsStatus.Failed -> PanelNote(Strings.Editor.CAPTIONS_LOAD_FAILED)
+            CaptionsStatus.Ready -> {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
+                        .border(1.dp, CfColors.Border, RoundedCornerShape(16.dp)),
+                ) {
+                    ToggleRow(
+                        icon = Icons.Rounded.ClosedCaption,
+                        color = CfColors.Lime,
+                        title = Strings.Editor.CAPTIONS_SHOW,
+                        description = Strings.Editor.captionCount(state.captions.size),
+                        checked = state.showCaptions,
+                        onCheckedChange = { onEvent(EditorEvent.ShowCaptionsChanged(it)) },
+                    )
+                }
+                Text(Strings.Editor.CAPTIONS_HINT, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                CaptionList(state.captions, state.activeCaption, onEvent, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CaptionList(captions: List<Caption>, active: Caption?, onEvent: (EditorEvent) -> Unit, modifier: Modifier) {
+    val listState = rememberLazyListState()
+    // Keep the line being spoken in view while the video plays.
+    val activeIndex = if (active == null) -1 else captions.indexOf(active)
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0) {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val onScreen = visible.any { it.index == activeIndex } && visible.lastOrNull()?.index != activeIndex
+            if (!onScreen) listState.animateScrollToItem((activeIndex - 1).coerceAtLeast(0))
+        }
+    }
+    LazyColumn(modifier.fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        itemsIndexed(captions, key = { index, _ -> index }) { _, caption ->
+            val on = caption == active
+            val background by animatedColor(if (on) CfColors.PrimaryStrong.copy(alpha = 0.22f) else CfColors.Surface)
+            Row(
+                Modifier.fillMaxWidth()
+                    .pressable(RoundedCornerShape(12.dp), pressedScale = 0.98f, haptic = HapticFeedbackType.SegmentTick) {
+                        onEvent(EditorEvent.CaptionTapped(caption))
+                    }
+                    .background(background)
+                    .border(1.dp, if (on) CfColors.PrimaryText else CfColors.Border, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    formatDuration((caption.startMillis / 1000).toInt()),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (on) CfColors.PrimaryText else CfColors.TextSecondary,
+                    modifier = Modifier.width(44.dp),
+                )
+                Text(caption.text, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelNote(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = CfColors.TextSecondary,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
+            .border(1.dp, CfColors.Border, RoundedCornerShape(16.dp)).padding(16.dp),
+    )
 }
 
 @Composable

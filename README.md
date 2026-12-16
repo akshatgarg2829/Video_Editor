@@ -11,7 +11,7 @@ login → dashboard → upload → AI settings → AI processing → editor → 
 The backend is simulated by in-memory fake repositories (with realistic delays), so every button works; swapping in the real API later only touches `data/` and `di/`.
 
 Login uses the real API in `server/`, so start the server first (`./gradlew :server:run`), then log in with
-`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). Projects (Dashboard and Projects screens, and every new AI edit) are saved on the server too. Videos you pick on the New Project screen are really uploaded to the server. "Generate AI edit" starts a real job on the server: it removes silences, reframes and trims the video with FFmpeg, and the Processing screen shows the server's real progress (FFmpeg must be installed on the computer running the server; see "AI edit jobs" in `server/README.md`). Captions, music, the editor preview, reports and export still run on sample data. See "Connecting the app to the server" below.
+`demo@clipforge.ai` / `Clipforge@123`, or create your own account on the Sign-up screen ("Get started"). Projects (Dashboard and Projects screens, and every new AI edit) are saved on the server too. Videos you pick on the New Project screen are really uploaded to the server. "Generate AI edit" starts a real job on the server: it removes silences, reframes and trims the video with FFmpeg, and the Processing screen shows the server's real progress (FFmpeg must be installed on the computer running the server; see "AI edit jobs" in `server/README.md`). With **Auto captions** on, the server also writes captions with Whisper speech-to-text; the Editor's **Captions** tool lists them, highlights the line being spoken, jumps to a line when you tap it, and shows the current line over the video (see "Captions" in `server/README.md`). Music, AI suggestions, reports and export still run on sample data. See "Connecting the app to the server" below.
 
 | # | Screen | ViewModel | UI |
 |---|--------|-----------|----|
@@ -196,7 +196,7 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 ## Next steps
 
 2. **Upload, part 2:** resume after a lost connection (instead of starting over), and the iOS picker (PHPicker).
-3. **AI editing, part 2:** captions from speech-to-text, highlight detection, music, and an AI model that plans the edit from the prompt. (Silence removal, reframing, trimming and rendering with FFmpeg are done.)
+3. **AI editing, part 2:** burning captions into the exported video, caption styles and editing, highlight detection, music, and an AI model that plans the edit from the prompt. (Silence removal, reframing, trimming, rendering and captions are done.)
 4. **Playback, part 2:** the iOS player (AVPlayer). (Android plays the real video in the Editor with Media3 ExoPlayer.)
 5. **Publishing:** YouTube Data API and Instagram Graph API.
 
