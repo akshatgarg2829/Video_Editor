@@ -414,7 +414,23 @@ shows. If speech-to-text isn't set up or fails, the edit still finishes, just wi
    ```
    WHISPER_MODEL=C:\whisper\ggml-base.bin;WHISPER_PATH=C:\whisper\whisper-cli.exe
    ```
-4. Restart the server. The log says `Captions: on (Whisper)` (or `off` with the reason).
+4. **Recommended, especially for gameplay:** download the voice-detection model
+   **ggml-silero-v5.1.2.bin** (under 1 MB) from https://huggingface.co/ggml-org/whisper-vad/tree/main
+   into `C:\whisper` and add `;WHISPER_VAD_MODEL=C:\whisper\ggml-silero-v5.1.2.bin`. Whisper then
+   only hears the parts where someone talks, instead of guessing words in game sounds and music.
+5. **Recommended:** set the language you speak, e.g. `;CAPTION_LANGUAGE=hi` (Hindi) or `en`.
+   Guessing the language from noisy audio often goes wrong (it can pick Thai for Hindi over gunfire).
+6. Restart the server. The log says `Captions: on (Whisper, with voice detection)` (or `off` with the reason).
+
+### Why captions can come out as nonsense ("-4-4-4-4…")
+
+Whisper "hallucinates" on sound that isn't clear speech: game music, gunfire, long quiet parts.
+It invents words, or gets stuck writing the same few characters again and again. The server
+guards against this: it runs whisper-cli with `-mc 0` (each piece is transcribed fresh, so one
+mistake can't turn into an endless loop) and `-sns` (no symbol-only output), and throws away lines
+with no letters, lines that are one short piece repeated, and the same line more than twice in a row.
+The voice-detection model and a fixed language (steps 4 and 5) help the most. Captions made
+before this fix stay as they were: make a new edit to get new ones.
 
 FFmpeg must also be installed (see "AI edit jobs").
 
@@ -525,6 +541,7 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | `WHISPER_PATH` | `whisper-cli` (found on Path) | The whisper.cpp program |
 | `CAPTION_LANGUAGE` | `auto` | The spoken language (`en`, `hi`, …), or `auto` to detect it |
 | `WHISPER_THREADS` | `4` | CPU threads Whisper may use |
+| `WHISPER_VAD_MODEL` | none | Voice-detection model (ggml-silero-….bin): Whisper only hears the parts with a voice |
 
 In Android Studio, set these in the run configuration: **Run → Edit Configurations → ApplicationKt →
 Environment variables**.

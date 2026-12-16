@@ -50,6 +50,53 @@ class WhisperTranscriberTest {
         assertTrue(texts.none { it.contains("BLANK_AUDIO") || it.contains("music") || it.isBlank() })
     }
 
+    private fun whisperJson(vararg lines: Pair<Long, String>): String = """{ "result": { "language": "en" }, "transcription": [""" +
+        lines.joinToString(",") { (at, text) ->
+            """{ "offsets": { "from": $at, "to": ${at + 2000} }, "text": " ${text.replace("\"", "\\\"")}" }"""
+        } + "] }"
+
+    @Test
+    fun `made-up text is thrown away (the -4-4-4 bug)`() {
+        val transcript = WhisperTranscriber.parse(
+            whisperJson(
+                0L to "Let's attack this base.",
+                2000L to "-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4",
+                4000L to "...",
+                6000L to "4 4 4 4 4 4 4 4",
+                8000L to "the the the the the the the the the the the the",
+                10000L to "Nice, three stars!",
+            ),
+        )
+        assertEquals(listOf("Let's attack this base.", "Nice, three stars!"), transcript.segments.map { it.text })
+    }
+
+    @Test
+    fun `real speech is kept, stretched words and Hindi included`() {
+        for (line in listOf("Noooooo, not again!", "नमस्ते दोस्तों, आज हम खेल रहे हैं।", "We have 4 minutes left.", "Go go go, push B!")) {
+            assertTrue(!WhisperTranscriber.looksLikeHallucination(line), line)
+        }
+    }
+
+    @Test
+    fun `a line stuck on repeat is kept at most twice in a row`() {
+        val transcript = WhisperTranscriber.parse(
+            whisperJson(0L to "Thank you.", 2000L to "Thank you.", 4000L to "Thank you.", 6000L to "Thank you.", 8000L to "Bye!"),
+        )
+        assertEquals(listOf("Thank you.", "Thank you.", "Bye!"), transcript.segments.map { it.text })
+    }
+
+    @Test
+    fun `an over-long line is split into caption-sized lines sharing its time`() {
+        val long = "this is a very long sentence that whisper did not split into shorter caption lines at all"
+        val segments = WhisperTranscriber.parse(whisperJson(1000L to long)).segments
+        assertTrue(segments.size >= 2, segments.toString())
+        assertTrue(segments.all { it.text.length <= WhisperTranscriber.MAX_LINE_CHARS }, segments.toString())
+        assertEquals(long, segments.joinToString(" ") { it.text })
+        assertEquals(1000, segments.first().startMs)
+        assertEquals(3000, segments.last().endMs)
+        segments.zipWithNext().forEach { (a, b) -> assertEquals(a.endMs, b.startMs) }
+    }
+
     @Test
     fun `no language and no lines is still a valid answer`() {
         val transcript = WhisperTranscriber.parse("""{ "transcription": [] }""")

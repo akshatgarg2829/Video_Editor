@@ -123,9 +123,15 @@ fun Application.module(
     val captionRepository = DatabaseCaptionRepository(database)
     // Captions: speech-to-text with Whisper, only when a model file is configured.
     val speechToText = transcriber ?: config.jobs.whisperModel?.let { model ->
-        WhisperTranscriber(config.jobs.whisperPath, model, config.jobs.ffmpegPath, config.jobs.captionLanguage, config.jobs.whisperThreads)
+        WhisperTranscriber(config.jobs.whisperPath, model, config.jobs.ffmpegPath, config.jobs.captionLanguage, config.jobs.whisperThreads, config.jobs.whisperVadModel)
     }
-    log.info(if (speechToText != null) "Captions: on (Whisper)" else "Captions: off (set WHISPER_MODEL to turn them on)")
+    log.info(
+        when {
+            speechToText == null -> "Captions: off (set WHISPER_MODEL to turn them on)"
+            config.jobs.whisperVadModel != null -> "Captions: on (Whisper, with voice detection)"
+            else -> "Captions: on (Whisper)"
+        },
+    )
     val worker = JobWorker(
         jobRepository, projectRepository, mediaRepository, storage,
         videoProcessor ?: FfmpegVideoProcessor(config.jobs.ffmpegPath, config.jobs.ffprobePath),

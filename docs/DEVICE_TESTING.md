@@ -26,11 +26,14 @@ Use the branch **`feature/captions`**: it contains everything below. `main` has 
      `C:\whisper` (so `whisper-cli.exe` is in it; in some zips it's inside a `Release` folder, then use that path).
   2. Download **ggml-base.bin** from https://huggingface.co/ggerganov/whisper.cpp/tree/main into `C:\whisper`.
      For Hindi, use **ggml-small.bin** instead (slower, much more accurate).
+  3. Download **ggml-silero-v5.1.2.bin** from https://huggingface.co/ggml-org/whisper-vad/tree/main into
+     `C:\whisper` (voice detection: stops made-up captions in game sounds and music).
 - [ ] **Server settings.** Open `server/…/Application.kt`, press ▶ once so the run configuration exists, stop it,
   then **Run → Edit Configurations → ApplicationKt → Environment variables** and add:
   ```
-  WHISPER_MODEL=C:\whisper\ggml-base.bin;WHISPER_PATH=C:\whisper\whisper-cli.exe
+  WHISPER_MODEL=C:\whisper\ggml-base.bin;WHISPER_PATH=C:\whisper\whisper-cli.exe;WHISPER_VAD_MODEL=C:\whisper\ggml-silero-v5.1.2.bin;CAPTION_LANGUAGE=en
   ```
+  Use `CAPTION_LANGUAGE=hi` if you speak Hindi in your videos.
 
 ## Part B: every time you test
 
@@ -38,7 +41,7 @@ Use the branch **`feature/captions`**: it contains everything below. `main` has 
    ```
    Successfully applied … migration(s) … now at version v7     (first time only; later: "up to date")
    Uploads are stored in: the folder uploads
-   Captions: on (Whisper)
+   Captions: on (Whisper, with voice detection)
    Responding at http://127.0.0.1:8080
    ```
    `Captions: off` means the Whisper settings above are missing or wrong.

@@ -60,6 +60,7 @@ data class AppConfig(
                     whisperModel = env["WHISPER_MODEL"]?.takeIf { it.isNotBlank() },
                     captionLanguage = env["CAPTION_LANGUAGE"] ?: "auto",
                     whisperThreads = env["WHISPER_THREADS"]?.toIntOrNull() ?: 4,
+                    whisperVadModel = env["WHISPER_VAD_MODEL"]?.takeIf { it.isNotBlank() },
                 ),
             )
         }
@@ -155,6 +156,8 @@ data class JobConfig(
     /** "auto" detects the language; or force one, e.g. "en" or "hi". */
     val captionLanguage: String = "auto",
     val whisperThreads: Int = 4,
+    /** Optional voice-activity model (ggml-silero-….bin): Whisper then only hears the parts with a voice. */
+    val whisperVadModel: String? = null,
 ) {
     companion object {
         fun defaultWorkDir(): String = System.getProperty("java.io.tmpdir") + "/clipforge-jobs"

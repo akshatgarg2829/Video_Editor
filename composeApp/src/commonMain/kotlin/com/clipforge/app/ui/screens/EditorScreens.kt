@@ -434,6 +434,9 @@ private fun CaptionOverlay(caption: String?, modifier: Modifier) {
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
+            // Never cover the video: at most two lines, cut with "…".
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(CfColors.Scrim)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         )
