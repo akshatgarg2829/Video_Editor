@@ -44,6 +44,7 @@ dependencies {
     implementation(libs.flyway.postgresql)
     implementation(libs.postgresql)                        // driver for PostgreSQL
     implementation(libs.logback.classic)
+    implementation(libs.anthropic.java)                    // optional Claude edit planner (ANTHROPIC_API_KEY)
 
     // File storage for uploaded videos (S3, MinIO, Cloudflare R2...). Only the small built-in
     // HTTP client is used: the SDK's Netty and Apache clients are left out.

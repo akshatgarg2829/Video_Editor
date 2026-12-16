@@ -2,11 +2,15 @@ package com.clipforge.server.jobs
 
 import com.clipforge.server.db.EditJobsTable
 import com.clipforge.server.db.query
+import com.clipforge.server.engine.EditSummary
 import com.clipforge.server.projects.AspectRatio
+import com.clipforge.server.projects.ProjectType
+import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -30,7 +34,13 @@ interface JobRepository {
     suspend fun listForProject(userId: String, projectId: String): List<EditJob>
 
     suspend fun updateProgress(id: String, stage: JobStage, progress: Int, now: Instant)
-    suspend fun markDone(id: String, outputMediaId: String, now: Instant)
+    suspend fun markDone(id: String, outputMediaId: String, now: Instant, summary: EditSummary? = null)
+
+    /** The newest finished edit (not export) of a project, or null. */
+    suspend fun latestDone(userId: String, projectId: String): EditJob?
+
+    /** Every job of a user created after [since], for reports. */
+    suspend fun listForUser(userId: String, since: Instant): List<EditJob>
     suspend fun markFailed(id: String, error: String, now: Instant)
 
     /** After a restart: jobs left "running" were interrupted, so they go back in the queue. Returns how many. */
@@ -56,6 +66,9 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
                 it[progress] = job.progress
                 it[error] = job.error
                 it[outputMediaId] = job.outputMediaId
+                it[editType] = job.type.dbValue
+                it[options] = job.options.encode()
+                it[kind] = job.kind.dbValue
                 it[createdAt] = job.createdAt.atOffset(ZoneOffset.UTC)
                 it[updatedAt] = job.updatedAt.atOffset(ZoneOffset.UTC)
             }
@@ -104,13 +117,33 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
         }
     }
 
-    override suspend fun markDone(id: String, outputMediaId: String, now: Instant) {
+    override suspend fun latestDone(userId: String, projectId: String): EditJob? = db.query {
+        EditJobsTable.selectAll()
+            .where {
+                (EditJobsTable.userId eq userId) and (EditJobsTable.projectId eq projectId) and
+                    (EditJobsTable.status eq JobStatus.Done.dbValue) and (EditJobsTable.kind eq JobKind.Edit.dbValue)
+            }
+            .orderBy(EditJobsTable.createdAt to SortOrder.DESC)
+            .limit(1)
+            .map { it.toJob() }
+            .firstOrNull()
+    }
+
+    override suspend fun listForUser(userId: String, since: Instant): List<EditJob> = db.query {
+        EditJobsTable.selectAll()
+            .where { (EditJobsTable.userId eq userId) and (EditJobsTable.createdAt greaterEq since.atOffset(ZoneOffset.UTC)) }
+            .orderBy(EditJobsTable.createdAt to SortOrder.ASC)
+            .map { it.toJob() }
+    }
+
+    override suspend fun markDone(id: String, outputMediaId: String, now: Instant, summary: EditSummary?) {
         db.query {
             EditJobsTable.update({ EditJobsTable.id eq id }) {
                 it[status] = JobStatus.Done.dbValue
                 it[stage] = JobStage.Done.dbValue
                 it[progress] = 100
                 it[EditJobsTable.outputMediaId] = outputMediaId
+                if (summary != null) it[EditJobsTable.summary] = summaryJson.encodeToString(EditSummary.serializer(), summary)
                 it[updatedAt] = now.atOffset(ZoneOffset.UTC)
                 it[finishedAt] = now.atOffset(ZoneOffset.UTC)
             }
@@ -154,5 +187,11 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
         outputMediaId = this[EditJobsTable.outputMediaId],
         createdAt = this[EditJobsTable.createdAt].toInstant(),
         updatedAt = this[EditJobsTable.updatedAt].toInstant(),
+        type = ProjectType.entries.firstOrNull { it.dbValue == this[EditJobsTable.editType] } ?: ProjectType.YouTube,
+        options = JobOptions.decode(this[EditJobsTable.options]),
+        kind = JobKind.fromDb(this[EditJobsTable.kind]),
+        summary = this[EditJobsTable.summary]?.let { runCatching { summaryJson.decodeFromString(EditSummary.serializer(), it) }.getOrNull() },
     )
+
+    private val summaryJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 }

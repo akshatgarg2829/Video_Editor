@@ -1,20 +1,12 @@
 package com.clipforge.server.video
 
-import com.clipforge.server.projects.AspectRatio
-import java.util.Locale
+import kotlinx.serialization.Serializable
 
 /** A stretch of the video, from [start] to [end] seconds. */
+@Serializable
 data class Segment(val start: Double, val end: Double) {
     val length: Double get() = end - start
 }
-
-/** What the user asked the edit to do. */
-data class EditRequest(
-    val aspectRatio: AspectRatio,
-    /** Longest the result may be, in seconds; null keeps everything. */
-    val targetSeconds: Int?,
-    val removeSilences: Boolean,
-)
 
 /**
  * The decisions of an edit, as plain functions with no FFmpeg in them, so each one can be
@@ -108,40 +100,4 @@ object EditPlan {
         }
         return result
     }
-
-    /** Output size for each shape (width × height, both even, as H.264 requires). */
-    fun outputSize(aspectRatio: AspectRatio): Pair<Int, Int> = when (aspectRatio) {
-        AspectRatio.Landscape -> 1280 to 720
-        AspectRatio.Portrait -> 720 to 1280
-        AspectRatio.Square -> 1080 to 1080
-    }
-
-    /**
-     * The FFmpeg filter that cuts out everything but [segments], joins the rest, and reframes it:
-     * scale until the frame is filled, then crop the middle (so a 16:9 video becomes a 9:16 Short
-     * by keeping the centre).
-     *
-     * One line, with `;` between the steps: it's passed straight on FFmpeg's command line.
-     */
-    fun filterGraph(segments: List<Segment>, hasAudio: Boolean, width: Int, height: Int): String {
-        val parts = StringBuilder()
-        val inputs = StringBuilder()
-        segments.forEachIndexed { i, s ->
-            val start = s.start.fmt()
-            val end = s.end.fmt()
-            parts.append("[0:v]trim=start=$start:end=$end,setpts=PTS-STARTPTS[v$i];")
-            inputs.append("[v$i]")
-            if (hasAudio) {
-                parts.append("[0:a]atrim=start=$start:end=$end,asetpts=PTS-STARTPTS[a$i];")
-                inputs.append("[a$i]")
-            }
-        }
-        val audio = if (hasAudio) 1 else 0
-        val joinedAudio = if (hasAudio) "[aout]" else ""
-        parts.append("${inputs}concat=n=${segments.size}:v=1:a=$audio[vjoined]$joinedAudio;")
-        parts.append("[vjoined]scale=$width:$height:force_original_aspect_ratio=increase,crop=$width:$height,setsar=1,fps=30[vout]")
-        return parts.toString()
-    }
-
-    private fun Double.fmt() = String.format(Locale.ROOT, "%.3f", this)
 }

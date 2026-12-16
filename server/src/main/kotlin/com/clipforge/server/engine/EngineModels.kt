@@ -1,0 +1,221 @@
+package com.clipforge.server.engine
+
+import com.clipforge.server.projects.AspectRatio
+import com.clipforge.server.projects.ProjectType
+import com.clipforge.server.video.Segment
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// =====================================================================================
+// What the user asks for
+// =====================================================================================
+
+/** How captions look when burned into the video. */
+@Serializable
+enum class CaptionStyle(val dbValue: String) {
+    /** Picked from the edit type: Bold for Shorts and Gaming, Classic otherwise. */
+    @SerialName("auto") Auto("auto"),
+    /** Big, bold, a few words at a time, the spoken word highlighted (Shorts style). */
+    @SerialName("bold") Bold("bold"),
+    /** Normal subtitles at the bottom, one or two lines. */
+    @SerialName("classic") Classic("classic"),
+    /** Not burned in: the app shows them over the video and the export has none. */
+    @SerialName("none") None("none"),
+    ;
+
+    companion object {
+        fun fromDb(value: String?) = entries.firstOrNull { it.dbValue == value } ?: Auto
+    }
+}
+
+/** Output size. Edits render at Full HD; exports can pick another size. */
+@Serializable
+enum class OutputQuality(val dbValue: String, val shortSide: Int) {
+    @SerialName("hd") HD("hd", 720),
+    @SerialName("fullhd") FullHD("fullhd", 1080),
+    @SerialName("uhd") UltraHD("uhd", 2160),
+    ;
+
+    companion object {
+        fun fromDb(value: String?) = entries.firstOrNull { it.dbValue == value } ?: FullHD
+    }
+}
+
+/**
+ * Everything the user chose for one edit. The edit type changes *how* the engine edits
+ * (see [EditStyle]); the switches turn single tools on or off; [brief] is the free-text prompt.
+ */
+data class EditRequest(
+    val type: ProjectType = ProjectType.YouTube,
+    val aspectRatio: AspectRatio = AspectRatio.Landscape,
+    /** Longest the result may be, in seconds; null lets the engine decide. */
+    val targetSeconds: Int? = null,
+    val brief: String = "",
+    val removeSilences: Boolean = true,
+    val removeFillers: Boolean = true,
+    val captions: Boolean = false,
+    val captionStyle: CaptionStyle = CaptionStyle.Auto,
+    /** Punch-in zooms on the best moments and quick flash transitions between clips. */
+    val hypeFx: Boolean = true,
+    val music: Boolean = false,
+    val colorGrade: Boolean = true,
+    /** Noise cleanup and volume levelling. */
+    val cleanAudio: Boolean = true,
+    val quality: OutputQuality = OutputQuality.FullHD,
+    val fps: Int = 30,
+)
+
+// =====================================================================================
+// What the engine learns from the footage
+// =====================================================================================
+
+/** One spoken word, [start]–[end] seconds into the footage, with Whisper's confidence (0–1). */
+@Serializable
+data class Word(val start: Double, val end: Double, val text: String, val confidence: Double = 1.0) {
+    /** Lower-case letters and digits only: "Let's," → "lets". */
+    val bare: String get() = text.lowercase().filter { it.isLetterOrDigit() }
+}
+
+/** A value measured every [step] seconds (loudness in dB, motion 0–1). */
+@Serializable
+data class Timeline(val step: Double, val values: List<Double>) {
+    fun at(seconds: Double): Double =
+        values.getOrElse((seconds / step).toInt().coerceAtLeast(0)) { values.lastOrNull() ?: 0.0 }
+
+    /** Average over [from]–[to] seconds. */
+    fun mean(from: Double, to: Double): Double {
+        val a = (from / step).toInt().coerceIn(0, values.size)
+        val b = (to / step).toInt().coerceIn(a, values.size)
+        if (a >= values.size) return values.lastOrNull() ?: 0.0
+        val slice = values.subList(a, maxOf(b, a + 1).coerceAtMost(values.size))
+        return slice.average()
+    }
+
+    companion object {
+        val Empty = Timeline(0.5, emptyList())
+    }
+}
+
+@Serializable
+data class VideoInfo(
+    val duration: Double,
+    val width: Int,
+    val height: Int,
+    val hasAudio: Boolean,
+)
+
+/** Everything measured about one video, in one place. Saved next to the video so re-edits are quick. */
+@Serializable
+data class Analysis(
+    val info: VideoInfo,
+    /** Loudness every half second, in dB (about -60 quiet … 0 loudest). */
+    val loudness: Timeline,
+    /** How much the picture changes every half second, 0 (still) … 1 (a new scene). */
+    val motion: Timeline,
+    /** Quiet stretches found by FFmpeg (precise to a few milliseconds). */
+    val silences: List<Segment>,
+    /** Moments the picture jumps to a new scene. */
+    val sceneCuts: List<Double>,
+    /** What's said, word by word. Empty when there is no speech or no speech-to-text. */
+    val words: List<Word>,
+    val language: String,
+)
+
+// =====================================================================================
+// What the engine decides
+// =====================================================================================
+
+/** How the picture is fitted to the output shape. */
+enum class Reframe {
+    /** Fill the frame and crop the middle (faces stay centred). */
+    Fill,
+    /** Whole picture, with a blurred copy filling the empty space (gameplay in a Short). */
+    FitBlur,
+}
+
+enum class ColorLook(val label: String) {
+    Natural("natural"),
+    Vivid("vivid"),
+    Warm("warm"),
+    Cinematic("cinematic"),
+    Mono("black and white"),
+}
+
+enum class MusicMood(val label: String) { Energetic("energetic"), Chill("chill"), Calm("calm") }
+
+/** One kept piece of the footage, in output order. */
+data class PlannedClip(
+    val source: Segment,
+    /** Punch-in zoom (1.0 = none). */
+    val zoom: Double = 1.0,
+    /** Starts with a quick flash (a jump to a different moment). */
+    val flash: Boolean = false,
+)
+
+/** A caption on the *output* timeline: a few words shown together, each with its own timing. */
+data class CaptionChunk(val words: List<Word>) {
+    val start: Double get() = words.first().start
+    val end: Double get() = words.last().end
+    val text: String get() = words.joinToString(" ") { it.text.trim() }
+}
+
+/** The complete recipe for the renderer. */
+data class RenderPlan(
+    val clips: List<PlannedClip>,
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val reframe: Reframe,
+    val color: ColorLook?,
+    val denoise: Boolean,
+    val levelLoudness: Boolean,
+    val music: MusicMood?,
+    /** How loud the music is under the video (0–1), and how loud the video must be to push it down. */
+    val musicGain: Double = 0.3,
+    val duckThreshold: Double = 0.03,
+    /** Burned-in captions (output timeline); empty for none. */
+    val captions: List<CaptionChunk>,
+    val captionStyle: CaptionStyle,
+    /** Output second showing the best moment, for the thumbnail. */
+    val thumbnailAt: Double,
+) {
+    val outputSeconds: Double get() = clips.sumOf { it.source.length }
+}
+
+/**
+ * A change the user can apply with one tap in the Editor. [changes] are option names with their
+ * new value, e.g. `music=true` or `target=30`; the server re-runs the edit with them.
+ */
+@Serializable
+data class Suggestion(
+    val id: String,
+    val title: String,
+    val detail: String,
+    val changes: Map<String, String> = emptyMap(),
+)
+
+/** A moment worth knowing about, on the output timeline. */
+@Serializable
+data class Highlight(val atSeconds: Double, val label: String)
+
+/** What the engine did, explained, plus ideas for the next version and publishing text. */
+@Serializable
+data class EditSummary(
+    val title: String = "",
+    val description: String = "",
+    val tags: List<String> = emptyList(),
+    /** Plain sentences: "Removed 23 silences (1:12)". */
+    val actions: List<String> = emptyList(),
+    val highlights: List<Highlight> = emptyList(),
+    val suggestions: List<Suggestion> = emptyList(),
+    val sourceSeconds: Double = 0.0,
+    val outputSeconds: Double = 0.0,
+    val planner: String = "local",
+) {
+    companion object {
+        val Empty = EditSummary()
+    }
+}
+
+/** Everything the planner produces. */
+data class EditDecision(val plan: RenderPlan, val summary: EditSummary)

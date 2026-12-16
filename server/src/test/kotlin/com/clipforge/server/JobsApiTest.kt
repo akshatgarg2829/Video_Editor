@@ -4,7 +4,6 @@ import com.clipforge.server.auth.LoginResponse
 import com.clipforge.server.auth.RegisterRequest
 import com.clipforge.server.captions.CaptionSegment
 import com.clipforge.server.captions.CaptionsDto
-import com.clipforge.server.captions.Transcriber
 import com.clipforge.server.captions.Transcript
 import com.clipforge.server.config.AppConfig
 import com.clipforge.server.config.JobConfig
@@ -28,7 +27,10 @@ import com.clipforge.server.projects.ProjectStatus
 import com.clipforge.server.projects.ProjectType
 import com.clipforge.server.routes.ApiError
 import com.clipforge.server.routes.ErrorCodes
-import com.clipforge.server.video.EditRequest
+import com.clipforge.server.engine.Analysis
+import com.clipforge.server.engine.EditRequest
+import com.clipforge.server.engine.EditSummary
+import com.clipforge.server.engine.Suggestion
 import com.clipforge.server.video.ProcessedVideo
 import com.clipforge.server.video.ProcessingStep
 import com.clipforge.server.video.VideoProcessingException
@@ -60,38 +62,50 @@ import kotlin.test.assertTrue
 /** API tests for `/api/v1/jobs`, with a fake video processor so no FFmpeg is needed. */
 class JobsApiTest {
 
-    /** Pretends to edit: reports each step, then writes a small "video". */
+    /**
+     * Pretends to be the AI edit engine: reports each step, then writes a small "video". With
+     * captions asked for, it "hears" two lines; it always returns a summary with one suggestion.
+     */
     private class FakeProcessor : VideoProcessor {
         var failWith: String? = null
         val requests = mutableListOf<EditRequest>()
+        /** Whether each call got a saved analysis (re-edits should). */
+        val hadCache = mutableListOf<Boolean>()
 
-        override suspend fun process(input: Path, output: Path, request: EditRequest, onProgress: suspend (ProcessingStep, Double) -> Unit): ProcessedVideo {
+        override suspend fun process(
+            input: Path, output: Path, request: EditRequest, workDir: Path, cached: Analysis?,
+            onProgress: suspend (ProcessingStep, Double) -> Unit,
+        ): ProcessedVideo {
             requests += request
+            hadCache += cached != null
             ProcessingStep.entries.forEach { onProgress(it, 0.5); onProgress(it, 1.0) }
             failWith?.let { throw VideoProcessingException(it) }
             Files.write(output, ByteArray(42) { it.toByte() })
-            return ProcessedVideo(durationSeconds = 7, sizeBytes = 42)
+            return ProcessedVideo(
+                durationSeconds = 7,
+                sizeBytes = 42,
+                captions = if (request.captions) Transcript("en", listOf(CaptionSegment(0, 1500, "Hello there"), CaptionSegment(1500, 3000, "and welcome"))) else null,
+                burnedCaptions = request.captions,
+                summary = EditSummary(
+                    title = "Punchy edit",
+                    actions = listOf("Cut 0:53 (88%): 1:00 → 0:07."),
+                    suggestions = listOf(Suggestion("music", "Add background music", "Royalty-free.", mapOf("music" to "true"))),
+                ),
+                thumbnailAt = 2.0,
+                analysis = com.clipforge.server.engine.Analysis(
+                    com.clipforge.server.engine.VideoInfo(60.0, 1280, 720, true),
+                    com.clipforge.server.engine.Timeline.Empty, com.clipforge.server.engine.Timeline.Empty,
+                    emptyList(), emptyList(), emptyList(), "en",
+                ),
+            )
         }
 
-        override suspend fun thumbnail(input: Path, output: Path) {
+        override suspend fun thumbnail(video: Path, atSeconds: Double, output: Path) {
             Files.write(output, byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)) // starts like a JPEG
         }
     }
 
-    /** Pretends to listen: always "hears" the same two lines. */
-    private class FakeTranscriber : Transcriber {
-        var failWith: String? = null
-        val heard = mutableListOf<Path>()
-
-        override suspend fun transcribe(video: Path, workDir: Path): Transcript {
-            heard.add(video) // (a Path is also a list of its folder names, so "+=" would be ambiguous)
-            failWith?.let { throw VideoProcessingException(it) }
-            return Transcript("en", listOf(CaptionSegment(0, 1500, "Hello there"), CaptionSegment(1500, 3000, "and welcome")))
-        }
-    }
-
     private val processor = FakeProcessor()
-    private val transcriber = FakeTranscriber()
     private val dir: Path = Files.createTempDirectory("jobs-test")
 
     private fun apiTest(block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) = testApplication {
@@ -107,7 +121,6 @@ class JobsApiTest {
                     jobs = JobConfig(workDir = dir.resolve("work").toString()),
                 ),
                 videoProcessor = processor,
-                transcriber = transcriber,
             )
         }
         block(createClient { install(ContentNegotiation) { json() } })
@@ -171,7 +184,9 @@ class JobsApiTest {
         assertEquals(JobStage.Done, done.stage)
         assertEquals(100, done.progress)
         assertEquals(7, done.outputDurationSeconds)
-        assertEquals(EditRequest(AspectRatio.Portrait, 60, true), processor.requests.single())
+        // The project's type (Shorts) is used, with the tools' defaults.
+        assertEquals(EditRequest(ProjectType.Shorts, AspectRatio.Portrait, 60, brief = "Make it punchy"), processor.requests.single())
+        assertEquals("Punchy edit", done.summary?.title)
 
         val output = client.get("/api/v1/media/${done.outputMediaId}") { bearerAuth(token) }.body<MediaDto>()
         assertEquals("raw_edit.mp4", output.fileName)
@@ -283,8 +298,6 @@ class JobsApiTest {
         val job = client.startJob(token, CreateJobRequest(client.project(token), client.upload(token), captions = true)).body<JobDto>()
         val done = client.waitForJob(token, job.id)
         assertEquals(JobStatus.Done, done.status)
-        assertEquals(1, transcriber.heard.size)
-        assertTrue(transcriber.heard.single().fileName.toString().startsWith("edit")) // the edit, not the raw footage
 
         val response = client.captions(token, done.outputMediaId!!)
         assertEquals(HttpStatusCode.OK, response.status)
@@ -303,19 +316,8 @@ class JobsApiTest {
         val token = client.signUp("nocap@example.com")
         val job = client.startJob(token, CreateJobRequest(client.project(token), client.upload(token))).body<JobDto>()
         val done = client.waitForJob(token, job.id)
-        assertTrue(transcriber.heard.isEmpty())
         val response = client.captions(token, done.outputMediaId!!)
         assertEquals(HttpStatusCode.NotFound, response.status)
         assertEquals(ErrorCodes.NO_CAPTIONS, response.body<ApiError>().code)
-    }
-
-    @Test
-    fun `if captions fail, the edit still finishes without them`() = apiTest { client ->
-        transcriber.failWith = "Whisper crashed"
-        val token = client.signUp("capfail@example.com")
-        val job = client.startJob(token, CreateJobRequest(client.project(token), client.upload(token), captions = true)).body<JobDto>()
-        val done = client.waitForJob(token, job.id)
-        assertEquals(JobStatus.Done, done.status)
-        assertEquals(HttpStatusCode.NotFound, client.captions(token, done.outputMediaId!!).status)
     }
 }

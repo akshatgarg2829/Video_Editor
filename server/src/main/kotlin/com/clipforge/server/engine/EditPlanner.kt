@@ -1,0 +1,464 @@
+package com.clipforge.server.engine
+
+import com.clipforge.server.projects.AspectRatio
+import com.clipforge.server.projects.ProjectType
+import com.clipforge.server.video.EditPlan
+import com.clipforge.server.video.Segment
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * The engine's decision-maker: from what [MediaAnalyzer] measured and what the user asked for, it
+ * decides what to keep, in what order, with which effects.
+ *
+ * How it works, in order:
+ * 1. **Score every half second** of the footage. Loud moments, busy picture, someone talking,
+ *    a sudden jump in volume (a shot, a shout), excited words ("let's go", "headshot", "bhai"),
+ *    and words from the prompt all raise the score.
+ * 2. **Split the footage into units**: spoken sentences, and the stretches between them.
+ *    A unit with nobody talking, little sound and a still picture is *dead time*.
+ * 3. **Choose**: a highlight reel (Shorts, Gaming, or "best moments" in the prompt) takes the
+ *    best-scoring moments with a few seconds around each; the other types keep every unit that
+ *    isn't dead time. If there's a target length, the weakest units go first.
+ * 4. **Tighten**: cut "umm"s, stutters and long pauses between words.
+ * 5. **Dress up**: punch-in zooms on the peaks, flashes between jumps, colour, music, captions.
+ * 6. **Explain**: a summary of what was done, a title and tags, and suggestions for next time.
+ */
+class EditPlanner {
+
+    fun plan(analysis: Analysis, request: EditRequest, intent: PromptIntent = PromptReader.read(request.brief)): EditDecision {
+        val context = context(analysis, request, intent)
+        val style = EditStyle.of(request.type, request.aspectRatio)
+        // 3. Choose what to keep.
+        val kept: List<Segment> = if (context.highlightMode) {
+            pickHighlights(analysis, context.scores, context.units, style, context.target ?: analysis.info.duration.toInt(), intent)
+        } else {
+            val keep = context.units.filter { !it.dead || !request.removeSilences }.map { it.span }
+            fitToTarget(keep, context.units, context.target, intent)
+        }
+        return finish(analysis, request, intent, kept, context)
+    }
+
+    /** What the choosing step worked with, so another planner can choose and reuse the rest. */
+    data class Context(val scores: Scores, val units: List<Unit>, val highlightMode: Boolean, val target: Int?)
+
+    fun context(analysis: Analysis, request: EditRequest, intent: PromptIntent): Context {
+        val style = EditStyle.of(request.type, request.aspectRatio)
+        val scores = score(analysis, intent)
+        val units = units(analysis, scores, style, intent, request)
+        // "Remove the boring parts" (and no length or "best moments") means: keep everything else.
+        val justTrim = intent.cutDeadTime && !intent.highlights && intent.targetSeconds == null &&
+            request.targetSeconds == null && request.type != ProjectType.Shorts
+        val highlightMode = (style.highlightReel || intent.highlights) && !justTrim
+        val target = intent.targetSeconds ?: request.targetSeconds ?: defaultTarget(request.type, analysis.info.duration, highlightMode)
+        return Context(scores, units, highlightMode, target)
+    }
+
+    /** Steps 4–6 for any choice of moments (ours, or the Claude planner's). */
+    fun finish(analysis: Analysis, request: EditRequest, intent: PromptIntent, chosen: List<Segment>, context: Context): EditDecision {
+        val info = analysis.info
+        val style = EditStyle.of(request.type, request.aspectRatio)
+        val scores = context.scores
+        val units = context.units
+        val highlightMode = context.highlightMode
+        val target = context.target
+        var kept = chosen
+
+        // 4. Tighten inside what's kept.
+        var fillersCut = 0
+        var pausesCut = 0
+        if (analysis.words.isNotEmpty()) {
+            val tightened = tighten(kept, analysis.words, request.removeFillers, if (request.removeSilences) style.maxPause else Double.MAX_VALUE)
+            kept = tightened.first
+            fillersCut = tightened.second
+            pausesCut = tightened.third
+        }
+        kept = merge(kept, 0.08).filter { it.length >= EditPlan.MIN_SEGMENT_SECONDS }
+        if (kept.isEmpty()) kept = listOf(Segment(0.0, info.duration))
+        kept = EditPlan.limitCount(kept, EditPlan.MAX_SEGMENTS - 20)
+        if (target != null) kept = EditPlan.limitLength(kept, target)
+
+        // 5. Effects.
+        val zoomsOn = intent.zooms ?: request.hypeFx
+        val clips = dressUp(kept, analysis, scores, style, zoomsOn)
+
+        val (width, height) = EditStyle.outputSize(request.aspectRatio, request.quality)
+        val wantCaptions = intent.captions ?: request.captions
+        val captionStyle = when {
+            !wantCaptions -> CaptionStyle.None
+            request.captionStyle != CaptionStyle.Auto -> request.captionStyle
+            else -> style.captionStyle
+        }
+        val captions = if (captionStyle == CaptionStyle.None) emptyList() else CaptionBuilder.chunks(analysis.words, clips, captionStyle)
+        val musicOn = intent.music ?: request.music
+        val music = if (musicOn) moodFor(style, intent) else null
+        val color = when {
+            intent.color != null -> intent.color
+            request.colorGrade -> style.color
+            else -> null
+        }
+        val plan = RenderPlan(
+            clips = clips,
+            width = width,
+            height = height,
+            fps = request.fps,
+            reframe = EditStyle.reframe(request.type, request.aspectRatio, info.width, info.height),
+            color = color,
+            denoise = request.cleanAudio && style.denoise && info.hasAudio,
+            levelLoudness = request.cleanAudio && info.hasAudio,
+            music = music,
+            // Gameplay is loud all the time: quieter music that only ducks for the loudest moments.
+            musicGain = if (request.type == ProjectType.Gaming) 0.2 else 0.3,
+            duckThreshold = if (request.type == ProjectType.Gaming) 0.25 else 0.03,
+            captions = captions,
+            captionStyle = captionStyle,
+            thumbnailAt = bestMomentInOutput(clips, scores),
+        )
+        val summary = Summarizer.summarize(analysis, request, intent, plan, scores, units, fillersCut, pausesCut, highlightMode)
+        return EditDecision(plan, summary)
+    }
+
+    // ------------------------------------------------------------------ 1. scoring
+
+    /** Score per half second, with the parts it's made of (for explanations and tests). */
+    data class Scores(val step: Double, val total: List<Double>, val peaks: List<Int>, val hype: List<Double>)
+
+    fun score(analysis: Analysis, intent: PromptIntent): Scores {
+        val step = analysis.loudness.step.takeIf { analysis.loudness.values.isNotEmpty() } ?: MediaAnalyzer.STEP_SECONDS
+        val n = max(1, (analysis.info.duration / step).toInt() + 1)
+        val loud = DoubleArray(n) { analysis.loudness.values.getOrElse(it) { -60.0 } }
+        val motion = DoubleArray(n) { analysis.motion.values.getOrElse(it) { 0.0 } }
+
+        val audible = loud.filter { it > -50 }
+        val medianLoud = if (audible.isEmpty()) -30.0 else audible.sorted()[audible.size / 2]
+        val sortedMotion = motion.sorted()
+        val p90Motion = max(0.02, sortedMotion[(sortedMotion.size * 0.9).toInt().coerceAtMost(sortedMotion.size - 1)])
+
+        val speech = DoubleArray(n)
+        for (w in analysis.words) {
+            for (i in (w.start / step).toInt()..(w.end / step).toInt()) if (i in 0 until n) speech[i] = 1.0
+        }
+
+        // Excited words and words the prompt asked for, spread over a couple of seconds around them.
+        val hype = DoubleArray(n)
+        val bareWords = analysis.words.map { it.bare }
+        analysis.words.forEachIndexed { i, w ->
+            val pair = if (i + 1 < bareWords.size) bareWords[i] + " " + bareWords[i + 1] else ""
+            var bonus = 0.0
+            if (bareWords[i] in HYPE_WORDS || pair in HYPE_PHRASES || w.text.contains('!')) bonus += 1.0
+            if (bareWords[i] in intent.focusWords) bonus += 1.5
+            if (bonus > 0) spread(hype, ((w.start - 2.0) / step).toInt(), ((w.end + 1.0) / step).toInt(), bonus)
+        }
+
+        val total = DoubleArray(n)
+        val peaks = mutableListOf<Int>()
+        for (i in 0 until n) {
+            val l = ((loud[i] - medianLoud) / 12.0).coerceIn(-1.0, 1.5)
+            val m = (motion[i] / p90Motion).coerceIn(0.0, 1.5)
+            // A sudden jump in volume against the seconds around it: a shot, an explosion, a shout.
+            val around = (max(0, i - 6)..min(n - 1, i + 6)).map { loud[it] }.sorted()
+            val localMedian = around[around.size / 2]
+            val isPeak = loud[i] > -45 && loud[i] - localMedian >= 6.0
+            if (isPeak) peaks += i
+            total[i] = 0.45 * l + 0.35 * m + 0.3 * speech[i] + (if (isPeak) 1.0 else 0.0) + hype[i]
+        }
+        // Smooth over ±1 s so one loud frame doesn't beat a whole exciting stretch.
+        val smooth = total.indices.map { i -> (max(0, i - 2)..min(n - 1, i + 2)).map { total[it] }.average() }
+        return Scores(step, smooth, peaks, hype.toList())
+    }
+
+    private fun spread(into: DoubleArray, from: Int, to: Int, amount: Double) {
+        for (i in from..to) if (i in into.indices) into[i] = max(into[i], amount)
+    }
+
+    // ------------------------------------------------------------------ 2. units
+
+    /** A sentence, or a stretch with nobody talking. */
+    data class Unit(val span: Segment, val speech: Boolean, val dead: Boolean, val score: Double, val text: String = "")
+
+    fun units(analysis: Analysis, scores: Scores, style: EditStyle, intent: PromptIntent, request: EditRequest): List<Unit> {
+        val duration = analysis.info.duration
+        val sentences = sentences(analysis.words)
+        val result = mutableListOf<Unit>()
+        var position = 0.0
+        val silent = analysis.silences
+        fun meanScore(s: Segment) = scoreBetween(scores, s.start, s.end)
+
+        fun addGap(from: Double, to: Double) {
+            if (to - from < 0.05) return
+            // Split long gaps at scene cuts and every few seconds, so a reel can take part of one.
+            val bounds = mutableListOf(from)
+            analysis.sceneCuts.filter { it > from + 1 && it < to - 1 }.forEach { bounds += it }
+            bounds += to
+            val pieces = mutableListOf<Segment>()
+            for (k in 0 until bounds.size - 1) {
+                var a = bounds[k]
+                val b = bounds[k + 1]
+                while (b - a > 6.0) { pieces += Segment(a, a + 4.0); a += 4.0 }
+                pieces += Segment(a, b)
+            }
+            for (p in pieces) {
+                val loudness = analysis.loudness.mean(p.start, p.end)
+                val motion = analysis.motion.mean(p.start, p.end)
+                val quiet = silent.any { it.start <= p.start + 0.1 && it.end >= p.end - 0.1 } || loudness < EditPlan.SILENCE_THRESHOLD_DB
+                val still = motion < 0.02
+                val dead = when (request.type) {
+                    // Gameplay is never silent: dead time there is a still picture with flat sound (menus, loading, waiting).
+                    ProjectType.Gaming -> (still && (quiet || analysis.loudness.mean(p.start, p.end) < medianLoudness(analysis) - 6)) ||
+                        (intent.cutDeadTime && still)
+                    else -> quiet || (intent.cutDeadTime && still && p.length > 2)
+                }
+                result += Unit(p, speech = false, dead = dead, score = meanScore(p))
+            }
+        }
+
+        for (s in sentences) {
+            val start = max(position, s.first().start - 0.12)
+            val end = min(duration, s.last().end + 0.18)
+            addGap(position, start)
+            val span = Segment(start, end)
+            result += Unit(span, speech = true, dead = false, score = meanScore(span), text = s.joinToString(" ") { it.text.trim() })
+            position = end
+        }
+        addGap(position, duration)
+        return result
+    }
+
+    private fun medianLoudness(analysis: Analysis): Double {
+        val v = analysis.loudness.values.filter { it > -50 }.sorted()
+        return if (v.isEmpty()) -30.0 else v[v.size / 2]
+    }
+
+    /** Words grouped into sentences: a new one after a full stop or a pause of 0.8 s. */
+    fun sentences(words: List<Word>): List<List<Word>> {
+        val result = mutableListOf<MutableList<Word>>()
+        for (w in words) {
+            val last = result.lastOrNull()?.lastOrNull()
+            val newSentence = last == null || w.start - last.end > 0.8 || last.text.trimEnd().endsWith('.') ||
+                last.text.trimEnd().endsWith('?') || last.text.trimEnd().endsWith('!') || last.text.trimEnd().endsWith('।') ||
+                (result.last().size >= 25)
+            if (newSentence) result += mutableListOf(w) else result.last() += w
+        }
+        return result
+    }
+
+    private fun scoreBetween(scores: Scores, from: Double, to: Double): Double {
+        val a = (from / scores.step).toInt().coerceIn(0, scores.total.size - 1)
+        val b = (to / scores.step).toInt().coerceIn(a, scores.total.size - 1)
+        return scores.total.subList(a, b + 1).average()
+    }
+
+    // ------------------------------------------------------------------ 3. choosing
+
+    private fun defaultTarget(type: ProjectType, duration: Double, highlights: Boolean): Int? = when {
+        type == ProjectType.Shorts -> min(60, max(15, (duration * 0.35).toInt()))
+        highlights -> (duration * 0.3).toInt().coerceIn(min(30, duration.toInt()), 600)
+        else -> null
+    }
+
+    /**
+     * Best moments first: take the highest-scoring half second not yet used, keep a few seconds
+     * before (the build-up) and after (the reaction), stretch to whole sentences so nobody is cut
+     * off mid-word, and repeat until the target length is reached. Then put them back in order.
+     */
+    fun pickHighlights(analysis: Analysis, scores: Scores, units: List<Unit>, style: EditStyle, target: Int, intent: PromptIntent): List<Segment> {
+        val duration = analysis.info.duration
+        if (duration <= target + 1) {
+            return units.filter { !it.dead }.map { it.span }.ifEmpty { listOf(Segment(0.0, duration)) }
+        }
+        val chosen = mutableListOf<Segment>()
+        if (intent.keepIntro) chosen += Segment(0.0, min(5.0, duration))
+        val order = scores.total.indices.sortedByDescending { scores.total[it] }
+        val speechUnits = units.filter { it.speech }
+        val deadUnits = units.filter { it.dead }
+        var total = chosen.sumOf { it.length }
+        val pre = if (intent.fastPace == true) style.preRoll * 0.7 else style.preRoll
+        val post = if (intent.fastPace == true) style.postRoll * 0.7 else style.postRoll
+        for (i in order) {
+            if (total >= target) break
+            val t = i * scores.step
+            if (chosen.any { t >= it.start - 0.5 && t <= it.end + 0.5 }) continue
+            if (deadUnits.any { t >= it.span.start && t < it.span.end }) continue
+            var a = max(0.0, t - pre)
+            var b = min(duration, t + post)
+            // Whole sentences only.
+            for (u in speechUnits) {
+                if (u.span.end > a && u.span.start < a) a = u.span.start
+                if (u.span.start < b && u.span.end > b) b = u.span.end
+            }
+            if (b - a > 15.0) { a = max(a, t - 7.0); b = min(b, t + 8.0) }
+            val clip = Segment(a, b)
+            chosen += clip
+            total = subtract(merge(chosen.sortedBy { it.start }, 1.5), deadUnits.map { it.span }).sumOf { it.length }
+        }
+        // The build-up before a moment never includes dead time (menus, waiting, silence).
+        return subtract(merge(chosen.sortedBy { it.start }, 1.5), deadUnits.map { it.span })
+    }
+
+    /** Keep everything, but if it's longer than the target, drop the weakest units first. */
+    private fun fitToTarget(keep: List<Segment>, units: List<Unit>, target: Int?, intent: PromptIntent): List<Segment> {
+        if (target == null) return keep
+        var current = keep.toMutableList()
+        var total = current.sumOf { it.length }
+        if (total <= target) return current
+        val ranked = units.filter { u -> keep.any { it == u.span } }.sortedBy { it.score }
+        for (u in ranked) {
+            if (total <= target) break
+            if (intent.keepIntro && u.span.start < 5.0) continue
+            if (current.remove(u.span)) total -= u.span.length
+        }
+        return current.sortedBy { it.start }
+    }
+
+    // ------------------------------------------------------------------ 4. tightening
+
+    /**
+     * Cuts filler words ("umm", "uh"), stutters ("I I I") and pauses between words longer than
+     * [maxPause] out of [kept]. Returns the new segments, fillers cut and pauses cut.
+     */
+    fun tighten(kept: List<Segment>, words: List<Word>, removeFillers: Boolean, maxPause: Double): Triple<List<Segment>, Int, Int> {
+        val cuts = mutableListOf<Segment>()
+        var fillers = 0
+        var pauses = 0
+        words.forEachIndexed { i, w ->
+            if (removeFillers) {
+                val next = words.getOrNull(i + 1)
+                val stutter = next != null && next.bare == w.bare && next.start - w.end < 0.4 && w.bare.length <= 4
+                if (w.bare in FILLERS || stutter) {
+                    cuts += Segment(w.start - 0.02, w.end + 0.02)
+                    fillers++
+                }
+            }
+            val next = words.getOrNull(i + 1) ?: return@forEachIndexed
+            val gap = next.start - w.end
+            if (gap > maxPause && gap < 8.0) {
+                val keepEach = maxPause / 2
+                cuts += Segment(w.end + keepEach, next.start - keepEach)
+                pauses++
+            }
+        }
+        if (cuts.isEmpty()) return Triple(kept, 0, 0)
+        val sortedCuts = merge(cuts.filter { it.length > 0.05 }.sortedBy { it.start }, 0.0)
+        val result = mutableListOf<Segment>()
+        for (s in kept) {
+            var start = s.start
+            for (c in sortedCuts) {
+                if (c.end <= start || c.start >= s.end) continue
+                if (c.start > start) result += Segment(start, c.start)
+                start = max(start, c.end)
+            }
+            if (s.end > start) result += Segment(start, s.end)
+        }
+        return Triple(result, fillers, pauses)
+    }
+
+    // ------------------------------------------------------------------ 5. effects
+
+    private fun dressUp(kept: List<Segment>, analysis: Analysis, scores: Scores, style: EditStyle, zooms: Boolean): List<PlannedClip> {
+        // The strongest peaks get a punch-in zoom of about 1.5 s.
+        val zoomAt = if (zooms && style.peakZoom > 1.0) {
+            scores.peaks.map { it * scores.step }
+                .filter { t -> kept.any { t >= it.start && t < it.end } }
+                .sortedByDescending { scores.total[(it / scores.step).toInt().coerceIn(0, scores.total.size - 1)] }
+                .fold(mutableListOf<Double>()) { acc, t -> if (acc.none { abs(it - t) < 6.0 }) acc += t; acc }
+                .take(8)
+        } else {
+            emptyList()
+        }
+        val zoomWindows = zoomAt.map { Segment(it - 0.4, it + 1.4) }
+        val clips = mutableListOf<PlannedClip>()
+        var previousEnd = -10.0
+        var sentenceCount = 0
+        for (s in kept) {
+            val jump = s.start - previousEnd > 2.0 && clips.isNotEmpty()
+            // Split around the zoom windows.
+            val pieces = mutableListOf<Pair<Segment, Boolean>>()
+            var start = s.start
+            for (z in zoomWindows.filter { it.end > s.start && it.start < s.end }.sortedBy { it.start }) {
+                val zs = max(start, z.start)
+                val ze = min(s.end, z.end)
+                if (zs - start >= 0.3) pieces += Segment(start, zs) to false
+                if (ze - zs >= 0.3) pieces += Segment(zs, ze) to true else continue
+                start = ze
+            }
+            if (s.end - start >= 0.05) pieces += Segment(start, s.end) to false
+            pieces.forEachIndexed { k, (seg, zoomed) ->
+                var zoom = if (zoomed) style.peakZoom else 1.0
+                // Gentle punch-in on every Nth talking piece (classic jump-cut style).
+                if (!zoomed && zooms && style.talkingZoomEvery > 0 && seg.length > 1.5 && analysis.words.any { it.start >= seg.start && it.end <= seg.end }) {
+                    sentenceCount++
+                    if (sentenceCount % style.talkingZoomEvery == 0) zoom = 1.08
+                }
+                clips += PlannedClip(seg, zoom = zoom, flash = k == 0 && jump && style.flashTransitions && zooms)
+            }
+            previousEnd = s.end
+        }
+        return clips
+    }
+
+    private fun moodFor(style: EditStyle, intent: PromptIntent) = when (intent.fastPace) {
+        true -> MusicMood.Energetic
+        false -> MusicMood.Calm
+        null -> style.music
+    }
+
+    private fun bestMomentInOutput(clips: List<PlannedClip>, scores: Scores): Double {
+        var bestScore = Double.NEGATIVE_INFINITY
+        var bestAt = 0.0
+        var offset = 0.0
+        for (c in clips) {
+            var t = c.source.start
+            while (t < c.source.end) {
+                val s = scores.total[(t / scores.step).toInt().coerceIn(0, scores.total.size - 1)]
+                if (s > bestScore) { bestScore = s; bestAt = offset + (t - c.source.start) }
+                t += scores.step
+            }
+            offset += c.source.length
+        }
+        return bestAt
+    }
+
+    companion object {
+        /** [segments] with every part that falls inside [cuts] removed. */
+        fun subtract(segments: List<Segment>, cuts: List<Segment>): List<Segment> {
+            val result = mutableListOf<Segment>()
+            val sortedCuts = cuts.sortedBy { it.start }
+            for (s in segments) {
+                var start = s.start
+                for (c in sortedCuts) {
+                    if (c.end <= start || c.start >= s.end) continue
+                    if (c.start > start) result += Segment(start, c.start)
+                    start = max(start, c.end)
+                }
+                if (s.end - start > 0.05) result += Segment(start, s.end)
+            }
+            return result.filter { it.length >= EditPlan.MIN_SEGMENT_SECONDS }
+        }
+
+        /** Joins segments that touch or are within [gap] seconds of each other. */
+        fun merge(segments: List<Segment>, gap: Double): List<Segment> {
+            val result = mutableListOf<Segment>()
+            for (s in segments.sortedBy { it.start }) {
+                val last = result.lastOrNull()
+                if (last != null && s.start - last.end <= gap) result[result.lastIndex] = Segment(last.start, max(last.end, s.end))
+                else result += s
+            }
+            return result
+        }
+
+        val FILLERS = setOf("um", "umm", "ummm", "uh", "uhh", "uhm", "erm", "er", "ah", "ahh", "hmm", "hm", "mm", "mhm", "eh")
+
+        /** Words that usually mean something exciting just happened (English and Hindi/Hinglish). */
+        val HYPE_WORDS = setOf(
+            "wow", "yes", "yess", "yesss", "omg", "insane", "crazy", "headshot", "ace", "clutch", "victory", "boom",
+            "gg", "nice", "noo", "nooo", "noooo", "what", "unbelievable", "epic", "legendary", "killed", "kill",
+            "bhai", "bhaiya", "maza", "mast", "jeet", "jeeta", "kamaal", "zabardast", "op", "lit", "fire",
+            "भाई", "मज़ा", "मजा", "जीत", "कमाल", "जबरदस्त", "क्या",
+        )
+        val HYPE_PHRASES = setOf(
+            "lets go", "let s", "oh my", "no way", "oh no", "three stars", "3 stars", "double kill", "triple kill",
+            "one tap", "kya baat", "maza aa", "oh god", "what the",
+        )
+    }
+}

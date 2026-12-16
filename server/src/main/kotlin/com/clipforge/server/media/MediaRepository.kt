@@ -38,6 +38,7 @@ class DatabaseMediaRepository(private val db: Database) : MediaRepository {
                 it[status] = media.status.dbValue
                 it[createdAt] = media.createdAt.atOffset(ZoneOffset.UTC)
                 it[uploadedAt] = media.uploadedAt?.atOffset(ZoneOffset.UTC)
+                it[burnedCaptions] = media.burnedCaptions
             }
         }
         return media
@@ -70,5 +71,6 @@ class DatabaseMediaRepository(private val db: Database) : MediaRepository {
         status = MediaStatus.entries.first { it.dbValue == this[MediaTable.status] },
         createdAt = this[MediaTable.createdAt].toInstant(),
         uploadedAt = this[MediaTable.uploadedAt]?.toInstant(),
+        burnedCaptions = this[MediaTable.burnedCaptions],
     )
 }

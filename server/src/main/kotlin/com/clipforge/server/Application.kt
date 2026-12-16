@@ -14,7 +14,12 @@ import com.clipforge.server.jobs.DatabaseJobRepository
 import com.clipforge.server.jobs.JobService
 import com.clipforge.server.jobs.JobWorker
 import com.clipforge.server.media.DatabaseMediaRepository
-import com.clipforge.server.video.FfmpegVideoProcessor
+import com.clipforge.server.engine.AiEditEngine
+import com.clipforge.server.engine.ClaudePlanner
+import com.clipforge.server.engine.FfmpegRenderer
+import com.clipforge.server.engine.MediaAnalyzer
+import com.clipforge.server.engine.WhisperWordRecognizer
+import com.clipforge.server.notifications.DatabaseNotificationRepository
 import com.clipforge.server.video.VideoProcessor
 import com.clipforge.server.media.MediaService
 import com.clipforge.server.media.PlaybackService
@@ -31,8 +36,6 @@ import com.clipforge.server.plugins.configureStatusPages
 import com.clipforge.server.routes.configureRouting
 import com.clipforge.server.captions.CaptionService
 import com.clipforge.server.captions.DatabaseCaptionRepository
-import com.clipforge.server.captions.Transcriber
-import com.clipforge.server.captions.WhisperTranscriber
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopPreparing
 import io.ktor.server.application.ApplicationStopped
@@ -62,10 +65,8 @@ fun main() {
  */
 fun Application.module(
     config: AppConfig = AppConfig.fromEnvironment(),
-    /** Tests pass a fake; normally FFmpeg does the editing. */
+    /** Tests pass a fake; normally the AI edit engine (FFmpeg + Whisper) does the editing. */
     videoProcessor: VideoProcessor? = null,
-    /** Tests pass a fake; normally Whisper makes captions, if WHISPER_MODEL is set. */
-    transcriber: Transcriber? = null,
 ) {
     // 1. Plugins: cross-cutting behaviour that applies to every request.
     configureSerialization()
@@ -121,23 +122,32 @@ fun Application.module(
     val mediaRepository = DatabaseMediaRepository(database)
     val jobRepository = DatabaseJobRepository(database)
     val captionRepository = DatabaseCaptionRepository(database)
-    // Captions: speech-to-text with Whisper, only when a model file is configured.
-    val speechToText = transcriber ?: config.jobs.whisperModel?.let { model ->
-        WhisperTranscriber(config.jobs.whisperPath, model, config.jobs.ffmpegPath, config.jobs.captionLanguage, config.jobs.whisperThreads, config.jobs.whisperVadModel)
+    val notificationRepository = DatabaseNotificationRepository(database)
+    // Speech-to-text (word by word) with Whisper, only when a model file is configured. Without it
+    // the engine still edits from sound and picture, but can't cut filler words or make captions.
+    val speech = config.jobs.whisperModel?.let { model ->
+        WhisperWordRecognizer(config.jobs.whisperPath, model, config.jobs.ffmpegPath, config.jobs.captionLanguage, config.jobs.whisperThreads, config.jobs.whisperVadModel)
     }
     log.info(
         when {
-            speechToText == null -> "Captions: off (set WHISPER_MODEL to turn them on)"
-            config.jobs.whisperVadModel != null -> "Captions: on (Whisper, with voice detection)"
-            else -> "Captions: on (Whisper)"
+            speech == null -> "Speech-to-text: off (set WHISPER_MODEL for captions and filler-word removal)"
+            config.jobs.whisperVadModel != null -> "Speech-to-text: on (Whisper, with voice detection)"
+            else -> "Speech-to-text: on (Whisper)"
         },
     )
+    // The optional Claude planner: only with an Anthropic API key (then transcripts are sent to Anthropic).
+    val claude = config.jobs.claudeModel?.let { ClaudePlanner(it) }
+    log.info(if (claude != null) "Edit planner: Claude (${config.jobs.claudeModel}) with the built-in planner as fallback" else "Edit planner: built-in")
+    val engine = videoProcessor ?: AiEditEngine(
+        MediaAnalyzer(config.jobs.ffmpegPath, config.jobs.ffprobePath, speech),
+        FfmpegRenderer(config.jobs.ffmpegPath),
+        smartPlanner = claude,
+    )
     val worker = JobWorker(
-        jobRepository, projectRepository, mediaRepository, storage,
-        videoProcessor ?: FfmpegVideoProcessor(config.jobs.ffmpegPath, config.jobs.ffprobePath),
+        jobRepository, projectRepository, mediaRepository, storage, engine,
         clock, Path.of(config.jobs.workDir),
         captions = captionRepository,
-        transcriber = speechToText,
+        notifications = notificationRepository,
     )
     worker.start()
     // Stop the worker *before* the database closes (ApplicationStopPreparing comes first).

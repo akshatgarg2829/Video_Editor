@@ -61,6 +61,12 @@ data class AppConfig(
                     captionLanguage = env["CAPTION_LANGUAGE"] ?: "auto",
                     whisperThreads = env["WHISPER_THREADS"]?.toIntOrNull() ?: 4,
                     whisperVadModel = env["WHISPER_VAD_MODEL"]?.takeIf { it.isNotBlank() },
+                    // Claude plans edits only when an API key is set, unless EDIT_PLANNER=local.
+                    claudeModel = if (!env["ANTHROPIC_API_KEY"].isNullOrBlank() && env["EDIT_PLANNER"] != "local") {
+                        env["CLAUDE_MODEL"]?.takeIf { it.isNotBlank() } ?: com.clipforge.server.engine.ClaudePlanner.DEFAULT_MODEL
+                    } else {
+                        null
+                    },
                 ),
             )
         }
@@ -158,6 +164,8 @@ data class JobConfig(
     val whisperThreads: Int = 4,
     /** Optional voice-activity model (ggml-silero-….bin): Whisper then only hears the parts with a voice. */
     val whisperVadModel: String? = null,
+    /** The Claude model that plans edits; null: the built-in planner only. */
+    val claudeModel: String? = null,
 ) {
     companion object {
         fun defaultWorkDir(): String = System.getProperty("java.io.tmpdir") + "/clipforge-jobs"

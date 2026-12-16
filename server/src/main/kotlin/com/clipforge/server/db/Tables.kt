@@ -62,6 +62,7 @@ object MediaTable : Table("media") {
     val status = varchar("status", 20)
     val createdAt = timestampWithTimeZone("created_at")
     val uploadedAt = timestampWithTimeZone("uploaded_at").nullable()
+    val burnedCaptions = bool("burned_captions") // added by V8
 
     override val primaryKey = PrimaryKey(id)
 }
@@ -86,6 +87,10 @@ object EditJobsTable : Table("edit_jobs") {
     val updatedAt = timestampWithTimeZone("updated_at")
     val startedAt = timestampWithTimeZone("started_at").nullable()
     val finishedAt = timestampWithTimeZone("finished_at").nullable()
+    val editType = varchar("edit_type", 20)        // added by V8
+    val options = varchar("options", 500)
+    val kind = varchar("kind", 20)
+    val summary = text("summary").nullable()
 
     override val primaryKey = PrimaryKey(id)
 }
@@ -109,4 +114,31 @@ object CaptionSegmentsTable : Table("caption_segments") {
     val text = varchar("text", 500)
 
     override val primaryKey = PrimaryKey(mediaId, position)
+}
+
+/** Added by V8. */
+object NotificationsTable : Table("notifications") {
+    val id = varchar("id", 40)
+    val userId = varchar("user_id", 40)
+    val kind = varchar("kind", 30)
+    val title = varchar("title", 200)
+    val body = varchar("body", 500)
+    val projectId = varchar("project_id", 40).nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+    val readAt = timestampWithTimeZone("read_at").nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** Added by V8. */
+object PasswordResetsTable : Table("password_resets") {
+    val id = varchar("id", 40)
+    val userId = varchar("user_id", 40)
+    val codeHash = varchar("code_hash", 100)
+    val attempts = integer("attempts")
+    val expiresAt = timestampWithTimeZone("expires_at")
+    val usedAt = timestampWithTimeZone("used_at").nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+
+    override val primaryKey = PrimaryKey(id)
 }

@@ -1,6 +1,11 @@
 package com.clipforge.server.jobs
 
+import com.clipforge.server.engine.CaptionStyle
+import com.clipforge.server.engine.EditRequest
+import com.clipforge.server.engine.EditSummary
+import com.clipforge.server.engine.OutputQuality
 import com.clipforge.server.projects.AspectRatio
+import com.clipforge.server.projects.ProjectType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.Instant
@@ -14,6 +19,18 @@ enum class JobStatus(val dbValue: String) {
     @SerialName("failed") Failed("failed"),
 }
 
+/** An AI edit, or an export (the same edit rendered again in another size or frame rate). */
+@Serializable
+enum class JobKind(val dbValue: String) {
+    @SerialName("edit") Edit("edit"),
+    @SerialName("export") Export("export"),
+    ;
+
+    companion object {
+        fun fromDb(value: String) = entries.firstOrNull { it.dbValue == value } ?: Edit
+    }
+}
+
 /**
  * The steps of an edit, in order, with the share of the total progress each one ends at.
  * The app shows one row per step.
@@ -21,11 +38,13 @@ enum class JobStatus(val dbValue: String) {
 @Serializable
 enum class JobStage(val dbValue: String, val endsAt: Int) {
     @SerialName("queued") Queued("queued", 0),
-    @SerialName("analysing") Analysing("analysing", 5),
-    @SerialName("finding_silences") FindingSilences("finding_silences", 25),
-    @SerialName("cutting") Cutting("cutting", 30),
-    @SerialName("rendering") Rendering("rendering", 90),
-    @SerialName("captions") Captions("captions", 97),
+    /** Loudness, motion, silences and scene changes. */
+    @SerialName("analysing") Analysing("analysing", 15),
+    /** Speech-to-text, word by word. */
+    @SerialName("transcribing") Transcribing("transcribing", 45),
+    /** Scoring moments and deciding the edit. */
+    @SerialName("planning") Planning("planning", 50),
+    @SerialName("rendering") Rendering("rendering", 95),
     @SerialName("saving") Saving("saving", 100),
     @SerialName("done") Done("done", 100),
     ;
@@ -37,7 +56,45 @@ enum class JobStage(val dbValue: String, val endsAt: Int) {
         (startsAt + (endsAt - startsAt) * fraction.coerceIn(0.0, 1.0)).toInt()
 
     companion object {
-        fun fromDb(value: String) = entries.first { it.dbValue == value }
+        /** Stages from before the engine (finding_silences, cutting, captions) read as "analysing". */
+        fun fromDb(value: String) = entries.firstOrNull { it.dbValue == value } ?: Analysing
+    }
+}
+
+/**
+ * The tools of an edit besides shape, length and silence removal. Stored in one text column as
+ * `key=value;key=value`, so adding a tool doesn't need a database change.
+ */
+data class JobOptions(
+    val removeFillers: Boolean = true,
+    val captionStyle: CaptionStyle = CaptionStyle.Auto,
+    val hypeFx: Boolean = true,
+    val music: Boolean = false,
+    val colorGrade: Boolean = true,
+    val cleanAudio: Boolean = true,
+    val quality: OutputQuality = OutputQuality.FullHD,
+    val fps: Int = 30,
+) {
+    fun encode(): String = listOf(
+        "fillers=$removeFillers", "captionStyle=${captionStyle.dbValue}", "hypeFx=$hypeFx", "music=$music",
+        "colorGrade=$colorGrade", "cleanAudio=$cleanAudio", "quality=${quality.dbValue}", "fps=$fps",
+    ).joinToString(";")
+
+    companion object {
+        fun decode(text: String): JobOptions {
+            val map = text.split(';').mapNotNull { part -> part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+            val d = JobOptions()
+            return JobOptions(
+                removeFillers = map["fillers"]?.toBooleanStrictOrNull() ?: d.removeFillers,
+                captionStyle = CaptionStyle.fromDb(map["captionStyle"]),
+                hypeFx = map["hypeFx"]?.toBooleanStrictOrNull() ?: d.hypeFx,
+                music = map["music"]?.toBooleanStrictOrNull() ?: d.music,
+                colorGrade = map["colorGrade"]?.toBooleanStrictOrNull() ?: d.colorGrade,
+                cleanAudio = map["cleanAudio"]?.toBooleanStrictOrNull() ?: d.cleanAudio,
+                quality = OutputQuality.fromDb(map["quality"]),
+                fps = map["fps"]?.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: d.fps,
+            )
+        }
     }
 }
 
@@ -46,9 +103,10 @@ data class EditJob(
     val id: String,
     val userId: String,
     val projectId: String,
+    /** The footage being edited (for an export: the original footage again). */
     val mediaId: String,
     val aspectRatio: AspectRatio,
-    /** Longest the result may be, in seconds; null keeps everything. */
+    /** Longest the result may be, in seconds; null lets the engine decide. */
     val targetSeconds: Int?,
     val removeSilences: Boolean,
     /** Make captions (speech-to-text) for the edited video. */
@@ -61,9 +119,31 @@ data class EditJob(
     val outputMediaId: String?,
     val createdAt: Instant,
     val updatedAt: Instant,
-)
+    val type: ProjectType = ProjectType.YouTube,
+    val options: JobOptions = JobOptions(),
+    val kind: JobKind = JobKind.Edit,
+    /** What the engine did, once it's done. */
+    val summary: EditSummary? = null,
+) {
+    fun toEditRequest() = EditRequest(
+        type = type,
+        aspectRatio = aspectRatio,
+        targetSeconds = targetSeconds,
+        brief = brief,
+        removeSilences = removeSilences,
+        removeFillers = options.removeFillers,
+        captions = captions,
+        captionStyle = options.captionStyle,
+        hypeFx = options.hypeFx,
+        music = options.music,
+        colorGrade = options.colorGrade,
+        cleanAudio = options.cleanAudio,
+        quality = options.quality,
+        fps = options.fps,
+    )
+}
 
-/** Body of `POST /api/v1/jobs`. */
+/** Body of `POST /api/v1/jobs`. Everything but the ids may be left out. */
 @Serializable
 data class CreateJobRequest(
     val projectId: String,
@@ -73,6 +153,14 @@ data class CreateJobRequest(
     val removeSilences: Boolean = true,
     val captions: Boolean = false,
     val brief: String = "",
+    /** The edit type; left out, the project's type is used. */
+    val type: ProjectType? = null,
+    val removeFillers: Boolean = true,
+    val captionStyle: CaptionStyle = CaptionStyle.Auto,
+    val hypeFx: Boolean = true,
+    val music: Boolean = false,
+    val colorGrade: Boolean = true,
+    val cleanAudio: Boolean = true,
 )
 
 /** A job as the app sees it. */
@@ -90,6 +178,9 @@ data class JobDto(
     val outputDurationSeconds: Int? = null,
     val createdAt: String,
     val updatedAt: String,
+    val kind: JobKind = JobKind.Edit,
+    /** What the engine did, once it's done. */
+    val summary: EditSummary? = null,
 )
 
 fun EditJob.toDto(outputDurationSeconds: Int? = null) = JobDto(
@@ -104,4 +195,6 @@ fun EditJob.toDto(outputDurationSeconds: Int? = null) = JobDto(
     outputDurationSeconds = outputDurationSeconds,
     createdAt = createdAt.toString(),
     updatedAt = updatedAt.toString(),
+    kind = kind,
+    summary = summary,
 )

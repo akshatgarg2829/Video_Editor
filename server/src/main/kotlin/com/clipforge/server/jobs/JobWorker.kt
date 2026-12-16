@@ -1,15 +1,19 @@
 package com.clipforge.server.jobs
 
 import com.clipforge.server.captions.CaptionRepository
-import com.clipforge.server.captions.Transcriber
-import com.clipforge.server.captions.Transcript
+import com.clipforge.server.engine.Analysis
+import com.clipforge.server.engine.EditRequest
+import com.clipforge.server.engine.PromptReader
+import com.clipforge.server.notifications.NotificationKind
+import com.clipforge.server.notifications.NotificationRepository
+import com.clipforge.server.video.ProcessedVideo
+import kotlinx.serialization.json.Json
 import com.clipforge.server.media.Media
 import com.clipforge.server.media.MediaRepository
 import com.clipforge.server.media.MediaStatus
 import com.clipforge.server.projects.ProjectRepository
 import com.clipforge.server.projects.ProjectStatus
 import com.clipforge.server.storage.FileStorage
-import com.clipforge.server.video.EditRequest
 import com.clipforge.server.video.ProcessingStep
 import com.clipforge.server.video.VideoProcessingException
 import com.clipforge.server.video.VideoProcessor
@@ -38,9 +42,12 @@ import kotlin.coroutines.cancellation.CancellationException
  * until [wakeUp] is called (a job was just queued) or a few seconds pass. Each job:
  *
  * 1. copies the footage from storage into a temporary folder,
- * 2. lets the [VideoProcessor] edit it, saving stage and progress in the database as it goes,
- * 3. if the job asks for captions, lets the [Transcriber] write down what's said in the edit,
- * 4. stores the result as a new media file (with its captions) and marks the project ready.
+ * 2. lets the [VideoProcessor] (the AI edit engine) analyse, plan and render it, saving stage and
+ *    progress in the database as it goes; the footage's analysis is saved for the next edit,
+ * 3. stores the result as a new media file with its captions, a thumbnail of the best moment and
+ *    the engine's summary, marks the project ready, and adds a notification.
+ *
+ * Export jobs run the same edit again at another size or frame rate.
  *
  * Any error marks the job failed with a message for the user; the worker carries on.
  */
@@ -54,8 +61,8 @@ class JobWorker(
     /** Where temporary files go while a job runs (deleted afterwards). */
     private val workDir: Path,
     private val captions: CaptionRepository,
-    /** Speech-to-text, or null when it isn't set up (jobs then finish without captions). */
-    private val transcriber: Transcriber?,
+    /** Where "your edit is ready" goes; null in tests that don't need it. */
+    private val notifications: NotificationRepository? = null,
     private val idleCheckMillis: Long = 3_000,
 ) {
     private val log = LoggerFactory.getLogger(JobWorker::class.java)
@@ -91,34 +98,41 @@ class JobWorker(
     }
 
     private suspend fun run(job: EditJob) {
-        log.info("Job {} started", job.id)
+        log.info("Job {} started ({} {})", job.id, job.kind.dbValue, job.type.dbValue)
         val folder = Files.createTempDirectory(workDir, job.id)
         try {
             val footage = media.find(job.userId, job.mediaId) ?: throw VideoProcessingException("The video was deleted.")
             report(job, JobStage.Analysing, 0.0)
             val input = folder.resolve("input")
             storage.download(footage.storageKey, input)
-            makeThumbnail(job, input, folder, "src") // the project shows a frame while it's being edited
+
+            // The footage's measurements from an earlier edit, if any: re-edits skip straight to planning.
+            val request = job.toEditRequest()
+            val cacheKey = analysisKey(job.userId, footage.id, request)
+            val cached = loadAnalysis(cacheKey, folder)
+            if (cached == null && job.kind == JobKind.Edit) makeThumbnail(job, input, folder, "src", 1.0)
 
             val output = folder.resolve("edit.mp4")
-            val result = processor.process(input, output, EditRequest(job.aspectRatio, job.targetSeconds, job.removeSilences)) { step, fraction ->
+            val result = processor.process(input, output, request, folder, cached) { step, fraction ->
                 report(job, step.toStage(), fraction)
             }
-
-            // Captions are made from the *edited* video, so their timings match what the user plays.
-            val transcript = if (job.captions) makeCaptions(job, output, folder) else null
+            if (cached == null) result.analysis?.let { saveAnalysis(cacheKey, it, folder) }
 
             report(job, JobStage.Saving, 0.0)
             val outputId = "med_" + job.id.removePrefix("job_")
             val key = "media/${job.userId}/$outputId"
             storage.upload(key, output, "video/mp4")
-            makeThumbnail(job, output, folder, "edit") // then a frame of the finished edit
             val now = now()
+            val project = projects.find(job.userId, job.projectId)
+            val title = project?.title ?: footage.fileName.substringBeforeLast('.')
             media.create(
                 Media(
                     id = outputId,
                     userId = job.userId,
-                    fileName = footage.fileName.substringBeforeLast('.') + "_edit.mp4",
+                    fileName = when (job.kind) {
+                        JobKind.Edit -> footage.fileName.substringBeforeLast('.') + "_edit.mp4"
+                        JobKind.Export -> title.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "clipforge" } + "_${job.options.quality.shortSide}p.mp4"
+                    },
                     contentType = "video/mp4",
                     sizeBytes = result.sizeBytes,
                     durationSeconds = result.durationSeconds,
@@ -126,14 +140,19 @@ class JobWorker(
                     status = MediaStatus.Ready,
                     createdAt = now,
                     uploadedAt = now,
+                    burnedCaptions = result.burnedCaptions,
                 ),
             )
-            // After the media row exists: the captions table points at it.
-            transcript?.let { captions.save(job.userId, outputId, it, now) }
-            projects.find(job.userId, job.projectId)?.let {
-                projects.update(it.copy(status = ProjectStatus.Ready, durationSeconds = result.durationSeconds, updatedAt = now))
+            if (job.kind == JobKind.Edit) {
+                makeThumbnail(job, output, folder, "edit", result.thumbnailAt) // the best moment of the finished edit
+                // After the media row exists: the captions table points at it.
+                result.captions?.let { captions.save(job.userId, outputId, it, now) }
+                project?.let {
+                    projects.update(it.copy(status = ProjectStatus.Ready, durationSeconds = result.durationSeconds, updatedAt = now))
+                }
             }
-            jobs.markDone(job.id, outputId, now)
+            jobs.markDone(job.id, outputId, now, result.summary.takeIf { job.kind == JobKind.Edit })
+            notify(job, if (job.kind == JobKind.Edit) NotificationKind.EditReady else NotificationKind.ExportReady, title, result)
             log.info("Job {} done: {} s, {} bytes", job.id, result.durationSeconds, result.sizeBytes)
         } catch (e: CancellationException) {
             throw e // server stopping: the job stays "running" and is re-queued on the next start
@@ -142,9 +161,12 @@ class JobWorker(
             val message = (e as? VideoProcessingException)?.message ?: "Something went wrong while editing. Please try again."
             try {
                 jobs.markFailed(job.id, message, now())
-                projects.find(job.userId, job.projectId)?.let {
-                    projects.update(it.copy(status = ProjectStatus.Draft, updatedAt = now()))
+                if (job.kind == JobKind.Edit) {
+                    projects.find(job.userId, job.projectId)?.let {
+                        projects.update(it.copy(status = if (jobs.latestDone(job.userId, job.projectId) != null) ProjectStatus.Ready else ProjectStatus.Draft, updatedAt = now()))
+                    }
                 }
+                notifications?.add(job.userId, NotificationKind.EditFailed, "Your edit didn't finish", message, job.projectId, now())
             } catch (saveError: Exception) {
                 // e.g. the database is unreachable: the job stays "running" and is re-queued on the next start
                 log.warn("Couldn't record that job {} failed", job.id, saveError)
@@ -154,14 +176,66 @@ class JobWorker(
         }
     }
 
+    private suspend fun notify(job: EditJob, kind: NotificationKind, title: String, result: ProcessedVideo) {
+        val repo = notifications ?: return
+        try {
+            val minutes = result.durationSeconds / 60
+            val seconds = result.durationSeconds % 60
+            val length = if (minutes > 0) "${minutes}m ${seconds}s" else "${seconds}s"
+            when (kind) {
+                NotificationKind.ExportReady -> repo.add(job.userId, kind, "Export ready: $title", "${job.options.quality.shortSide}p, ${job.options.fps} fps, $length. Tap to save it to your phone.", job.projectId, now())
+                else -> repo.add(
+                    job.userId, kind, "Your edit is ready: $title",
+                    (result.summary.actions.firstOrNull { it.startsWith("Cut") || it.startsWith("Picked") } ?: "Finished: $length.").take(300),
+                    job.projectId, now(),
+                )
+            }
+        } catch (e: Exception) {
+            log.warn("Job {}: couldn't add a notification ({})", job.id, e.message)
+        }
+    }
+
+    /** Analysis depends on the footage, and on the language and filler setting given to speech-to-text. */
+    private fun analysisKey(userId: String, mediaId: String, request: EditRequest): String {
+        val language = PromptReader.read(request.brief).language ?: "auto"
+        return "analysis/$userId/${mediaId}_${language}_${if (request.removeFillers) "v" else "c"}.json"
+    }
+
+    private suspend fun loadAnalysis(key: String, folder: Path): Analysis? = try {
+        if (storage.sizeOf(key) == null) {
+            null
+        } else {
+            val file = folder.resolve("analysis.json")
+            storage.download(key, file)
+            analysisJson.decodeFromString(Analysis.serializer(), Files.readString(file))
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.warn("Couldn't read the saved analysis {} ({}): analysing again", key, e.message)
+        null
+    }
+
+    private suspend fun saveAnalysis(key: String, analysis: Analysis, folder: Path) {
+        try {
+            val file = folder.resolve("analysis-out.json")
+            Files.writeString(file, analysisJson.encodeToString(Analysis.serializer(), analysis))
+            storage.upload(key, file, "application/json")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Couldn't save the analysis ({})", e.message)
+        }
+    }
+
     /**
      * Takes one frame of [video], stores it and points the project at it. A thumbnail is a
      * nice-to-have: if it fails, the edit carries on without one.
      */
-    private suspend fun makeThumbnail(job: EditJob, video: Path, folder: Path, which: String) {
+    private suspend fun makeThumbnail(job: EditJob, video: Path, folder: Path, which: String, atSeconds: Double) {
         try {
             val jpeg = folder.resolve("thumb_$which.jpg")
-            processor.thumbnail(video, jpeg)
+            processor.thumbnail(video, atSeconds, jpeg)
             val key = "thumbs/${job.userId}/${job.id.removePrefix("job_")}_$which"
             storage.upload(key, jpeg, "image/jpeg")
             projects.setThumbnail(job.userId, job.projectId, key)
@@ -169,30 +243,6 @@ class JobWorker(
             throw e
         } catch (e: Exception) {
             log.warn("Job {}: no thumbnail ({})", job.id, e.message)
-        }
-    }
-
-    /**
-     * Listens to the edited [video] and returns its captions. Like thumbnails, captions are a
-     * nice-to-have: if Whisper isn't set up or fails, the edit still finishes, without captions.
-     */
-    private suspend fun makeCaptions(job: EditJob, video: Path, folder: Path): Transcript? {
-        if (transcriber == null) {
-            log.warn("Job {}: captions were asked for, but Whisper isn't set up (see WHISPER_MODEL in server/README.md)", job.id)
-            return null
-        }
-        report(job, JobStage.Captions, 0.0)
-        return try {
-            val captionsDir = Files.createDirectories(folder.resolve("captions"))
-            transcriber.transcribe(video, captionsDir).also {
-                log.info("Job {}: {} caption line(s), language {}", job.id, it.segments.size, it.language)
-                report(job, JobStage.Captions, 1.0)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.warn("Job {}: no captions ({})", job.id, e.message)
-            null
         }
     }
 
@@ -213,10 +263,12 @@ class JobWorker(
 
     private fun ProcessingStep.toStage() = when (this) {
         ProcessingStep.Analysing -> JobStage.Analysing
-        ProcessingStep.FindingSilences -> JobStage.FindingSilences
-        ProcessingStep.Cutting -> JobStage.Cutting
+        ProcessingStep.Transcribing -> JobStage.Transcribing
+        ProcessingStep.Planning -> JobStage.Planning
         ProcessingStep.Rendering -> JobStage.Rendering
     }
+
+    private val analysisJson = Json { ignoreUnknownKeys = true }
 
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MILLIS)
 }

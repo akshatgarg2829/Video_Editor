@@ -1,0 +1,165 @@
+package com.clipforge.server.engine
+
+import com.clipforge.server.video.EditPlan
+import com.clipforge.server.video.Segment
+import com.clipforge.server.video.VideoProcessingException
+import com.clipforge.server.video.runProgram
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.nio.file.Path
+
+/**
+ * Measures a video, step 1 of the engine. One FFmpeg pass reads the whole file once and reports,
+ * every half second, how loud it is and how much the picture changes; at the same time it finds
+ * the quiet stretches. Then speech-to-text writes down every word with its timing.
+ *
+ * These signals are what the planner uses to tell a highlight (loud, busy, someone shouting
+ * "let's go") from dead time (quiet, still, nobody talking).
+ */
+class MediaAnalyzer(
+    private val ffmpeg: String = "ffmpeg",
+    private val ffprobe: String = "ffprobe",
+    /** Speech-to-text, or null when it isn't set up (then there are no words). */
+    private val speech: SpeechRecognizer? = null,
+) {
+    suspend fun analyze(
+        input: Path,
+        workDir: Path,
+        language: String?,
+        wantFillers: Boolean,
+        onProgress: suspend (ProcessingPart, Double) -> Unit,
+    ): Analysis {
+        val info = probe(input)
+        val signals = measureSignals(input, info) { onProgress(ProcessingPart.Signals, it) }
+        val transcript = if (speech != null && info.hasAudio) {
+            try {
+                speech.recognize(input, workDir, language, wantFillers) { onProgress(ProcessingPart.Speech, it) }
+            } catch (e: VideoProcessingException) {
+                // Speech-to-text is a bonus: the edit still works from sound and picture alone.
+                org.slf4j.LoggerFactory.getLogger(MediaAnalyzer::class.java).warn("No speech-to-text: {}", e.message)
+                SpeechResult(emptyList(), "und")
+            }
+        } else {
+            SpeechResult(emptyList(), "und")
+        }
+        onProgress(ProcessingPart.Speech, 1.0)
+        return Analysis(
+            info = info,
+            loudness = signals.loudness,
+            motion = signals.motion,
+            silences = signals.silences,
+            sceneCuts = signals.sceneCuts,
+            words = transcript.words,
+            language = transcript.language,
+        )
+    }
+
+    /** `ffprobe` answers in JSON: the duration, and each stream's type and size. */
+    suspend fun probe(file: Path): VideoInfo {
+        val output = StringBuilder()
+        runProgram(
+            listOf(ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height:stream_side_data=rotation", "-of", "json", file.toString()),
+            missingMessage = MISSING_FFMPEG,
+            failedMessage = "This file doesn't look like a video we can read.",
+        ) { output.appendLine(it) }
+        return parseProbe(output.toString())
+    }
+
+    private data class Signals(val loudness: Timeline, val motion: Timeline, val silences: List<Segment>, val sceneCuts: List<Double>)
+
+    private suspend fun measureSignals(input: Path, info: VideoInfo, onProgress: suspend (Double) -> Unit): Signals {
+        val step = STEP_SECONDS
+        val audio = "[0:a]silencedetect=noise=${EditPlan.SILENCE_THRESHOLD_DB}dB:d=${EditPlan.MIN_SILENCE_SECONDS}," +
+            "aresample=16000,asetnsamples=n=${(16000 * step).toInt()}:p=0," +
+            "astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level[a]"
+        val video = "[0:v]fps=${(1 / step).toInt()},scale=96:-2,select='gte(scene\\,0)',metadata=mode=print:key=lavfi.scene_score[v]"
+        val graph = if (info.hasAudio) "$audio;$video" else video
+        val command = buildList {
+            addAll(listOf(ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", input.toString(), "-filter_complex", graph))
+            if (info.hasAudio) addAll(listOf("-map", "[a]", "-f", "null", "-"))
+            addAll(listOf("-map", "[v]", "-f", "null", "-", "-progress", "pipe:1"))
+        }
+        val lines = ArrayList<String>()
+        runProgram(command, missingMessage = MISSING_FFMPEG, failedMessage = "Couldn't analyse this video.") { line ->
+            if (line.startsWith("out_time_us=")) {
+                line.substringAfter('=').toLongOrNull()?.takeIf { it >= 0 }?.let { onProgress(it / 1_000_000.0 / info.duration) }
+            } else if ("lavfi." in line || "pts_time" in line || "silence_" in line) {
+                lines += line
+            }
+        }
+        val parsed = parseSignals(lines, info.duration, step)
+        return Signals(parsed.first, parsed.second, EditPlan.parseSilences(lines.joinToString("\n"), info.duration), sceneCutsFrom(parsed.second))
+    }
+
+    companion object {
+        const val STEP_SECONDS = 0.5
+        const val MISSING_FFMPEG = "The video tools (FFmpeg) aren't installed on the server."
+
+        /** A picture change bigger than this between half-second frames is a new scene. */
+        private const val SCENE_THRESHOLD = 0.3
+
+        fun parseProbe(json: String): VideoInfo {
+            val root = try {
+                Json.parseToJsonElement(json).jsonObject
+            } catch (e: Exception) {
+                throw VideoProcessingException("This file doesn't look like a video we can read.", e)
+            }
+            val duration = root["format"]?.jsonObject?.get("duration")?.jsonPrimitive?.doubleOrNull
+                ?: throw VideoProcessingException("Couldn't tell how long this video is.")
+            val streams = root["streams"]?.jsonArray.orEmpty().map { it.jsonObject }
+            val video = streams.firstOrNull { it["codec_type"]?.jsonPrimitive?.contentOrNull == "video" }
+                ?: throw VideoProcessingException("This file has no video in it.")
+            var width = video["width"]?.jsonPrimitive?.intOrNull ?: 1920
+            var height = video["height"]?.jsonPrimitive?.intOrNull ?: 1080
+            // Phones store portrait video as landscape plus "rotate 90°"; FFmpeg turns it upright.
+            val rotation = video["side_data_list"]?.jsonArray.orEmpty()
+                .firstNotNullOfOrNull { it.jsonObject["rotation"]?.jsonPrimitive?.intOrNull } ?: 0
+            if (rotation % 180 != 0) width = height.also { height = width }
+            val hasAudio = streams.any { it["codec_type"]?.jsonPrimitive?.contentOrNull == "audio" }
+            return VideoInfo(duration, width, height, hasAudio)
+        }
+
+        /**
+         * Reads the printed measurements. Audio and video lines come from two different filters
+         * (`ametadata` and `metadata`), each value following its own "pts_time" line.
+         * Returns (loudness in dB, motion 0–1), one value per [step].
+         */
+        fun parseSignals(lines: List<String>, duration: Double, step: Double): Pair<Timeline, Timeline> {
+            val count = (duration / step).toInt() + 1
+            val loud = DoubleArray(count) { -60.0 }
+            val motion = DoubleArray(count)
+            var audioTime = 0.0
+            var videoTime = 0.0
+            for (line in lines) {
+                val isAudio = "Parsed_ametadata" in line
+                val time = Regex("pts_time:([0-9.]+)").find(line)?.groupValues?.get(1)?.toDoubleOrNull()
+                if (time != null) {
+                    if (isAudio) audioTime = time else videoTime = time
+                    continue
+                }
+                if ("RMS_level=" in line) {
+                    val value = line.substringAfter("RMS_level=").trim()
+                    val db = if (value.startsWith("-inf")) -90.0 else value.toDoubleOrNull() ?: continue
+                    val i = (audioTime / step).toInt()
+                    if (i in 0 until count) loud[i] = db.coerceIn(-90.0, 0.0)
+                } else if ("scene_score=" in line) {
+                    val i = (videoTime / step).toInt()
+                    val v = line.substringAfter("scene_score=").trim().toDoubleOrNull() ?: continue
+                    if (i in 0 until count) motion[i] = v.coerceIn(0.0, 1.0)
+                }
+            }
+            return Timeline(step, loud.toList()) to Timeline(step, motion.toList())
+        }
+
+        fun sceneCutsFrom(motion: Timeline): List<Double> =
+            motion.values.mapIndexedNotNull { i, v -> if (i > 0 && v >= SCENE_THRESHOLD) i * motion.step else null }
+    }
+}
+
+/** The parts of analysis, for progress. */
+enum class ProcessingPart { Signals, Speech }

@@ -24,10 +24,12 @@ internal suspend fun runProgram(
     command: List<String>,
     missingMessage: String,
     failedMessage: String,
+    /** Folder the program runs in (relative file names are found there); null: the server's own. */
+    directory: java.nio.file.Path? = null,
     onLine: suspend (String) -> Unit = {},
 ) = withContext(Dispatchers.IO) {
     val process = try {
-        ProcessBuilder(command).redirectErrorStream(true).start()
+        ProcessBuilder(command).redirectErrorStream(true).apply { if (directory != null) directory(directory.toFile()) }.start()
     } catch (e: IOException) {
         throw VideoProcessingException(missingMessage, e)
     }

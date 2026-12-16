@@ -24,6 +24,8 @@ data class Media(
     val status: MediaStatus,
     val createdAt: Instant,
     val uploadedAt: Instant?,
+    /** Captions are drawn into the picture (an AI edit with burned-in captions). */
+    val burnedCaptions: Boolean = false,
 )
 
 /** Body of `POST /api/v1/uploads`: what the app is about to upload. */
