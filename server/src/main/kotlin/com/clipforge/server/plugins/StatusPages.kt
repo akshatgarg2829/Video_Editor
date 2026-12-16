@@ -7,7 +7,13 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
 import io.ktor.server.response.respond
+import io.ktor.util.cio.ChannelIOException
+import io.ktor.utils.io.ClosedByteChannelException
+import java.io.IOException
+import java.nio.channels.ClosedChannelException
 
 /**
  * Turns errors into the same JSON shape everywhere, so the app only has to parse one
@@ -23,6 +29,15 @@ fun Application.configureStatusPages() {
             )
         }
         exception<Throwable> { call, cause ->
+            if (cause.isClientGone()) {
+                // The phone closed the connection while we were still sending, e.g. the video
+                // player jumped to another moment or the user left the screen. Normal, not an
+                // error, and there's no one left to send an answer to.
+                call.application.environment.log.info(
+                    "Client closed the connection during {} {}", call.request.httpMethod.value, call.request.path(),
+                )
+                return@exception
+            }
             call.application.environment.log.error("Unhandled error", cause)
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -40,3 +55,19 @@ fun Application.configureStatusPages() {
         // (like "this project doesn't exist").
     }
 }
+
+/**
+ * True when [this] (or anything that caused it) means the other side hung up mid-answer:
+ * Ktor's "Cannot write to channel", or the operating system's "Broken pipe" / "Connection reset"
+ * (on Windows: "An established connection was aborted by the software in your host machine").
+ */
+internal fun Throwable.isClientGone(): Boolean =
+    generateSequence(this) { it.cause }.take(10).any { e ->
+        e is ChannelIOException ||
+            e is ClosedByteChannelException ||
+            e is ClosedChannelException ||
+            (e is IOException && e.message.orEmpty().let { m ->
+                listOf("broken pipe", "connection reset", "connection was aborted", "connection abort")
+                    .any { it in m.lowercase() }
+            })
+    }
