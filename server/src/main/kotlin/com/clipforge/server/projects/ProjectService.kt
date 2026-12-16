@@ -69,11 +69,21 @@ class ProjectService(
         }
         if (errors.isNotEmpty()) return ProjectResult.InvalidInput(errors)
 
+        request.folder?.let { if (it.trim().length > 60) return ProjectResult.InvalidInput(mapOf("folder" to "Folder names are at most 60 characters.")) }
+        request.publishTitle?.let { if (it.length > 200) return ProjectResult.InvalidInput(mapOf("publishTitle" to "Keep the title under 100 characters for YouTube.")) }
+        request.publishDescription?.let { if (it.length > 5000) return ProjectResult.InvalidInput(mapOf("publishDescription" to "Keep the description under 5000 characters.")) }
+        val tags = request.publishTags?.map { it.trim().removePrefix("#") }?.filter { it.isNotEmpty() }?.distinct()?.joinToString(",")
+        if (tags != null && tags.length > 500) return ProjectResult.InvalidInput(mapOf("publishTags" to "Use fewer tags (500 characters at most)."))
+
         val current = projects.find(userId, id) ?: return ProjectResult.NotFound
         val changed = current.copy(
             title = title ?: current.title,
             status = request.status ?: current.status,
             durationSeconds = request.durationSeconds ?: current.durationSeconds,
+            folder = request.folder?.trim()?.let { it.ifEmpty { null } } ?: current.folder,
+            publishTitle = request.publishTitle?.trim() ?: current.publishTitle,
+            publishDescription = request.publishDescription ?: current.publishDescription,
+            publishTags = tags ?: current.publishTags,
             updatedAt = now(),
         )
         if (!projects.update(changed)) return ProjectResult.NotFound // deleted in the meantime

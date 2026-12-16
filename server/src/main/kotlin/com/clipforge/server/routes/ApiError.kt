@@ -35,5 +35,9 @@ object ErrorCodes {
     const val NO_CAPTIONS = "NO_CAPTIONS"
     const val NO_EDIT = "NO_EDIT"
     const val WRONG_PASSWORD = "WRONG_PASSWORD"
+    const val QUOTA_EXCEEDED = "QUOTA_EXCEEDED"
+    const val PLAN_REQUIRED = "PLAN_REQUIRED"
+    const val NOT_CONFIGURED = "NOT_CONFIGURED"
+    const val INVALID_PURCHASE = "INVALID_PURCHASE"
     const val INTERNAL = "INTERNAL_ERROR"
 }

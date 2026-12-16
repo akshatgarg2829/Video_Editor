@@ -1,5 +1,9 @@
 package com.clipforge.server.jobs
 
+import com.clipforge.server.account.UsageMeter
+import com.clipforge.server.account.UserSettings
+import com.clipforge.server.engine.EditTimeline
+
 import com.clipforge.server.engine.CaptionStyle
 import com.clipforge.server.engine.EditSummary
 import com.clipforge.server.engine.OutputQuality
@@ -20,6 +24,28 @@ sealed interface CreateJobResult {
     data object MediaNotFound : CreateJobResult
     /** The video hasn't finished uploading. */
     data object MediaNotReady : CreateJobResult
+    /** This month's AI minutes are used up. */
+    data class QuotaExceeded(val minutesLeft: Int) : CreateJobResult
+    /** That export quality needs Pro. */
+    data object PlanRequired : CreateJobResult
+}
+
+/** Reply to `GET /api/v1/jobs/estimate`: what an edit will cost and roughly how long it takes. */
+@kotlinx.serialization.Serializable
+data class EstimateDto(
+    val footageSeconds: Int,
+    /** AI minutes it uses from the plan (0 for footage already edited this month). */
+    val minutes: Int,
+    val minutesLeft: Int,
+    val fits: Boolean,
+    /** Rough processing time on this server. */
+    val estimatedSeconds: Int,
+)
+
+/** The edit version the project shows: the one the user picked, else the newest finished edit. */
+suspend fun JobRepository.currentEdit(projects: ProjectRepository, userId: String, projectId: String): EditJob? {
+    val chosen = projects.find(userId, projectId)?.currentJobId?.let { find(userId, it) }
+    return chosen?.takeIf { it.status == JobStatus.Done && it.kind == JobKind.Edit } ?: latestDone(userId, projectId)
 }
 
 /**
@@ -33,6 +59,12 @@ class JobService(
     private val clock: Clock,
     /** Called after a job is queued, so the worker starts straight away instead of at its next check. */
     private val onQueued: () -> Unit = {},
+    /** Plan limits; null (tests) means no limits. */
+    private val usage: UsageMeter? = null,
+    /** The user's settings (default caption language); null in tests. */
+    private val settings: (suspend (String) -> UserSettings?) = { null },
+    /** Stops a job the worker is running right now; true if it was. */
+    private val stopRunning: (String) -> Boolean = { false },
 ) {
     suspend fun create(userId: String, request: CreateJobRequest): CreateJobResult {
         val errors = buildMap {
@@ -41,10 +73,23 @@ class JobService(
         }
         if (errors.isNotEmpty()) return CreateJobResult.InvalidInput(errors)
 
+        if (request.extraMediaIds.size > MAX_EXTRA_CLIPS) return CreateJobResult.InvalidInput(mapOf("extraMediaIds" to "Join at most ${MAX_EXTRA_CLIPS + 1} clips in one project."))
+
         // Both must belong to this user: someone else's ids look exactly like "not found".
         val project = projects.find(userId, request.projectId) ?: return CreateJobResult.ProjectNotFound
         val footage = media.find(userId, request.mediaId) ?: return CreateJobResult.MediaNotFound
         if (footage.status != MediaStatus.Ready) return CreateJobResult.MediaNotReady
+        var totalSeconds = footage.durationSeconds
+        for (id in request.extraMediaIds) {
+            val more = media.find(userId, id) ?: return CreateJobResult.MediaNotFound
+            if (more.status != MediaStatus.Ready) return CreateJobResult.MediaNotReady
+            totalSeconds += more.durationSeconds
+        }
+        if (usage != null && !usage.allows(userId, footage.id, totalSeconds)) {
+            return CreateJobResult.QuotaExceeded((usage.plan(userId).monthlyMinutes - usage.minutesUsed(userId)).coerceAtLeast(0))
+        }
+        val language = request.language?.lowercase()?.takeIf { it == "auto" || Regex("[a-z]{2}").matches(it) }
+            ?: settings(userId)?.captionLanguage ?: "auto"
 
         val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
         val job = jobs.create(
@@ -73,6 +118,8 @@ class JobService(
                     music = request.music,
                     colorGrade = request.colorGrade,
                     cleanAudio = request.cleanAudio,
+                    extraMediaIds = request.extraMediaIds,
+                    language = language,
                 ),
             ),
         )
@@ -86,7 +133,7 @@ class JobService(
      * in the Editor, e.g. `music=true`). The footage's analysis is reused, so it's quick.
      */
     suspend fun reEdit(userId: String, projectId: String, changes: Map<String, String>): CreateJobResult {
-        val last = jobs.latestDone(userId, projectId) ?: return CreateJobResult.ProjectNotFound
+        val last = jobs.currentEdit(projects, userId, projectId) ?: return CreateJobResult.ProjectNotFound
         val o = last.options
         fun bool(key: String, current: Boolean) = changes[key]?.toBooleanStrictOrNull() ?: current
         val request = CreateJobRequest(
@@ -104,8 +151,74 @@ class JobService(
             music = bool("music", o.music),
             colorGrade = bool("colorGrade", o.colorGrade),
             cleanAudio = bool("cleanAudio", o.cleanAudio),
+            extraMediaIds = o.extraMediaIds,
+            language = o.language,
         )
         return create(userId, request)
+    }
+
+    /**
+     * Renders an edit the user made by hand in the Editor: their clips, speeds, captions, text and
+     * music, with the look of the version they started from. The analysis is reused, so it's quick.
+     */
+    suspend fun manual(userId: String, projectId: String, timeline: EditTimeline): CreateJobResult {
+        val base = jobs.currentEdit(projects, userId, projectId) ?: return CreateJobResult.ProjectNotFound
+        val sourceSeconds = (listOf(base.mediaId) + base.options.extraMediaIds).sumOf { media.find(userId, it)?.durationSeconds ?: 0 }
+        val problems = timeline.problems(sourceSeconds.toDouble())
+        if (problems.isNotEmpty()) return CreateJobResult.InvalidInput(mapOf("timeline" to problems.first()))
+        val project = projects.find(userId, projectId) ?: return CreateJobResult.ProjectNotFound
+        val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        val job = jobs.create(
+            base.copy(
+                id = "job_" + UUID.randomUUID().toString().replace("-", ""),
+                status = JobStatus.Queued,
+                stage = JobStage.Queued,
+                progress = 0,
+                error = null,
+                outputMediaId = null,
+                createdAt = now,
+                updatedAt = now,
+                kind = JobKind.Edit,
+                summary = null,
+                startedAt = null,
+                finishedAt = null,
+                manual = timeline,
+                options = base.options.copy(quality = OutputQuality.FullHD, fps = 30),
+            ),
+        )
+        projects.update(project.copy(status = ProjectStatus.Editing, updatedAt = now))
+        onQueued()
+        return CreateJobResult.Success(job.toDto())
+    }
+
+    /** Stops a queued or running job. The project goes back to its last finished edit (or draft). */
+    suspend fun cancel(userId: String, jobId: String): Boolean {
+        val job = jobs.find(userId, jobId) ?: return false
+        if (job.status != JobStatus.Queued && job.status != JobStatus.Running) return false
+        val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        if (!jobs.markCancelled(job.id, now)) return false
+        stopRunning(job.id)
+        if (job.kind == JobKind.Edit) {
+            projects.find(userId, job.projectId)?.let {
+                val hasEdit = jobs.currentEdit(projects, userId, job.projectId) != null
+                projects.update(it.copy(status = if (hasEdit) ProjectStatus.Ready else ProjectStatus.Draft, updatedAt = now))
+            }
+        }
+        return true
+    }
+
+    /** What editing these clips will cost in AI minutes and about how long it takes. */
+    suspend fun estimate(userId: String, mediaIds: List<String>, captions: Boolean): EstimateDto? {
+        if (mediaIds.isEmpty() || mediaIds.size > MAX_EXTRA_CLIPS + 1) return null
+        val files = mediaIds.map { media.find(userId, it) ?: return null }
+        val seconds = files.sumOf { it.durationSeconds }
+        val used = usage?.minutesUsed(userId) ?: 0
+        val total = usage?.plan(userId)?.monthlyMinutes
+        val minutes = if (usage != null && usage.counted(userId, files.first().id)) 0 else kotlin.math.ceil(seconds / 60.0).toInt()
+        val left = if (total == null) 9999 else (total - used).coerceAtLeast(0)
+        // Analysing ~0.12 s per second of footage, speech-to-text ~0.35, rendering ~0.45 (a modest server).
+        val work = 8 + seconds * (0.12 + (if (captions) 0.35 else 0.08) + 0.45)
+        return EstimateDto(seconds, minutes, left, minutes <= left, work.toInt())
     }
 
     /**
@@ -113,8 +226,9 @@ class JobService(
      * out (the engine is deterministic and reuses the analysis), only sharper or smoother.
      */
     suspend fun export(userId: String, projectId: String, quality: OutputQuality, fps: Int): CreateJobResult {
-        val last = jobs.latestDone(userId, projectId) ?: return CreateJobResult.ProjectNotFound
+        val last = jobs.currentEdit(projects, userId, projectId) ?: return CreateJobResult.ProjectNotFound
         if (fps != 30 && fps != 60) return CreateJobResult.InvalidInput(mapOf("fps" to "Pick 30 or 60 frames per second."))
+        if (usage != null && quality.shortSide > usage.plan(userId).maxQuality.shortSide) return CreateJobResult.PlanRequired
         val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
         val job = jobs.create(
             last.copy(
@@ -128,7 +242,9 @@ class JobService(
                 updatedAt = now,
                 kind = JobKind.Export,
                 options = last.options.copy(quality = quality, fps = fps),
-                summary = null,
+                summary = last.summary, // the export keeps the version's title and tags
+                startedAt = null,
+                finishedAt = null,
             ),
         )
         onQueued()
@@ -136,7 +252,7 @@ class JobService(
     }
 
     /** The suggestions and summary of a project's latest finished edit. */
-    suspend fun latestSummary(userId: String, projectId: String): EditSummary? = jobs.latestDone(userId, projectId)?.summary
+    suspend fun latestSummary(userId: String, projectId: String): EditSummary? = jobs.currentEdit(projects, userId, projectId)?.summary
 
     suspend fun get(userId: String, id: String): JobDto? {
         val job = jobs.find(userId, id) ?: return null
@@ -147,5 +263,6 @@ class JobService(
     companion object {
         const val MAX_BRIEF_LENGTH = 2000
         const val MAX_SECONDS = 43_200
+        const val MAX_EXTRA_CLIPS = 8
     }
 }

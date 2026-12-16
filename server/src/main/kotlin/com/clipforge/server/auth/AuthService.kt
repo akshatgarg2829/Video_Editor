@@ -91,6 +91,37 @@ class AuthService(
         return RegisterResult.Success(signedInResponse(user, refreshTokens.issueNew(user.id)))
     }
 
+    // ---------------------------------------------------------------- Google
+
+    /**
+     * Signs in with a Google account Google has already vouched for. The same Google account
+     * always finds the same user; an existing account with the same (verified) email is linked;
+     * otherwise a new account is made, with a random password nobody knows ("forgot password"
+     * can set a real one later).
+     */
+    suspend fun signInWithGoogle(identity: com.clipforge.server.account.GoogleIdentity, profiles: com.clipforge.server.account.ProfileRepository): LoginResult {
+        val linked = profiles.findByGoogleSub(identity.sub)?.let { users.findById(it) }
+        val user = linked ?: run {
+            if (!identity.emailVerified) return LoginResult.InvalidCredentials
+            val existing = users.findByEmail(identity.email)
+            val user = existing ?: try {
+                users.create(
+                    User(
+                        id = newUserId(),
+                        name = (identity.name?.trim()?.takeIf { it.isNotEmpty() } ?: identity.email.substringBefore('@')).take(MAX_NAME_LENGTH),
+                        email = identity.email,
+                        passwordHash = passwordHasher.hash(UUID.randomUUID().toString() + UUID.randomUUID()),
+                    ),
+                )
+            } catch (e: EmailAlreadyRegisteredException) {
+                users.findByEmail(identity.email) ?: return LoginResult.InvalidCredentials
+            }
+            profiles.linkGoogle(user.id, identity.sub)
+            user
+        }
+        return LoginResult.Success(signedInResponse(user, refreshTokens.issueNew(user.id)))
+    }
+
     // ---------------------------------------------------------------- Refresh and logout
 
     /**

@@ -29,7 +29,7 @@ import io.ktor.server.routing.route
  * JSON request -> service call -> HTTP status + JSON response.
  * The actual rules live in [AuthService].
  */
-fun Route.authRoutes(authService: AuthService) {
+fun Route.authRoutes(authService: AuthService, afterSignUp: suspend (userId: String) -> Unit = {}) {
     route("/auth") {
         rateLimit(LoginRateLimit) {
             // POST /api/v1/auth/login
@@ -99,8 +99,10 @@ fun Route.authRoutes(authService: AuthService) {
 
                 when (val result = authService.register(request)) {
                     // 201 Created: the standard answer when something new was made.
-                    is RegisterResult.Success ->
+                    is RegisterResult.Success -> {
                         call.respond(HttpStatusCode.Created, result.response)
+                        afterSignUp(result.response.user.id)
+                    }
 
                     is RegisterResult.InvalidInput ->
                         call.respondValidationError(result.fieldErrors)

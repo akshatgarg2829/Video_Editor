@@ -50,6 +50,14 @@ data class Project(
     val updatedAt: Instant,
     /** Where the project's thumbnail JPEG is in file storage; null until one is made. */
     val thumbnailKey: String? = null,
+    /** The folder it's filed in on the Projects screen; null for none. */
+    val folder: String? = null,
+    /** The edit version shown, played and exported; null means the newest. */
+    val currentJobId: String? = null,
+    val publishTitle: String? = null,
+    val publishDescription: String? = null,
+    /** Tags to post with, comma-separated. */
+    val publishTags: String? = null,
 )
 
 // ---------------------------------------------------------------------------
@@ -77,6 +85,11 @@ data class UpdateProjectRequest(
     val title: String? = null,
     val status: ProjectStatus? = null,
     val durationSeconds: Int? = null,
+    /** A folder name; "" takes it out of its folder. */
+    val folder: String? = null,
+    val publishTitle: String? = null,
+    val publishDescription: String? = null,
+    val publishTags: List<String>? = null,
 )
 
 /** One project as the app sees it. Times are ISO-8601 text, e.g. "2026-12-15T13:30:00Z". */
@@ -93,6 +106,11 @@ data class ProjectDto(
     val updatedAt: String,
     /** A link to a small JPEG of the video (works for at least an hour), or null if there's none yet. */
     val thumbnailUrl: String? = null,
+    val folder: String? = null,
+    /** What to post with: set by the user on the Export screen, else null (the AI's summary is used). */
+    val publishTitle: String? = null,
+    val publishDescription: String? = null,
+    val publishTags: List<String>? = null,
 )
 
 /**
@@ -115,4 +133,8 @@ fun Project.toDto(thumbnailUrl: String? = null) = ProjectDto(
     createdAt = createdAt.toString(),
     updatedAt = updatedAt.toString(),
     thumbnailUrl = thumbnailUrl,
+    folder = folder,
+    publishTitle = publishTitle,
+    publishDescription = publishDescription,
+    publishTags = publishTags?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() },
 )

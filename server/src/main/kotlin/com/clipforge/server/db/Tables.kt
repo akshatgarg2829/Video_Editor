@@ -16,6 +16,12 @@ object UsersTable : Table("users") {
     val email = varchar("email", 254)
     val passwordHash = varchar("password_hash", 100)
     val createdAt = timestampWithTimeZone("created_at")
+    val emailVerified = bool("email_verified").default(false) // added by V9
+    val avatarKey = varchar("avatar_key", 200).nullable()
+    val plan = varchar("plan", 20).default("free")
+    val planExpiresAt = timestampWithTimeZone("plan_expires_at").nullable()
+    val googleSub = varchar("google_sub", 64).nullable()
+    val settings = varchar("settings", 2000).default("")
 
     override val primaryKey = PrimaryKey(id)
 }
@@ -46,6 +52,11 @@ object ProjectsTable : Table("projects") {
     val createdAt = timestampWithTimeZone("created_at")
     val updatedAt = timestampWithTimeZone("updated_at")
     val thumbnailKey = varchar("thumbnail_key", 200).nullable() // added by V6
+    val folder = varchar("folder", 60).nullable()                // added by V9
+    val currentJobId = varchar("current_job_id", 40).nullable()
+    val publishTitle = varchar("publish_title", 200).nullable()
+    val publishDescription = varchar("publish_description", 5000).nullable()
+    val publishTags = varchar("publish_tags", 500).nullable()
 
     override val primaryKey = PrimaryKey(id)
 }
@@ -91,6 +102,7 @@ object EditJobsTable : Table("edit_jobs") {
     val options = varchar("options", 500)
     val kind = varchar("kind", 20)
     val summary = text("summary").nullable()
+    val manual = text("manual").nullable() // added by V9
 
     override val primaryKey = PrimaryKey(id)
 }
@@ -138,7 +150,19 @@ object PasswordResetsTable : Table("password_resets") {
     val attempts = integer("attempts")
     val expiresAt = timestampWithTimeZone("expires_at")
     val usedAt = timestampWithTimeZone("used_at").nullable()
+    val purpose = varchar("purpose", 20).default("reset") // added by V9: "reset" or "verify"
     val createdAt = timestampWithTimeZone("created_at")
 
     override val primaryKey = PrimaryKey(id)
+}
+
+/** Google Play subscriptions (V9). */
+object PurchasesTable : Table("purchases") {
+    val purchaseToken = varchar("purchase_token", 500)
+    val userId = varchar("user_id", 40)
+    val productId = varchar("product_id", 100)
+    val expiresAt = timestampWithTimeZone("expires_at")
+    val createdAt = timestampWithTimeZone("created_at")
+
+    override val primaryKey = PrimaryKey(purchaseToken)
 }

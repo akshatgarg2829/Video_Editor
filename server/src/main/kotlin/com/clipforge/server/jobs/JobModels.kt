@@ -3,6 +3,7 @@ package com.clipforge.server.jobs
 import com.clipforge.server.engine.CaptionStyle
 import com.clipforge.server.engine.EditRequest
 import com.clipforge.server.engine.EditSummary
+import com.clipforge.server.engine.EditTimeline
 import com.clipforge.server.engine.OutputQuality
 import com.clipforge.server.projects.AspectRatio
 import com.clipforge.server.projects.ProjectType
@@ -17,6 +18,8 @@ enum class JobStatus(val dbValue: String) {
     @SerialName("running") Running("running"),
     @SerialName("done") Done("done"),
     @SerialName("failed") Failed("failed"),
+    /** Stopped by the user before it finished. */
+    @SerialName("cancelled") Cancelled("cancelled"),
 }
 
 /** An AI edit, or an export (the same edit rendered again in another size or frame rate). */
@@ -74,10 +77,15 @@ data class JobOptions(
     val cleanAudio: Boolean = true,
     val quality: OutputQuality = OutputQuality.FullHD,
     val fps: Int = 30,
+    /** More clips joined after the main one, in order (several clips in one project). */
+    val extraMediaIds: List<String> = emptyList(),
+    /** Speech-to-text language: "auto" or a code like "en", "hi". */
+    val language: String = "auto",
 ) {
     fun encode(): String = listOf(
         "fillers=$removeFillers", "captionStyle=${captionStyle.dbValue}", "hypeFx=$hypeFx", "music=$music",
         "colorGrade=$colorGrade", "cleanAudio=$cleanAudio", "quality=${quality.dbValue}", "fps=$fps",
+        "more=${extraMediaIds.joinToString(",")}", "lang=$language",
     ).joinToString(";")
 
     companion object {
@@ -93,6 +101,8 @@ data class JobOptions(
                 cleanAudio = map["cleanAudio"]?.toBooleanStrictOrNull() ?: d.cleanAudio,
                 quality = OutputQuality.fromDb(map["quality"]),
                 fps = map["fps"]?.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: d.fps,
+                extraMediaIds = map["more"]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
+                language = map["lang"]?.takeIf { it.isNotBlank() } ?: "auto",
             )
         }
     }
@@ -126,6 +136,8 @@ data class EditJob(
     val summary: EditSummary? = null,
     val startedAt: Instant? = null,
     val finishedAt: Instant? = null,
+    /** A hand-made edit from the Editor (null: the AI plans it). */
+    val manual: EditTimeline? = null,
 ) {
     fun toEditRequest() = EditRequest(
         type = type,
@@ -142,6 +154,8 @@ data class EditJob(
         cleanAudio = options.cleanAudio,
         quality = options.quality,
         fps = options.fps,
+        manual = manual,
+        language = options.language,
     )
 }
 
@@ -163,6 +177,10 @@ data class CreateJobRequest(
     val music: Boolean = false,
     val colorGrade: Boolean = true,
     val cleanAudio: Boolean = true,
+    /** More uploaded clips to join after [mediaId], in order. */
+    val extraMediaIds: List<String> = emptyList(),
+    /** Speech-to-text language; left out, the user's setting is used. */
+    val language: String? = null,
 )
 
 /** A job as the app sees it. */

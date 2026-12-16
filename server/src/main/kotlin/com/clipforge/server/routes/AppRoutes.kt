@@ -90,11 +90,11 @@ fun Route.appRoutes(
         }
         post("/projects/{id}/reedit") {
             val body = call.receive<ReEditRequest>()
-            call.respondJob(jobService.reEdit(call.userId(), call.parameters["id"]!!, body.changes))
+            call.respondCreateJob(jobService.reEdit(call.userId(), call.parameters["id"]!!, body.changes))
         }
         post("/projects/{id}/export") {
             val body = call.receive<ExportRequest>()
-            call.respondJob(jobService.export(call.userId(), call.parameters["id"]!!, body.quality, body.fps))
+            call.respondCreateJob(jobService.export(call.userId(), call.parameters["id"]!!, body.quality, body.fps))
         }
         get("/media/{id}/download") {
             when (val link = playbackService.download(call.userId(), call.parameters["id"]!!)) {
@@ -144,17 +144,6 @@ fun Route.appRoutes(
 }
 
 private fun ApplicationCall.userId(): String = principal<JWTPrincipal>()!!.subject!!
-
-private suspend fun ApplicationCall.respondJob(result: CreateJobResult) = when (result) {
-    is CreateJobResult.Success -> respond(HttpStatusCode.Created, result.job)
-    is CreateJobResult.InvalidInput -> respond(
-        HttpStatusCode.BadRequest,
-        ApiError(ErrorCodes.VALIDATION_FAILED, result.fieldErrors.values.first(), result.fieldErrors),
-    )
-    CreateJobResult.ProjectNotFound -> respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.NO_EDIT, "This project has no finished AI edit yet."))
-    CreateJobResult.MediaNotFound -> respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.MEDIA_NOT_FOUND, "This video doesn't exist."))
-    CreateJobResult.MediaNotReady -> respond(HttpStatusCode.Conflict, ApiError(ErrorCodes.MEDIA_NOT_READY, "The video hasn't finished uploading yet."))
-}
 
 private suspend fun ApplicationCall.respondAccountError(result: AccountResult<*>) = when (result) {
     is AccountResult.Invalid -> respond(

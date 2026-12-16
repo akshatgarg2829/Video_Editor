@@ -10,6 +10,7 @@ import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -30,21 +31,26 @@ fun Route.jobRoutes(jobService: JobService) {
         route("/jobs") {
             post {
                 val userId = call.principal<JWTPrincipal>()!!.subject!!
-                when (val result = jobService.create(userId, call.receive<CreateJobRequest>())) {
-                    is CreateJobResult.Success -> call.respond(HttpStatusCode.Created, result.job)
-                    is CreateJobResult.InvalidInput -> call.respond(
-                        HttpStatusCode.BadRequest,
-                        ApiError(ErrorCodes.VALIDATION_FAILED, result.fieldErrors.values.first(), result.fieldErrors),
-                    )
-                    CreateJobResult.ProjectNotFound -> call.respond(
-                        HttpStatusCode.NotFound, ApiError(ErrorCodes.PROJECT_NOT_FOUND, "This project doesn't exist."),
-                    )
-                    CreateJobResult.MediaNotFound -> call.respond(
-                        HttpStatusCode.NotFound, ApiError(ErrorCodes.MEDIA_NOT_FOUND, "This video doesn't exist."),
-                    )
-                    CreateJobResult.MediaNotReady -> call.respond(
-                        HttpStatusCode.Conflict, ApiError(ErrorCodes.MEDIA_NOT_READY, "The video hasn't finished uploading yet."),
-                    )
+                call.respondCreateJob(jobService.create(userId, call.receive<CreateJobRequest>()))
+            }
+
+            // What an edit of these clips costs in AI minutes, and about how long it takes.
+            get("/estimate") {
+                val userId = call.principal<JWTPrincipal>()!!.subject!!
+                val ids = call.request.queryParameters["mediaIds"].orEmpty().split(',').filter { it.isNotBlank() }
+                val captions = call.request.queryParameters["captions"]?.toBooleanStrictOrNull() ?: false
+                when (val estimate = jobService.estimate(userId, ids, captions)) {
+                    null -> call.respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.MEDIA_NOT_FOUND, "This video doesn't exist."))
+                    else -> call.respond(HttpStatusCode.OK, estimate)
+                }
+            }
+
+            post("/{id}/cancel") {
+                val userId = call.principal<JWTPrincipal>()!!.subject!!
+                if (jobService.cancel(userId, call.parameters["id"]!!)) {
+                    call.respond(HttpStatusCode.NoContent)
+                } else {
+                    call.respond(HttpStatusCode.Conflict, ApiError(ErrorCodes.JOB_NOT_FOUND, "This edit has already finished or doesn't exist."))
                 }
             }
 
@@ -57,4 +63,22 @@ fun Route.jobRoutes(jobService: JobService) {
             }
         }
     }
+}
+
+/** The answer to "start an edit" (new edit, re-edit, hand-made edit, export, other format). */
+suspend fun ApplicationCall.respondCreateJob(result: CreateJobResult) = when (result) {
+    is CreateJobResult.Success -> respond(HttpStatusCode.Created, result.job)
+    is CreateJobResult.InvalidInput -> respond(
+        HttpStatusCode.BadRequest,
+        ApiError(ErrorCodes.VALIDATION_FAILED, result.fieldErrors.values.first(), result.fieldErrors),
+    )
+    CreateJobResult.ProjectNotFound -> respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.PROJECT_NOT_FOUND, "This project doesn't exist or has no finished edit yet."))
+    CreateJobResult.MediaNotFound -> respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.MEDIA_NOT_FOUND, "This video doesn't exist."))
+    CreateJobResult.MediaNotReady -> respond(HttpStatusCode.Conflict, ApiError(ErrorCodes.MEDIA_NOT_READY, "The video hasn't finished uploading yet."))
+    // 402 Payment Required: the plan's limit, not a mistake in the request.
+    is CreateJobResult.QuotaExceeded -> respond(
+        HttpStatusCode.PaymentRequired,
+        ApiError(ErrorCodes.QUOTA_EXCEEDED, "You've used this month's AI minutes (${result.minutesLeft} left). Upgrade to Pro for more."),
+    )
+    CreateJobResult.PlanRequired -> respond(HttpStatusCode.PaymentRequired, ApiError(ErrorCodes.PLAN_REQUIRED, "4K export is part of Pro."))
 }

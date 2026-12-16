@@ -25,6 +25,9 @@ import com.clipforge.server.account.LogMailer
 import com.clipforge.server.account.SmtpMailer
 import com.clipforge.server.reports.ReportService
 import com.clipforge.server.routes.appRoutes
+import com.clipforge.server.routes.meRoutes
+import com.clipforge.server.routes.studioRoutes
+import kotlinx.coroutines.cancel
 import com.clipforge.server.video.VideoProcessor
 import com.clipforge.server.media.MediaService
 import com.clipforge.server.media.PlaybackService
@@ -74,6 +77,8 @@ fun Application.module(
     videoProcessor: VideoProcessor? = null,
     /** Tests pass a fake to read the emails; normally SMTP (or the log). */
     mailer: com.clipforge.server.account.Mailer? = null,
+    /** Tests pass a fake; normally Google's keys check the ID token (with GOOGLE_CLIENT_IDS). */
+    googleVerifier: com.clipforge.server.account.GoogleTokenVerifier? = null,
 ) {
     // 1. Plugins: cross-cutting behaviour that applies to every request.
     configureSerialization()
@@ -93,8 +98,10 @@ fun Application.module(
     val passwordHasher = BCryptPasswordHasher()
     val userRepository = DatabaseUserRepository(database)
     val projectRepository = DatabaseProjectRepository(database)
+    val profiles = com.clipforge.server.account.DatabaseProfileRepository(database)
     runBlocking {
         DemoUser.ensureExists(userRepository, passwordHasher)
+        profiles.setEmailVerified(DemoUser.ID, true)
         DemoProjects.ensureExist(projectRepository, clock)
     }
     val tokenService = JwtTokenService(config.jwt, clock)
@@ -150,16 +157,31 @@ fun Application.module(
         FfmpegRenderer(config.jobs.ffmpegPath),
         smartPlanner = claude,
     )
+    // Emails: codes and "your edit is ready" go by SMTP when SMTP_HOST is set, otherwise to the log.
+    val mail = mailer ?: config.smtp?.let { SmtpMailer(it) } ?: LogMailer()
+    log.info(if (config.smtp != null) "Email: SMTP via ${config.smtp.host}" else "Email: off (set SMTP_HOST); emails are written to the log")
+    val emailScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    monitor.subscribe(ApplicationStopped) { emailScope.cancel() }
+    // Tests (with their own mailer) send inline so they can read the email straight away.
+    val notifier = com.clipforge.server.notifications.Notifier(
+        notificationRepository, userRepository, profiles, mail, scope = if (mailer == null) emailScope else null,
+    )
     val worker = JobWorker(
         jobRepository, projectRepository, mediaRepository, storage, engine,
         clock, Path.of(config.jobs.workDir),
         captions = captionRepository,
-        notifications = notificationRepository,
+        notifications = notifier,
     )
     worker.start()
     // Stop the worker *before* the database closes (ApplicationStopPreparing comes first).
     monitor.subscribe(ApplicationStopPreparing) { worker.stop() }
-    val jobService = JobService(jobRepository, projectRepository, mediaRepository, clock, onQueued = worker::wakeUp)
+    val usageMeter = com.clipforge.server.account.UsageMeter(jobRepository, mediaRepository, profiles, clock)
+    val jobService = JobService(
+        jobRepository, projectRepository, mediaRepository, clock, onQueued = worker::wakeUp,
+        usage = usageMeter,
+        settings = { profiles.get(it)?.settings },
+        stopRunning = worker::cancel,
+    )
 
     val playbackService = PlaybackService(
         projectRepository, jobRepository, mediaRepository, storage, clock,
@@ -171,10 +193,38 @@ fun Application.module(
     // Accounts: forgot-password codes go by email when SMTP_HOST is set, otherwise to the log.
     val accountService = AccountService(
         userRepository, passwordHasher, DatabaseRefreshTokenRepository(database), mediaRepository, storage, database,
-        mailer ?: config.smtp?.let { SmtpMailer(it) } ?: LogMailer(), clock,
+        mail, clock, profiles,
     )
-    val reportService = ReportService(jobRepository, mediaRepository, clock)
-    configureRouting(authService, projectService, mediaService, playbackService, captionService, storage as? LocalFileStorage, jobService) {
+    val reportService = ReportService(jobRepository, mediaRepository, clock, usageMeter)
+    val meService = com.clipforge.server.account.MeService(
+        userRepository, profiles, mediaRepository, storage, usageMeter, clock, config.uploads.linkTtlSeconds,
+    )
+    // Google sign-in: only with GOOGLE_CLIENT_IDS. Purchases: a Play service account, or test mode.
+    val google = googleVerifier ?: config.account.googleClientIds.takeIf { it.isNotEmpty() }?.let { com.clipforge.server.account.JwksGoogleTokenVerifier(it) }
+    val purchaseVerifier = when {
+        config.account.playServiceAccountFile != null ->
+            com.clipforge.server.account.GooglePlayVerifier(config.account.playPackage, Path.of(config.account.playServiceAccountFile))
+        config.account.billingTestMode -> com.clipforge.server.account.TestPurchaseVerifier(clock).also {
+            log.warn("BILLING_TEST_MODE is on: purchase tokens starting with \"test-\" make an account Pro. Never use this for real users.")
+        }
+        else -> null
+    }
+    log.info("Google sign-in: {}. Purchases: {}", if (google != null) "on" else "off (set GOOGLE_CLIENT_IDS)", if (purchaseVerifier != null) "on" else "off")
+    val billingService = com.clipforge.server.account.BillingService(
+        purchaseVerifier, config.account.productIds, profiles, meService, database, clock,
+    )
+    val studioService = com.clipforge.server.studio.StudioService(
+        projectRepository, jobRepository, mediaRepository, storage, engine, jobService, clock,
+        linkTtlSeconds = config.uploads.linkTtlSeconds,
+        thumbnailLink = { key -> storage.presignDownload(key, "image/jpeg", clock.instant().plusSeconds(config.uploads.linkTtlSeconds)) },
+        workDir = Path.of(config.jobs.workDir),
+    )
+    configureRouting(
+        authService, projectService, mediaService, playbackService, captionService, storage as? LocalFileStorage, jobService,
+        afterSignUp = { userId -> accountService.sendVerification(userId) },
+    ) {
         appRoutes(jobService, playbackService, notificationRepository, reportService, accountService, clock)
+        studioRoutes(studioService, jobService)
+        meRoutes(authService, accountService, meService, profiles, billingService, google, config.account.googleClientIds.firstOrNull())
     }
 }

@@ -46,4 +46,20 @@ interface VideoProcessor {
 
     /** Saves the frame at [atSeconds] of [video] as a small JPEG (480 px wide) at [output]. */
     suspend fun thumbnail(video: Path, atSeconds: Double, output: Path)
+
+    /** Joins several clips, in order, into one video at [output] (several clips in one project). */
+    suspend fun join(inputs: List<Path>, output: Path) {
+        java.nio.file.Files.copy(inputs.first(), output, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    /** A strip of [frames] small pictures across [video] (the Editor's timeline), as one JPEG. False if not supported. */
+    suspend fun filmstrip(video: Path, durationSeconds: Double, frames: Int, output: Path): Boolean = false
+
+    /**
+     * A cover picture for YouTube/Instagram: the frame at [atSeconds] with [text] on it, [width]×[height].
+     * [look] is "bold", "clean" or "gaming".
+     */
+    suspend fun cover(video: Path, atSeconds: Double, text: String, look: String, width: Int, height: Int, workDir: Path, output: Path) {
+        thumbnail(video, atSeconds, output)
+    }
 }

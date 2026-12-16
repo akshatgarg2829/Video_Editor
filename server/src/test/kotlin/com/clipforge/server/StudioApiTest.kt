@@ -1,0 +1,452 @@
+package com.clipforge.server
+
+import com.clipforge.server.config.AccountConfig
+import com.clipforge.server.account.GoogleIdentity
+import com.clipforge.server.account.GoogleSignInRequest
+import com.clipforge.server.account.Mailer
+import com.clipforge.server.account.Plan
+import com.clipforge.server.account.ProfileDto
+import com.clipforge.server.account.UserSettings
+import com.clipforge.server.account.VerifyEmailRequest
+import com.clipforge.server.account.VerifyPurchaseRequest
+import com.clipforge.server.auth.LoginResponse
+import com.clipforge.server.auth.RegisterRequest
+import com.clipforge.server.config.AppConfig
+import com.clipforge.server.config.JobConfig
+import com.clipforge.server.config.JwtConfig
+import com.clipforge.server.config.RateLimitConfig
+import com.clipforge.server.config.StorageConfig
+import com.clipforge.server.config.UploadConfig
+import com.clipforge.server.db.TestDatabase
+import com.clipforge.server.engine.Analysis
+import com.clipforge.server.engine.CaptionLine
+import com.clipforge.server.engine.EditRequest
+import com.clipforge.server.engine.EditSummary
+import com.clipforge.server.engine.EditTimeline
+import com.clipforge.server.engine.MusicChoice
+import com.clipforge.server.engine.OverlayPreset
+import com.clipforge.server.engine.TextOverlay
+import com.clipforge.server.engine.Timeline
+import com.clipforge.server.engine.TimelineClip
+import com.clipforge.server.engine.VideoInfo
+import com.clipforge.server.engine.Word
+import com.clipforge.server.jobs.CreateJobRequest
+import com.clipforge.server.jobs.EstimateDto
+import com.clipforge.server.jobs.JobDto
+import com.clipforge.server.jobs.JobStatus
+import com.clipforge.server.media.CreateUploadRequest
+import com.clipforge.server.media.CreateUploadResponse
+import com.clipforge.server.media.DownloadDto
+import com.clipforge.server.notifications.NotificationListDto
+import com.clipforge.server.projects.AspectRatio
+import com.clipforge.server.projects.CreateProjectRequest
+import com.clipforge.server.projects.ProjectDto
+import com.clipforge.server.projects.ProjectListResponse
+import com.clipforge.server.projects.ProjectType
+import com.clipforge.server.projects.UpdateProjectRequest
+import com.clipforge.server.routes.AuthConfigDto
+import com.clipforge.server.studio.CoverRequest
+import com.clipforge.server.studio.DeleteProjectsRequest
+import com.clipforge.server.studio.DeletedDto
+import com.clipforge.server.studio.TimelineDto
+import com.clipforge.server.studio.VariantDto
+import com.clipforge.server.studio.VariantRequest
+import com.clipforge.server.studio.VersionListDto
+import com.clipforge.server.video.ProcessedVideo
+import com.clipforge.server.video.ProcessingStep
+import com.clipforge.server.video.VideoProcessor
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** API tests for email notifications, the Editor's timeline and hand-made edits, project tools and account extras. */
+class StudioApiTest {
+
+    private class FakeEngine : VideoProcessor {
+        val requests = mutableListOf<EditRequest>()
+        val joined = mutableListOf<Int>()
+        /** When set, edits wait for it (to test cancelling a running edit). */
+        var gate: CompletableDeferred<Unit>? = null
+
+        override suspend fun process(
+            input: Path, output: Path, request: EditRequest, workDir: Path, cached: Analysis?,
+            onProgress: suspend (ProcessingStep, Double) -> Unit,
+        ): ProcessedVideo {
+            requests += request
+            gate?.await()
+            Files.write(output, ByteArray(40))
+            val timeline = request.manual ?: EditTimeline(listOf(TimelineClip(2.0, 10.0), TimelineClip(20.0, 32.0, zoom = 1.2)))
+            return ProcessedVideo(
+                durationSeconds = timeline.outputSeconds.toInt(), sizeBytes = 40,
+                summary = EditSummary(
+                    title = request.base?.title ?: "Best moments", tags = listOf("gaming"),
+                    actions = listOf(if (request.manual != null) "Edited by hand" else "Cut 0:40"),
+                    sourceSeconds = 60.0, outputSeconds = timeline.outputSeconds,
+                    planner = if (request.manual != null) "manual" else "local",
+                    timeline = timeline,
+                ),
+                analysis = Analysis(
+                    VideoInfo(60.0, 1920, 1080, true), Timeline(0.5, List(120) { -30.0 + (it % 10) }), Timeline.Empty, emptyList(), emptyList(),
+                    listOf(Word(3.0, 3.4, "what"), Word(3.4, 3.9, "a"), Word(3.9, 4.6, "shot.")), "en",
+                ),
+            )
+        }
+
+        override suspend fun thumbnail(video: Path, atSeconds: Double, output: Path) {
+            Files.write(output, byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1))
+        }
+
+        override suspend fun join(inputs: List<Path>, output: Path) {
+            joined += inputs.size
+            Files.write(output, ByteArray(20))
+        }
+
+        override suspend fun filmstrip(video: Path, durationSeconds: Double, frames: Int, output: Path): Boolean {
+            Files.write(output, byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 2))
+            return true
+        }
+
+        override suspend fun cover(video: Path, atSeconds: Double, text: String, look: String, width: Int, height: Int, workDir: Path, output: Path) {
+            Files.write(output, "$text|$look|${width}x$height".toByteArray())
+        }
+    }
+
+    private class FakeMailer : Mailer {
+        data class Mail(val to: String, val subject: String, val body: String, val html: String?)
+        val sent = mutableListOf<Mail>()
+        override suspend fun send(to: String, subject: String, body: String, html: String?) { sent += Mail(to, subject, body, html) }
+    }
+
+    private val fake = FakeEngine()
+    private val mailer = FakeMailer()
+    private val dir: Path = Files.createTempDirectory("studio-test")
+
+    private fun apiTest(block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) = testApplication {
+        application {
+            module(
+                AppConfig(
+                    host = "localhost", port = 0,
+                    jwt = JwtConfig("test-secret", "test-issuer", "test-audience", accessTokenTtlSeconds = 3600),
+                    loginRateLimit = RateLimitConfig(maxAttempts = 100, perSeconds = 60),
+                    database = TestDatabase.config(),
+                    uploads = UploadConfig(10_000, 600, StorageConfig.Local(dir.resolve("uploads").toString(), "secret")),
+                    jobs = JobConfig(workDir = dir.resolve("work").toString()),
+                    account = AccountConfig(googleClientIds = listOf("web-client"), billingTestMode = true),
+                ),
+                videoProcessor = fake,
+                mailer = mailer,
+                googleVerifier = { token ->
+                    when (token) {
+                        "google-ok" -> GoogleIdentity("g-123", "gina@gmail.com", true, "Gina Google")
+                        "google-existing" -> GoogleIdentity("g-456", "studio@test.dev", true, "Someone")
+                        else -> null
+                    }
+                },
+            )
+        }
+        block(createClient { install(ContentNegotiation) { json() } })
+    }
+
+    private suspend fun HttpClient.signUp(email: String): String = post("/api/v1/auth/register") {
+        contentType(ContentType.Application.Json); setBody(RegisterRequest("Test User", email, "secret-123"))
+    }.body<LoginResponse>().accessToken
+
+    private suspend fun HttpClient.upload(token: String, seconds: Int = 60): String {
+        val ticket = post("/api/v1/uploads") {
+            bearerAuth(token); contentType(ContentType.Application.Json); setBody(CreateUploadRequest("clip.mp4", "video/mp4", 10, seconds))
+        }.body<CreateUploadResponse>()
+        put(ticket.upload.url) { header(HttpHeaders.ContentType, "video/mp4"); setBody(ByteArray(10)) }
+        post("/api/v1/uploads/${ticket.media.id}/complete") { bearerAuth(token) }
+        return ticket.media.id
+    }
+
+    private suspend fun HttpClient.project(token: String, title: String = "Ranked game"): String = post("/api/v1/projects") {
+        bearerAuth(token); contentType(ContentType.Application.Json); setBody(CreateProjectRequest(title, ProjectType.Gaming, sourceDurationSeconds = 60))
+    }.body<ProjectDto>().id
+
+    private suspend fun HttpClient.startEdit(token: String, projectId: String, mediaId: String, extra: List<String> = emptyList()) = post("/api/v1/jobs") {
+        bearerAuth(token); contentType(ContentType.Application.Json)
+        setBody(CreateJobRequest(projectId, mediaId, AspectRatio.Landscape, captions = true, extraMediaIds = extra))
+    }
+
+    private suspend fun HttpClient.waitFor(token: String, id: String): JobDto {
+        repeat(100) {
+            val job = get("/api/v1/jobs/$id") { bearerAuth(token) }.body<JobDto>()
+            if (job.status == JobStatus.Done || job.status == JobStatus.Failed || job.status == JobStatus.Cancelled) return job
+            delay(50)
+        }
+        error("job $id didn't finish")
+    }
+
+    private suspend fun HttpClient.edited(token: String): Pair<String, JobDto> {
+        val projectId = project(token)
+        val job = startEdit(token, projectId, upload(token)).body<JobDto>()
+        return projectId to waitFor(token, job.id)
+    }
+
+    // ------------------------------------------------------------------ email notifications
+
+    @Test
+    fun `a finished edit is emailed, unless emails are turned off`() = apiTest { client ->
+        val token = client.signUp("mail@test.dev")
+        assertTrue(mailer.sent.single().subject.contains("Confirm your email")) // sign-up sends a code
+        mailer.sent.clear()
+        client.edited(token)
+        val mail = mailer.sent.single()
+        assertEquals("mail@test.dev", mail.to)
+        assertTrue(mail.subject.startsWith("Your edit is ready"), mail.subject)
+        assertTrue("Hi Test," in mail.body)
+        assertNotNull(mail.html).let { assertTrue("Open Clipforge" in it) }
+        // The in-app notification is there too.
+        assertEquals(1, client.get("/api/v1/notifications") { bearerAuth(token) }.body<NotificationListDto>().unread)
+
+        client.put("/api/v1/me/settings") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(UserSettings(emailNotifications = false)) }
+        mailer.sent.clear()
+        client.edited(token)
+        assertTrue(mailer.sent.isEmpty())
+        assertEquals(2, client.get("/api/v1/notifications") { bearerAuth(token) }.body<NotificationListDto>().unread)
+    }
+
+    // ------------------------------------------------------------------ account extras
+
+    @Test
+    fun `sign-up emails a code that confirms the address`() = apiTest { client ->
+        val token = client.signUp("verify@test.dev")
+        assertFalse(client.get("/api/v1/me/profile") { bearerAuth(token) }.body<ProfileDto>().emailVerified)
+        val code = Regex("\\b(\\d{6})\\b").find(mailer.sent.last().body)!!.groupValues[1]
+        val wrong = client.post("/api/v1/me/verify-email") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(VerifyEmailRequest("000000")) }
+        assertEquals(HttpStatusCode.BadRequest, wrong.status)
+        val ok = client.post("/api/v1/me/verify-email") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(VerifyEmailRequest(code)) }
+        assertEquals(HttpStatusCode.NoContent, ok.status)
+        assertTrue(client.get("/api/v1/me/profile") { bearerAuth(token) }.body<ProfileDto>().emailVerified)
+    }
+
+    @Test
+    fun `settings, profile photo and the profile`() = apiTest { client ->
+        val token = client.signUp("profile@test.dev")
+        val profile = client.get("/api/v1/me/profile") { bearerAuth(token) }.body<ProfileDto>()
+        assertEquals(Plan.Free, profile.plan)
+        assertEquals(120, profile.minutesTotal)
+        assertNull(profile.avatarUrl)
+
+        val saved = client.put("/api/v1/me/settings") {
+            bearerAuth(token); contentType(ContentType.Application.Json); setBody(UserSettings(captionLanguage = "HI", defaultFps = 45, onboardingDone = true))
+        }.body<UserSettings>()
+        assertEquals("hi", saved.captionLanguage)
+        assertEquals(30, saved.defaultFps) // only 30 or 60
+        assertTrue(client.get("/api/v1/me/settings") { bearerAuth(token) }.body<UserSettings>().onboardingDone)
+
+        val photo = client.put("/api/v1/me/avatar") { bearerAuth(token); contentType(ContentType.Image.JPEG); setBody(ByteArray(500) { 1 }) }
+        assertEquals(HttpStatusCode.OK, photo.status)
+        val url = photo.body<ProfileDto>().avatarUrl!!
+        assertEquals(500, client.get(url).body<ByteArray>().size)
+        val wrongType = client.put("/api/v1/me/avatar") { bearerAuth(token); contentType(ContentType.Text.Plain); setBody("hi") }
+        assertEquals(HttpStatusCode.BadRequest, wrongType.status)
+        assertNull(client.delete("/api/v1/me/avatar") { bearerAuth(token) }.body<ProfileDto>().avatarUrl)
+    }
+
+    @Test
+    fun `Google sign-in makes an account once, and links an existing one`() = apiTest { client ->
+        assertEquals("web-client", client.get("/api/v1/auth/config").body<AuthConfigDto>().googleClientId)
+        val first = client.post("/api/v1/auth/google") { contentType(ContentType.Application.Json); setBody(GoogleSignInRequest("google-ok")) }
+        assertEquals(HttpStatusCode.OK, first.status)
+        val user = first.body<LoginResponse>().user
+        assertEquals("Gina Google", user.name)
+        val again = client.post("/api/v1/auth/google") { contentType(ContentType.Application.Json); setBody(GoogleSignInRequest("google-ok")) }.body<LoginResponse>()
+        assertEquals(user.id, again.user.id)
+        val profile = client.get("/api/v1/me/profile") { bearerAuth(again.accessToken) }.body<ProfileDto>()
+        assertTrue(profile.googleLinked && profile.emailVerified)
+
+        val token = client.signUp("studio@test.dev")
+        val linked = client.post("/api/v1/auth/google") { contentType(ContentType.Application.Json); setBody(GoogleSignInRequest("google-existing")) }.body<LoginResponse>()
+        assertEquals(client.get("/api/v1/me/profile") { bearerAuth(token) }.body<ProfileDto>().user.id, linked.user.id)
+
+        val bad = client.post("/api/v1/auth/google") { contentType(ContentType.Application.Json); setBody(GoogleSignInRequest("forged")) }
+        assertEquals(HttpStatusCode.Unauthorized, bad.status)
+    }
+
+    @Test
+    fun `a Play purchase makes the account Pro, once per purchase`() = apiTest { client ->
+        val token = client.signUp("buyer@test.dev")
+        val bad = client.post("/api/v1/billing/google") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(VerifyPurchaseRequest("clipforge_pro_monthly", "forged")) }
+        assertEquals(HttpStatusCode.BadRequest, bad.status)
+        val ok = client.post("/api/v1/billing/google") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(VerifyPurchaseRequest("clipforge_pro_monthly", "test-abc")) }
+        assertEquals(HttpStatusCode.OK, ok.status)
+        val pro = ok.body<ProfileDto>()
+        assertEquals(Plan.Pro, pro.plan)
+        assertEquals(1500, pro.minutesTotal)
+        val other = client.signUp("other@test.dev")
+        val reused = client.post("/api/v1/billing/google") { bearerAuth(other); contentType(ContentType.Application.Json); setBody(VerifyPurchaseRequest("clipforge_pro_monthly", "test-abc")) }
+        assertEquals(HttpStatusCode.BadRequest, reused.status)
+    }
+
+    @Test
+    fun `the Free plan's minutes run out, and an estimate says so first`() = apiTest { client ->
+        val token = client.signUp("quota@test.dev")
+        val long = client.upload(token, seconds = 100 * 60)
+        val estimate = client.get("/api/v1/jobs/estimate?mediaIds=$long&captions=true") { bearerAuth(token) }.body<EstimateDto>()
+        assertEquals(100, estimate.minutes)
+        assertTrue(estimate.fits)
+        client.waitFor(token, client.startEdit(token, client.project(token), long).body<JobDto>().id)
+        val another = client.upload(token, seconds = 30 * 60)
+        assertFalse(client.get("/api/v1/jobs/estimate?mediaIds=$another") { bearerAuth(token) }.body<EstimateDto>().fits)
+        assertEquals(HttpStatusCode.PaymentRequired, client.startEdit(token, client.project(token), another).status)
+    }
+
+    // ------------------------------------------------------------------ the Editor
+
+    @Test
+    fun `the timeline comes back, and a hand-made edit renders it`() = apiTest { client ->
+        val token = client.signUp("editor@test.dev")
+        val (projectId, first) = client.edited(token)
+        val tl = client.get("/api/v1/projects/$projectId/timeline") { bearerAuth(token) }.body<TimelineDto>()
+        assertEquals(first.id, tl.versionId)
+        assertEquals(2, tl.timeline.clips.size)
+        assertEquals(60.0, tl.sourceSeconds)
+        assertTrue(tl.waveform.isNotEmpty() && tl.waveform.all { it in 0f..1f })
+        assertNotNull(tl.filmstripUrl)
+        assertNotNull(tl.sourceUrl)
+        assertNotNull(tl.editUrl)
+        assertEquals("what a shot.", tl.captions.single().text)
+
+        val mine = tl.timeline.copy(
+            clips = listOf(TimelineClip(2.0, 6.0, speed = 0.5), TimelineClip(20.0, 25.0)),
+            captionEdits = listOf(CaptionLine(3.0, 4.6, "what a SHOT")),
+            overlays = listOf(TextOverlay("Subscribe", 1.0, 3.0, OverlayPreset.Subscribe)),
+            music = MusicChoice("chill", 0.4, 2.0),
+        )
+        val job = client.post("/api/v1/projects/$projectId/manual") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(mine) }
+        assertEquals(HttpStatusCode.Created, job.status)
+        val done = client.waitFor(token, job.body<JobDto>().id)
+        assertEquals(JobStatus.Done, done.status)
+        val request = fake.requests.last()
+        assertEquals(mine, request.manual)
+        assertEquals("Best moments", request.base?.title) // started from the AI version
+        val after = client.get("/api/v1/projects/$projectId/timeline") { bearerAuth(token) }.body<TimelineDto>()
+        assertEquals(done.id, after.versionId)
+        assertEquals(13.0, after.outputSeconds) // 4 s at half speed + 5 s
+        assertEquals("what a SHOT", after.captions.single().text)
+
+        val nonsense = mine.copy(clips = listOf(TimelineClip(50.0, 90.0)))
+        assertEquals(HttpStatusCode.BadRequest, client.post("/api/v1/projects/$projectId/manual") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(nonsense) }.status)
+    }
+
+    @Test
+    fun `versions list every edit, and an older one can be made current`() = apiTest { client ->
+        val token = client.signUp("versions@test.dev")
+        val (projectId, first) = client.edited(token)
+        val tl = client.get("/api/v1/projects/$projectId/timeline") { bearerAuth(token) }.body<TimelineDto>()
+        val second = client.waitFor(token, client.post("/api/v1/projects/$projectId/manual") {
+            bearerAuth(token); contentType(ContentType.Application.Json); setBody(tl.timeline.copy(clips = listOf(TimelineClip(0.0, 5.0))))
+        }.body<JobDto>().id)
+        val versions = client.get("/api/v1/projects/$projectId/versions") { bearerAuth(token) }.body<VersionListDto>().versions
+        assertEquals(listOf(second.id, first.id), versions.map { it.id })
+        assertEquals(listOf("Your edit", "AI edit"), versions.map { it.label })
+        assertTrue(versions.first().current)
+
+        val restored = client.post("/api/v1/projects/$projectId/versions/${first.id}/restore") { bearerAuth(token) }
+        assertEquals(HttpStatusCode.OK, restored.status)
+        assertEquals(first.id, client.get("/api/v1/projects/$projectId/timeline") { bearerAuth(token) }.body<TimelineDto>().versionId)
+        assertEquals(first.outputMediaId, client.get("/api/v1/projects/$projectId/playback") { bearerAuth(token) }.body<com.clipforge.server.media.PlaybackDto>().mediaId)
+    }
+
+    // ------------------------------------------------------------------ create flow
+
+    @Test
+    fun `several clips are joined into one edit`() = apiTest { client ->
+        val token = client.signUp("join@test.dev")
+        val a = client.upload(token)
+        val b = client.upload(token)
+        val c = client.upload(token)
+        val projectId = client.project(token)
+        val done = client.waitFor(token, client.startEdit(token, projectId, a, listOf(b, c)).body<JobDto>().id)
+        assertEquals(JobStatus.Done, done.status)
+        assertEquals(listOf(3), fake.joined)
+        assertNotNull(client.get("/api/v1/projects/$projectId/timeline") { bearerAuth(token) }.body<TimelineDto>().sourceUrl)
+    }
+
+    @Test
+    fun `an edit can be cancelled while it runs`() = apiTest { client ->
+        val token = client.signUp("cancel@test.dev")
+        val projectId = client.project(token)
+        fake.gate = CompletableDeferred()
+        val job = client.startEdit(token, projectId, client.upload(token)).body<JobDto>()
+        repeat(100) { if (fake.requests.isNotEmpty()) return@repeat; delay(20) }
+        assertEquals(HttpStatusCode.NoContent, client.post("/api/v1/jobs/${job.id}/cancel") { bearerAuth(token) }.status)
+        assertEquals(JobStatus.Cancelled, client.waitFor(token, job.id).status)
+        assertEquals(HttpStatusCode.Conflict, client.post("/api/v1/jobs/${job.id}/cancel") { bearerAuth(token) }.status)
+        fake.gate = null
+        // The worker carries on with the next job.
+        assertEquals(JobStatus.Done, client.waitFor(token, client.startEdit(token, projectId, client.upload(token)).body<JobDto>().id).status)
+    }
+
+    // ------------------------------------------------------------------ projects and publishing
+
+    @Test
+    fun `folders, publish text, duplicate and deleting several`() = apiTest { client ->
+        val token = client.signUp("projects@test.dev")
+        val (projectId, _) = client.edited(token)
+        val changed = client.patch("/api/v1/projects/$projectId") {
+            bearerAuth(token); contentType(ContentType.Application.Json)
+            setBody(UpdateProjectRequest(folder = "Valorant", publishTitle = "My best clutch", publishTags = listOf("#valorant", "clutch", "clutch")))
+        }.body<ProjectDto>()
+        assertEquals("Valorant", changed.folder)
+        assertEquals("My best clutch", changed.publishTitle)
+        assertEquals(listOf("valorant", "clutch"), changed.publishTags)
+
+        val copy = client.post("/api/v1/projects/$projectId/duplicate") { bearerAuth(token) }
+        assertEquals(HttpStatusCode.Created, copy.status)
+        val copyId = copy.body<ProjectDto>().id
+        assertEquals("Ranked game (copy)", copy.body<ProjectDto>().title)
+        assertEquals(HttpStatusCode.OK, client.get("/api/v1/projects/$copyId/timeline") { bearerAuth(token) }.status)
+
+        val other = client.project(token, "Spare")
+        val deleted = client.post("/api/v1/projects/delete") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(DeleteProjectsRequest(listOf(copyId, other, "prj_not_mine"))) }
+        assertEquals(2, deleted.body<DeletedDto>().deleted)
+        assertEquals(listOf(projectId), client.get("/api/v1/projects") { bearerAuth(token) }.body<ProjectListResponse>().projects.map { it.id })
+    }
+
+    @Test
+    fun `a Short from the same footage, and a cover picture`() = apiTest { client ->
+        val token = client.signUp("variant@test.dev")
+        val (projectId, _) = client.edited(token)
+        val variant = client.post("/api/v1/projects/$projectId/variants") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(VariantRequest(ProjectType.Shorts)) }
+        assertEquals(HttpStatusCode.Created, variant.status)
+        val v = variant.body<VariantDto>()
+        assertEquals("Ranked game · Short", v.project.title)
+        assertEquals(AspectRatio.Portrait, v.project.aspectRatio)
+        client.waitFor(token, v.job.id)
+        assertEquals(60, fake.requests.last().targetSeconds)
+
+        val cover = client.post("/api/v1/projects/$projectId/cover") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(CoverRequest(5.0, "INSANE CLUTCH", "gaming")) }
+        assertEquals(HttpStatusCode.Created, cover.status)
+        val link = cover.body<DownloadDto>()
+        assertEquals("Ranked game_cover.jpg", link.fileName)
+        assertEquals("INSANE CLUTCH|gaming|1280x720", client.get(link.url).body<ByteArray>().decodeToString())
+    }
+}

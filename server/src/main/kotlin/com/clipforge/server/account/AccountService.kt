@@ -32,6 +32,7 @@ import java.util.UUID
 @Serializable data class ForgotPasswordRequest(val email: String)
 @Serializable data class ResetPasswordRequest(val email: String, val code: String, val newPassword: String)
 @Serializable data class MessageResponse(val message: String)
+@Serializable data class VerifyEmailRequest(val code: String)
 
 sealed interface AccountResult<out T> {
     data class Success<T>(val value: T) : AccountResult<T>
@@ -53,6 +54,8 @@ class AccountService(
     private val db: Database,
     private val mailer: Mailer,
     private val clock: Clock,
+    /** Email-verified flag lives here; null in tests that don't need it. */
+    private val profiles: ProfileRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(AccountService::class.java)
     private val random = SecureRandom()
@@ -93,53 +96,93 @@ class AccountService(
      */
     suspend fun forgotPassword(request: ForgotPasswordRequest) {
         val user = users.findByEmail(request.email.trim().lowercase()) ?: return
-        val code = (100_000 + random.nextInt(900_000)).toString()
-        val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
-        db.query {
-            PasswordResetsTable.insert {
-                it[id] = "rst_" + UUID.randomUUID().toString().replace("-", "")
-                it[PasswordResetsTable.userId] = user.id
-                it[codeHash] = hasher.hash(code)
-                it[attempts] = 0
-                it[expiresAt] = now.plusSeconds(RESET_TTL_SECONDS).atOffset(ZoneOffset.UTC)
-                it[usedAt] = null
-                it[createdAt] = now.atOffset(ZoneOffset.UTC)
-            }
-        }
-        try {
-            mailer.send(
-                user.email,
-                "Your Clipforge password reset code",
-                "Hi ${user.name},\n\nYour code to reset your Clipforge password is: $code\n\n" +
-                    "It works for 30 minutes. If you didn't ask for this, you can ignore this email.\n",
-            )
-        } catch (e: Exception) {
-            log.warn("Couldn't send the reset email: {}", e.message)
-        }
+        val code = issueCode(user.id, PURPOSE_RESET)
+        sendCode(
+            user.email,
+            "Your Clipforge password reset code",
+            "Hi ${user.name},\n\nYour code to reset your Clipforge password is: $code\n\n" +
+                "It works for 30 minutes. If you didn't ask for this, you can ignore this email.\n",
+        )
     }
 
     suspend fun resetPassword(request: ResetPasswordRequest): AccountResult<Unit> {
         validateNewPassword(request.newPassword)?.let { return AccountResult.Invalid(mapOf("newPassword" to it)) }
         val wrong = AccountResult.Invalid(mapOf("code" to "That code is wrong or has expired. Ask for a new one."))
         val user = users.findByEmail(request.email.trim().lowercase()) ?: return wrong
+        if (!useCode(user.id, PURPOSE_RESET, request.code)) return wrong
+        users.updatePasswordHash(user.id, hasher.hash(request.newPassword))
+        refreshTokens.revokeAllForUser(user.id, clock.instant())
+        return AccountResult.Success(Unit)
+    }
+
+    /** Emails a 6-digit code that confirms the address belongs to the user (after sign-up, or "send again"). */
+    suspend fun sendVerification(userId: String): AccountResult<Unit> {
+        val user = users.findById(userId) ?: return AccountResult.NotFound
+        if (profiles?.get(userId)?.emailVerified == true) return AccountResult.Success(Unit)
+        val code = issueCode(user.id, PURPOSE_VERIFY)
+        sendCode(
+            user.email,
+            "Confirm your email for Clipforge",
+            "Hi ${user.name},\n\nWelcome to Clipforge AI! Your code to confirm this email is: $code\n\n" +
+                "Enter it in the app (Profile, or the banner on the home screen). It works for 30 minutes.\n",
+        )
+        return AccountResult.Success(Unit)
+    }
+
+    suspend fun verifyEmail(userId: String, code: String): AccountResult<Unit> {
+        users.findById(userId) ?: return AccountResult.NotFound
+        if (!useCode(userId, PURPOSE_VERIFY, code)) {
+            return AccountResult.Invalid(mapOf("code" to "That code is wrong or has expired. Ask for a new one."))
+        }
+        profiles?.setEmailVerified(userId, true)
+        return AccountResult.Success(Unit)
+    }
+
+    /** Saves a new one-time code (hashed, like a password) and returns it to be emailed. */
+    private suspend fun issueCode(userId: String, purpose: String): String {
+        val code = (100_000 + random.nextInt(900_000)).toString()
+        val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        db.query {
+            PasswordResetsTable.insert {
+                it[id] = "rst_" + UUID.randomUUID().toString().replace("-", "")
+                it[PasswordResetsTable.userId] = userId
+                it[codeHash] = hasher.hash(code)
+                it[attempts] = 0
+                it[expiresAt] = now.plusSeconds(RESET_TTL_SECONDS).atOffset(ZoneOffset.UTC)
+                it[usedAt] = null
+                it[createdAt] = now.atOffset(ZoneOffset.UTC)
+                it[PasswordResetsTable.purpose] = purpose
+            }
+        }
+        return code
+    }
+
+    /** Checks [code] against the newest unused code; right → it's used up and true is returned. 5 wrong tries end it. */
+    private suspend fun useCode(userId: String, purpose: String, code: String): Boolean {
         val now = clock.instant()
-        val reset = db.query {
+        val row = db.query {
             PasswordResetsTable.selectAll()
-                .where { (PasswordResetsTable.userId eq user.id) and PasswordResetsTable.usedAt.isNull() }
+                .where { (PasswordResetsTable.userId eq userId) and (PasswordResetsTable.purpose eq purpose) and PasswordResetsTable.usedAt.isNull() }
                 .orderBy(PasswordResetsTable.createdAt to SortOrder.DESC)
                 .limit(1)
                 .firstOrNull()
-        } ?: return wrong
-        val id = reset[PasswordResetsTable.id]
-        if (reset[PasswordResetsTable.expiresAt].toInstant().isBefore(now) || reset[PasswordResetsTable.attempts] >= MAX_ATTEMPTS) return wrong
-        if (!hasher.verify(request.code.trim(), reset[PasswordResetsTable.codeHash])) {
-            db.query { PasswordResetsTable.update({ PasswordResetsTable.id eq id }) { it[attempts] = reset[PasswordResetsTable.attempts] + 1 } }
-            return wrong
+        } ?: return false
+        val id = row[PasswordResetsTable.id]
+        if (row[PasswordResetsTable.expiresAt].toInstant().isBefore(now) || row[PasswordResetsTable.attempts] >= MAX_ATTEMPTS) return false
+        if (!hasher.verify(code.trim(), row[PasswordResetsTable.codeHash])) {
+            db.query { PasswordResetsTable.update({ PasswordResetsTable.id eq id }) { it[attempts] = row[PasswordResetsTable.attempts] + 1 } }
+            return false
         }
         db.query { PasswordResetsTable.update({ PasswordResetsTable.id eq id }) { it[usedAt] = now.atOffset(ZoneOffset.UTC) } }
-        users.updatePasswordHash(user.id, hasher.hash(request.newPassword))
-        refreshTokens.revokeAllForUser(user.id, now)
-        return AccountResult.Success(Unit)
+        return true
+    }
+
+    private suspend fun sendCode(to: String, subject: String, body: String) {
+        try {
+            mailer.send(to, subject, body)
+        } catch (e: Exception) {
+            log.warn("Couldn't send the email \"{}\": {}", subject, e.message)
+        }
     }
 
     private fun validateNewPassword(password: String): String? = when {
@@ -151,5 +194,7 @@ class AccountService(
     companion object {
         const val RESET_TTL_SECONDS = 30L * 60
         const val MAX_ATTEMPTS = 5
+        const val PURPOSE_RESET = "reset"
+        const val PURPOSE_VERIFY = "verify"
     }
 }

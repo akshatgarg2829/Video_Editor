@@ -63,6 +63,12 @@ data class EditRequest(
     val cleanAudio: Boolean = true,
     val quality: OutputQuality = OutputQuality.FullHD,
     val fps: Int = 30,
+    /** A hand-made edit from the Editor: render exactly this instead of planning. */
+    val manual: EditTimeline? = null,
+    /** The summary of the version the hand-made edit started from (title, tags...). */
+    val base: EditSummary? = null,
+    /** Speech-to-text language from the user's settings ("auto" lets Whisper detect it). */
+    val language: String = "auto",
 )
 
 // =====================================================================================
@@ -150,7 +156,11 @@ data class PlannedClip(
     val zoom: Double = 1.0,
     /** Starts with a quick flash (a jump to a different moment). */
     val flash: Boolean = false,
-)
+    /** Playback speed (1.0 = normal; 0.5 = slow motion). */
+    val speed: Double = 1.0,
+) {
+    val outputLength: Double get() = source.length / speed
+}
 
 /** A caption on the *output* timeline: a few words shown together, each with its own timing. */
 data class CaptionChunk(val words: List<Word>) {
@@ -178,8 +188,13 @@ data class RenderPlan(
     val captionStyle: CaptionStyle,
     /** Output second showing the best moment, for the thumbnail. */
     val thumbnailAt: Double,
+    val captionLook: CaptionLook = CaptionLook(),
+    /** Text on the video (output timeline). */
+    val overlays: List<TextOverlay> = emptyList(),
+    /** Output second the music starts at. */
+    val musicStart: Double = 0.0,
 ) {
-    val outputSeconds: Double get() = clips.sumOf { it.source.length }
+    val outputSeconds: Double get() = clips.sumOf { it.outputLength }
 }
 
 /**
@@ -211,6 +226,8 @@ data class EditSummary(
     val sourceSeconds: Double = 0.0,
     val outputSeconds: Double = 0.0,
     val planner: String = "local",
+    /** The edit as the Editor's timeline shows it (null for edits made before the Editor could change them). */
+    val timeline: EditTimeline? = null,
 ) {
     companion object {
         val Empty = EditSummary()

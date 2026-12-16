@@ -17,6 +17,7 @@ data class AppConfig(
     val jobs: JobConfig = JobConfig(),
     /** Where "forgot password" emails go out; null: they're written to the log instead. */
     val smtp: com.clipforge.server.account.SmtpConfig? = null,
+    val account: AccountConfig = AccountConfig(),
 ) {
     companion object {
         /** A secret that is only safe on your own machine. Never use it in production. */
@@ -63,6 +64,13 @@ data class AppConfig(
                         from = env["MAIL_FROM"] ?: env["SMTP_USER"] ?: "no-reply@clipforge.app",
                     )
                 },
+                account = AccountConfig(
+                    googleClientIds = env["GOOGLE_CLIENT_IDS"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                    playPackage = env["GOOGLE_PLAY_PACKAGE"]?.takeIf { it.isNotBlank() } ?: "com.clipforge.app",
+                    playServiceAccountFile = env["GOOGLE_PLAY_SERVICE_ACCOUNT"]?.takeIf { it.isNotBlank() },
+                    billingTestMode = env["BILLING_TEST_MODE"].equals("true", ignoreCase = true),
+                    productIds = env["PLAY_PRODUCT_IDS"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: listOf("clipforge_pro_monthly", "clipforge_pro_yearly"),
+                ),
                 jobs = JobConfig(
                     ffmpegPath = env["FFMPEG_PATH"] ?: "ffmpeg",
                     ffprobePath = env["FFPROBE_PATH"] ?: "ffprobe",
@@ -182,3 +190,17 @@ data class JobConfig(
         fun defaultWorkDir(): String = System.getProperty("java.io.tmpdir") + "/clipforge-jobs"
     }
 }
+
+/**
+ * Google sign-in and Google Play purchases. GOOGLE_CLIENT_IDS: the OAuth client ids whose ID tokens
+ * are accepted (the first one, the "Web application" client, is also given to the app). Purchases
+ * are checked with a service account key (GOOGLE_PLAY_SERVICE_ACCOUNT, a JSON file path), or, for
+ * trying it out, BILLING_TEST_MODE=true.
+ */
+data class AccountConfig(
+    val googleClientIds: List<String> = emptyList(),
+    val playPackage: String = "com.clipforge.app",
+    val playServiceAccountFile: String? = null,
+    val billingTestMode: Boolean = false,
+    val productIds: List<String> = listOf("clipforge_pro_monthly", "clipforge_pro_yearly"),
+)

@@ -5,7 +5,7 @@ import com.clipforge.server.engine.Analysis
 import com.clipforge.server.engine.EditRequest
 import com.clipforge.server.engine.PromptReader
 import com.clipforge.server.notifications.NotificationKind
-import com.clipforge.server.notifications.NotificationRepository
+import com.clipforge.server.notifications.Notifier
 import com.clipforge.server.video.ProcessedVideo
 import kotlinx.serialization.json.Json
 import com.clipforge.server.media.Media
@@ -61,8 +61,8 @@ class JobWorker(
     /** Where temporary files go while a job runs (deleted afterwards). */
     private val workDir: Path,
     private val captions: CaptionRepository,
-    /** Where "your edit is ready" goes; null in tests that don't need it. */
-    private val notifications: NotificationRepository? = null,
+    /** Where "your edit is ready" goes (the Notifications screen, and email); null in tests that don't need it. */
+    private val notifications: Notifier? = null,
     private val idleCheckMillis: Long = 3_000,
 ) {
     private val log = LoggerFactory.getLogger(JobWorker::class.java)
@@ -80,10 +80,24 @@ class JobWorker(
                 if (job == null) {
                     withTimeoutOrNull(idleCheckMillis) { signal.receive() }
                 } else {
-                    run(job)
+                    // Its own coroutine, so the user can cancel this job without stopping the worker.
+                    val handle = scope.launch { run(job) }
+                    running = job.id to handle
+                    handle.join()
+                    running = null
                 }
             }
         }
+    }
+
+    @Volatile private var running: Pair<String, Job>? = null
+
+    /** Stops [jobId] if it's the one running now (FFmpeg and Whisper are stopped too). */
+    fun cancel(jobId: String): Boolean {
+        val current = running ?: return false
+        if (current.first != jobId) return false
+        current.second.cancel(CancellationException("Cancelled by the user"))
+        return true
     }
 
     /** A job was queued: start now rather than at the next check. */
@@ -105,10 +119,26 @@ class JobWorker(
             report(job, JobStage.Analysing, 0.0)
             val input = folder.resolve("input")
             storage.download(footage.storageKey, input)
+            // Several clips: join them into one video first.
+            if (job.options.extraMediaIds.isNotEmpty()) {
+                val parts = mutableListOf(folder.resolve("part0").also { Files.move(input, it) })
+                job.options.extraMediaIds.forEachIndexed { i, id ->
+                    val more = media.find(job.userId, id) ?: throw VideoProcessingException("One of the clips was deleted.")
+                    val part = folder.resolve("part${i + 1}")
+                    storage.download(more.storageKey, part)
+                    parts.add(part)
+                }
+                processor.join(parts, input)
+                parts.forEach { Files.deleteIfExists(it) }
+                // Kept so the Editor can show the joined footage ("before") next to the edit.
+                val joinedKey = joinedSourceKey(job.userId, sourceIdOf(job))
+                if (storage.sizeOf(joinedKey) == null) storage.upload(joinedKey, input, "video/mp4")
+            }
 
             // The footage's measurements from an earlier edit, if any: re-edits skip straight to planning.
-            val request = job.toEditRequest()
-            val cacheKey = analysisKey(job.userId, footage.id, request)
+            val base = if (job.manual != null) jobs.currentEdit(projects, job.userId, job.projectId)?.summary else null
+            val request = job.toEditRequest().copy(base = base)
+            val cacheKey = analysisKey(job.userId, sourceId(job), request)
             val cached = loadAnalysis(cacheKey, folder)
             if (cached == null && job.kind == JobKind.Edit) makeThumbnail(job, input, folder, "src", 1.0)
 
@@ -147,9 +177,11 @@ class JobWorker(
                 makeThumbnail(job, output, folder, "edit", result.thumbnailAt) // the best moment of the finished edit
                 // After the media row exists: the captions table points at it.
                 result.captions?.let { captions.save(job.userId, outputId, it, now) }
-                project?.let {
-                    projects.update(it.copy(status = ProjectStatus.Ready, durationSeconds = result.durationSeconds, updatedAt = now))
+                projects.find(job.userId, job.projectId)?.let {
+                    // The new version becomes the one shown.
+                    projects.update(it.copy(status = ProjectStatus.Ready, durationSeconds = result.durationSeconds, currentJobId = job.id, updatedAt = now))
                 }
+                makeFilmstrip(job, input, folder, result.analysis?.info?.duration ?: cached?.info?.duration)
             }
             jobs.markDone(job.id, outputId, now, result.summary.takeIf { job.kind == JobKind.Edit })
             notify(job, if (job.kind == JobKind.Edit) NotificationKind.EditReady else NotificationKind.ExportReady, title, result)
@@ -166,7 +198,7 @@ class JobWorker(
                         projects.update(it.copy(status = if (jobs.latestDone(job.userId, job.projectId) != null) ProjectStatus.Ready else ProjectStatus.Draft, updatedAt = now()))
                     }
                 }
-                notifications?.add(job.userId, NotificationKind.EditFailed, "Your edit didn't finish", message, job.projectId, now())
+                notifications?.notify(job.userId, NotificationKind.EditFailed, "Your edit didn't finish", message, job.projectId, now())
             } catch (saveError: Exception) {
                 // e.g. the database is unreachable: the job stays "running" and is re-queued on the next start
                 log.warn("Couldn't record that job {} failed", job.id, saveError)
@@ -183,8 +215,8 @@ class JobWorker(
             val seconds = result.durationSeconds % 60
             val length = if (minutes > 0) "${minutes}m ${seconds}s" else "${seconds}s"
             when (kind) {
-                NotificationKind.ExportReady -> repo.add(job.userId, kind, "Export ready: $title", "${job.options.quality.shortSide}p, ${job.options.fps} fps, $length. Tap to save it to your phone.", job.projectId, now())
-                else -> repo.add(
+                NotificationKind.ExportReady -> repo.notify(job.userId, kind, "Export ready: $title", "${job.options.quality.shortSide}p, ${job.options.fps} fps, $length. Tap to save it to your phone.", job.projectId, now())
+                else -> repo.notify(
                     job.userId, kind, "Your edit is ready: $title",
                     (result.summary.actions.firstOrNull { it.startsWith("Cut") || it.startsWith("Picked") } ?: "Finished: $length.").take(300),
                     job.projectId, now(),
@@ -195,9 +227,30 @@ class JobWorker(
         }
     }
 
+    /** The footage's id; for joined clips, the first id plus a short fingerprint of the others. */
+    private fun sourceId(job: EditJob): String = sourceIdOf(job)
+
+    /**
+     * The Editor's strip of little pictures across the footage, made once per footage.
+     * Nice-to-have: if it fails, the timeline just shows plain clips.
+     */
+    private suspend fun makeFilmstrip(job: EditJob, footage: Path, folder: Path, duration: Double?) {
+        if (duration == null || duration <= 0) return
+        try {
+            val key = filmstripKey(job.userId, sourceId(job))
+            if (storage.sizeOf(key) != null) return
+            val jpeg = folder.resolve("filmstrip.jpg")
+            if (processor.filmstrip(footage, duration, FILMSTRIP_FRAMES, jpeg)) storage.upload(key, jpeg, "image/jpeg")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Job {}: no filmstrip ({})", job.id, e.message)
+        }
+    }
+
     /** Analysis depends on the footage, and on the language and filler setting given to speech-to-text. */
     private fun analysisKey(userId: String, mediaId: String, request: EditRequest): String {
-        val language = PromptReader.read(request.brief).language ?: "auto"
+        val language = PromptReader.read(request.brief).language ?: request.language.takeIf { it != "auto" } ?: "auto"
         // Storage keys are letters, digits, "_", "-" and "/" only (no dots).
         return "analysis/$userId/${mediaId}_${language}_${if (request.removeFillers) "v" else "c"}"
     }
@@ -270,6 +323,23 @@ class JobWorker(
     }
 
     private val analysisJson = Json { ignoreUnknownKeys = true }
+
+    companion object {
+        const val FILMSTRIP_FRAMES = 24
+
+        fun filmstripKey(userId: String, sourceId: String) = "filmstrip/$userId/$sourceId"
+        fun joinedSourceKey(userId: String, sourceId: String) = "sources/$userId/$sourceId"
+
+        /** Where a footage's analysis is saved (same rule as the worker uses). */
+        fun analysisKey(userId: String, job: EditJob): String {
+            val request = job.toEditRequest()
+            val language = PromptReader.read(request.brief).language ?: request.language.takeIf { it != "auto" } ?: "auto"
+            return "analysis/$userId/${sourceIdOf(job)}_${language}_${if (request.removeFillers) "v" else "c"}"
+        }
+
+        fun sourceIdOf(job: EditJob): String =
+            if (job.options.extraMediaIds.isEmpty()) job.mediaId else job.mediaId + "_" + Integer.toHexString(job.options.extraMediaIds.joinToString(",").hashCode())
+    }
 
     private fun now() = clock.instant().truncatedTo(ChronoUnit.MILLIS)
 }

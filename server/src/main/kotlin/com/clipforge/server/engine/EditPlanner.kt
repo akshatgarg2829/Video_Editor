@@ -7,6 +7,7 @@ import com.clipforge.server.video.Segment
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * The engine's decision-maker: from what [MediaAnalyzer] measured and what the user asked for, it
@@ -116,6 +117,72 @@ class EditPlanner {
             thumbnailAt = bestMomentInOutput(clips, scores),
         )
         val summary = Summarizer.summarize(analysis, request, intent, plan, scores, units, fillersCut, pausesCut, highlightMode)
+        return EditDecision(plan, summary.copy(timeline = EditTimeline.fromPlan(plan)))
+    }
+
+    /**
+     * A hand-made edit from the Editor: the user's clips, speeds, caption changes, text and music,
+     * rendered with the same look (size, framing, colour, clean sound) the AI edit had.
+     */
+    fun manual(analysis: Analysis, request: EditRequest, timeline: EditTimeline): EditDecision {
+        val info = analysis.info
+        val style = EditStyle.of(request.type, request.aspectRatio)
+        val clips = timeline.clips.mapNotNull { c ->
+            val start = c.start.coerceIn(0.0, info.duration)
+            val end = c.end.coerceIn(0.0, info.duration)
+            if (end - start < 0.1) null else PlannedClip(Segment(start, end), c.zoom.coerceIn(1.0, 1.6), c.flash, c.speed.coerceIn(0.25, 4.0))
+        }.ifEmpty { listOf(PlannedClip(Segment(0.0, info.duration))) }
+        val (width, height) = EditStyle.outputSize(request.aspectRatio, request.quality)
+        val captionStyle = when (timeline.captionStyle) {
+            CaptionStyle.Auto -> style.captionStyle
+            else -> timeline.captionStyle
+        }
+        val words = CaptionEdits.apply(analysis.words, timeline.captionEdits)
+        val captions = if (captionStyle == CaptionStyle.None) emptyList() else CaptionBuilder.chunks(words, clips, captionStyle)
+        val outputSeconds = clips.sumOf { it.outputLength }
+        val overlays = timeline.overlays
+            .map { it.copy(text = it.text.trim().take(120), start = it.start.coerceIn(0.0, outputSeconds), end = it.end.coerceIn(0.0, outputSeconds)) }
+            .filter { it.text.isNotEmpty() && it.end > it.start }
+        val music = timeline.music.musicMood
+        val scores = score(analysis, PromptReader.read(request.brief))
+        val plan = RenderPlan(
+            clips = clips,
+            width = width,
+            height = height,
+            fps = request.fps,
+            reframe = EditStyle.reframe(request.type, request.aspectRatio, info.width, info.height),
+            color = if (request.colorGrade) style.color else null,
+            denoise = request.cleanAudio && style.denoise && info.hasAudio,
+            levelLoudness = request.cleanAudio && info.hasAudio,
+            music = music,
+            musicGain = timeline.music.volume.coerceIn(0.0, 1.0),
+            duckThreshold = if (request.type == ProjectType.Gaming) 0.25 else 0.03,
+            captions = captions,
+            captionStyle = captionStyle,
+            thumbnailAt = bestMomentInOutput(clips, scores),
+            captionLook = timeline.captionLook.validated(),
+            overlays = overlays,
+            musicStart = timeline.music.start.coerceIn(0.0, outputSeconds),
+        )
+        val base = request.base ?: EditSummary.Empty
+        val actions = buildList {
+            add("Edited by hand: ${clips.size} clip${if (clips.size == 1) "" else "s"}, ${Summarizer.clock(outputSeconds)} long")
+            val speeds = clips.count { it.speed != 1.0 }
+            if (speeds > 0) add("Changed the speed of $speeds clip${if (speeds == 1) "" else "s"}")
+            if (timeline.captionEdits.isNotEmpty()) add("Corrected ${timeline.captionEdits.size} caption line${if (timeline.captionEdits.size == 1) "" else "s"}")
+            if (overlays.isNotEmpty()) add("Added ${overlays.size} text item${if (overlays.size == 1) "" else "s"}")
+            if (music != null) add("Music: ${music.label}, ${(timeline.music.volume * 100).roundToInt()}% volume")
+            if (captions.isNotEmpty()) add("Burned in ${captions.size} captions")
+        }
+        val summary = base.copy(
+            actions = actions,
+            highlights = emptyList(),
+            suggestions = emptyList(),
+            sourceSeconds = info.duration,
+            outputSeconds = outputSeconds,
+            planner = "manual",
+            timeline = timeline.copy(clips = clips.map { TimelineClip(it.source.start, it.source.end, it.speed, it.zoom, it.flash) }, overlays = overlays, captionLook = plan.captionLook),
+        )
         return EditDecision(plan, summary)
     }
 
@@ -411,10 +478,10 @@ class EditPlanner {
             var t = c.source.start
             while (t < c.source.end) {
                 val s = scores.total[(t / scores.step).toInt().coerceIn(0, scores.total.size - 1)]
-                if (s > bestScore) { bestScore = s; bestAt = offset + (t - c.source.start) }
+                if (s > bestScore) { bestScore = s; bestAt = offset + (t - c.source.start) / c.speed }
                 t += scores.step
             }
-            offset += c.source.length
+            offset += c.outputLength
         }
         return bestAt
     }

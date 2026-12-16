@@ -66,6 +66,12 @@ class DatabaseProjectRepository(private val db: Database) : ProjectRepository {
                 it[sourceDurationSeconds] = project.sourceDurationSeconds
                 it[createdAt] = project.createdAt.atOffset(ZoneOffset.UTC)
                 it[updatedAt] = project.updatedAt.atOffset(ZoneOffset.UTC)
+                it[thumbnailKey] = project.thumbnailKey
+                it[folder] = project.folder
+                it[currentJobId] = project.currentJobId
+                it[publishTitle] = project.publishTitle
+                it[publishDescription] = project.publishDescription
+                it[publishTags] = project.publishTags
             }
         }
         return project
@@ -78,6 +84,13 @@ class DatabaseProjectRepository(private val db: Database) : ProjectRepository {
             it[status] = project.status.dbValue
             it[durationSeconds] = project.durationSeconds
             it[updatedAt] = project.updatedAt.atOffset(ZoneOffset.UTC)
+            it[aspectRatio] = project.aspectRatio.dbValue
+            it[type] = project.type.dbValue
+            it[folder] = project.folder
+            it[currentJobId] = project.currentJobId
+            it[publishTitle] = project.publishTitle
+            it[publishDescription] = project.publishDescription
+            it[publishTags] = project.publishTags
         } == 1
     }
 
@@ -106,5 +119,10 @@ class DatabaseProjectRepository(private val db: Database) : ProjectRepository {
         createdAt = this[ProjectsTable.createdAt].toInstant(),
         updatedAt = this[ProjectsTable.updatedAt].toInstant(),
         thumbnailKey = this[ProjectsTable.thumbnailKey],
+        folder = this[ProjectsTable.folder],
+        currentJobId = this[ProjectsTable.currentJobId],
+        publishTitle = this[ProjectsTable.publishTitle],
+        publishDescription = this[ProjectsTable.publishDescription],
+        publishTags = this[ProjectsTable.publishTags],
     )
 }

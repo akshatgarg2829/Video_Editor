@@ -23,11 +23,11 @@ object CaptionBuilder {
             for (w in words) {
                 val mid = (w.start + w.end) / 2
                 if (mid < s.start || mid >= s.end) continue
-                val start = offset + (max(w.start, s.start) - s.start)
-                val end = offset + (min(w.end, s.end) - s.start)
+                val start = offset + (max(w.start, s.start) - s.start) / clip.speed
+                val end = offset + (min(w.end, s.end) - s.start) / clip.speed
                 if (end - start >= 0.05) result += w.copy(start = start, end = end)
             }
-            offset += s.length
+            offset += clip.outputLength
         }
         return result
     }
@@ -67,24 +67,45 @@ object CaptionBuilder {
 
     /**
      * An ASS subtitle file (the format FFmpeg's `subtitles` filter draws, with fonts, outlines and
-     * colours). Bold: big uppercase words in the lower middle, the word being spoken in yellow.
-     * Classic: white text with a black outline at the bottom.
+     * colours). Bold: big uppercase words, the word being spoken in the highlight colour.
+     * Classic: text with a black outline. [look] sets font, colours, size and position;
+     * [overlays] are the user's text items (titles, a "Subscribe" button...), each in its own style.
      */
-    fun ass(chunks: List<CaptionChunk>, style: CaptionStyle, width: Int, height: Int): String {
+    fun ass(
+        chunks: List<CaptionChunk>,
+        style: CaptionStyle,
+        width: Int,
+        height: Int,
+        look: CaptionLook = CaptionLook(),
+        overlays: List<TextOverlay> = emptyList(),
+    ): String {
         val portrait = height > width
         val bold = style == CaptionStyle.Bold
-        val size = when {
-            bold && portrait -> (height * 0.045).roundToInt()
-            bold -> (height * 0.075).roundToInt()
-            portrait -> (height * 0.03).roundToInt()
-            else -> (height * 0.05).roundToInt()
+        val base = when {
+            bold && portrait -> height * 0.045
+            bold -> height * 0.075
+            portrait -> height * 0.03
+            else -> height * 0.05
         }
+        val size = (base * look.size).roundToInt()
         val outline = max(2, size / 12)
-        val marginV = when {
-            bold && portrait -> (height * 0.28).roundToInt()
-            bold -> (height * 0.12).roundToInt()
-            else -> (height * 0.06).roundToInt()
+        val marginV = when (look.position) {
+            CaptionPosition.Middle -> 0
+            CaptionPosition.Top -> (height * 0.08).roundToInt()
+            CaptionPosition.Bottom -> when {
+                bold && portrait -> (height * 0.28).roundToInt()
+                bold -> (height * 0.12).roundToInt()
+                else -> (height * 0.06).roundToInt()
+            }
         }
+        val align = when (look.position) {
+            CaptionPosition.Bottom -> 2
+            CaptionPosition.Middle -> 5
+            CaptionPosition.Top -> 8
+        }
+        val primary = assColor(look.color)
+        val highlight = assColor(look.highlight)
+        val unit = min(width, height)
         val sb = StringBuilder()
         sb.appendLine("[Script Info]")
         sb.appendLine("ScriptType: v4.00+")
@@ -95,19 +116,27 @@ object CaptionBuilder {
         sb.appendLine()
         sb.appendLine("[V4+ Styles]")
         sb.appendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding")
-        sb.appendLine("Style: Main,Arial,$size,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,$outline,${if (bold) 2 else 1},2,${width / 12},${width / 12},$marginV,1")
+        sb.appendLine("Style: Main,${look.font},$size,$primary,$highlight,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,$outline,${if (bold) 2 else 1},$align,${width / 12},${width / 12},$marginV,1")
+        val m = unit / 20
+        sb.appendLine("Style: Title,Impact,${(unit * 0.11).roundToInt()},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,1,0,1,${max(3, unit / 90)},3,8,$m,$m,${(height * 0.07).roundToInt()},1")
+        sb.appendLine("Style: Subscribe,Arial,${(unit * 0.055).roundToInt()},&H00FFFFFF,&H00FFFFFF,&H002D2DE5,&H002D2DE5,-1,0,0,0,100,100,1,0,3,${max(6, unit / 60)},0,1,$m,$m,${(height * 0.08).roundToInt()},1")
+        sb.appendLine("Style: Lower,Arial,${(unit * 0.05).roundToInt()},&H00FFFFFF,&H00FFFFFF,&HB0000000,&HB0000000,-1,0,0,0,100,100,0,0,3,${max(6, unit / 70)},0,1,$m,$m,${(height * 0.14).roundToInt()},1")
+        sb.appendLine("Style: Arrow,Impact,${(unit * 0.08).roundToInt()},&H0000D4FF,&H0000D4FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${max(3, unit / 100)},2,4,$m,$m,0,1")
+        sb.appendLine("Style: Label,Arial,${(unit * 0.06).roundToInt()},&H00FFFFFF,&H00FFFFFF,&HC0000000,&HC0000000,-1,0,0,0,100,100,0,0,3,${max(6, unit / 70)},0,5,$m,$m,0,1")
         sb.appendLine()
         sb.appendLine("[Events]")
         sb.appendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
+        val hl = assColor(look.highlight)
+        val pc = assColor(look.color)
         for (chunk in chunks) {
             if (bold) {
-                // One event per word: the whole chunk, with the current word yellow and a touch bigger.
+                // One event per word: the whole chunk, with the current word highlighted and a touch bigger.
                 chunk.words.forEachIndexed { i, word ->
                     val start = word.start
                     val end = if (i == chunk.words.lastIndex) chunk.end else chunk.words[i + 1].start
                     val text = chunk.words.mapIndexed { k, w ->
                         val t = escape(w.text.trim().uppercase().trimEnd('.', ',', ';', ':'))
-                        if (k == i) "{\\c&H0000FFFF&\\fscx110\\fscy110}$t{\\c&H00FFFFFF&\\fscx100\\fscy100}" else t
+                        if (k == i) "{\\c$hl&\\fscx110\\fscy110}$t{\\c$pc&\\fscx100\\fscy100}" else t
                     }.joinToString(" ")
                     sb.appendLine("Dialogue: 0,${time(start)},${time(max(end, start + 0.05))},Main,,0,0,0,,$text")
                 }
@@ -115,7 +144,56 @@ object CaptionBuilder {
                 sb.appendLine("Dialogue: 0,${time(chunk.start)},${time(chunk.end)},Main,,0,0,0,,${escape(chunk.text)}")
             }
         }
+        for (o in overlays) {
+            val (styleName, effect, text) = when (o.preset) {
+                OverlayPreset.Title -> Triple("Title", "{\\fad(250,250)}", escape(o.text).uppercase())
+                OverlayPreset.Subscribe -> Triple("Subscribe", "{\\fad(150,200)\\fscx60\\fscy60\\t(0,180,\\fscx112\\fscy112)\\t(180,320,\\fscx100\\fscy100)}", " ${escape(o.text)} ")
+                OverlayPreset.LowerThird -> Triple("Lower", "{\\fad(250,250)}", " ${escape(o.text)} ")
+                OverlayPreset.Arrow -> Triple("Arrow", "{\\fad(120,120)}", "\u2192 ${escape(o.text).uppercase()}")
+                OverlayPreset.Label -> Triple("Label", "{\\fad(200,200)}", " ${escape(o.text)} ")
+            }
+            sb.appendLine("Dialogue: 1,${time(o.start)},${time(max(o.end, o.start + 0.2))},$styleName,,0,0,0,,$effect$text")
+        }
         return sb.toString()
+    }
+
+    /**
+     * The text of a cover picture: "bold" (white, thick black outline, last word yellow),
+     * "clean" (white on a dark band at the bottom) or "gaming" (yellow, red outline, tilted).
+     */
+    fun coverAss(text: String, look: String, width: Int, height: Int): String {
+        val unit = min(width, height)
+        val words = escape(text.trim()).uppercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val (style, body) = when (look) {
+            "clean" -> "Style: C,Arial,${(unit * 0.11).roundToInt()},&H00FFFFFF,&H00FFFFFF,&HB0000000,&HB0000000,-1,0,0,0,100,100,0,0,3,${unit / 30},0,2,${width / 20},${width / 20},${height / 12},1" to
+                words.joinToString(" ")
+            "gaming" -> "Style: C,Impact,${(unit * 0.2).roundToInt()},&H0000D4FF,&H0000D4FF,&H001A1AE0,&H00000000,-1,0,0,0,100,100,2,0,1,${unit / 45},${unit / 90},5,${width / 20},${width / 20},0,1" to
+                "{\\frz4}" + words.joinToString(" ")
+            else -> "Style: C,Impact,${(unit * 0.2).roundToInt()},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,2,0,1,${unit / 40},${unit / 80},1,${width / 18},${width / 18},${height / 10},1" to
+                words.mapIndexed { i, w -> if (i == words.lastIndex && words.size > 1) "{\\c&H0000D4FF&}$w{\\c&H00FFFFFF&}" else w }.joinToString(" ")
+        }
+        return buildString {
+            appendLine("[Script Info]")
+            appendLine("ScriptType: v4.00+")
+            appendLine("PlayResX: $width")
+            appendLine("PlayResY: $height")
+            appendLine("WrapStyle: 0")
+            appendLine("ScaledBorderAndShadow: yes")
+            appendLine()
+            appendLine("[V4+ Styles]")
+            appendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding")
+            appendLine(style)
+            appendLine()
+            appendLine("[Events]")
+            appendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
+            appendLine("Dialogue: 0,0:00:00.00,0:00:10.00,C,,0,0,0,,$body")
+        }
+    }
+
+    /** "#RRGGBB" → ASS's "&H00BBGGRR". */
+    fun assColor(hex: String): String {
+        val h = hex.removePrefix("#").padEnd(6, 'F').take(6).uppercase()
+        return "&H00${h.substring(4, 6)}${h.substring(2, 4)}${h.substring(0, 2)}"
     }
 
     private fun escape(text: String) = text.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")

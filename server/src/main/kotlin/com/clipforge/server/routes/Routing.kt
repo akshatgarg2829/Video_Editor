@@ -30,6 +30,8 @@ fun Application.configureRouting(
     captionService: CaptionService,
     localStorage: LocalFileStorage?,
     jobService: JobService,
+    /** After a sign-up (e.g. email a code to confirm the address). */
+    afterSignUp: suspend (userId: String) -> Unit = {},
     extras: Route.() -> Unit = {},
 ) {
     // Lets the server answer "Range: bytes=..." requests with part of a file, so players can seek.
@@ -42,7 +44,7 @@ fun Application.configureRouting(
         }
 
         route("/api/v1") {
-            authRoutes(authService)
+            authRoutes(authService, afterSignUp)
             projectRoutes(projectService)
             mediaRoutes(mediaService, playbackService, captionService, localStorage)
             jobRoutes(jobService)

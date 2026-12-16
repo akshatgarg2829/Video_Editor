@@ -1,5 +1,7 @@
 package com.clipforge.server.media
 
+import com.clipforge.server.jobs.currentEdit
+
 import com.clipforge.server.jobs.JobKind
 import com.clipforge.server.jobs.JobRepository
 import com.clipforge.server.jobs.JobStatus
@@ -58,7 +60,7 @@ class PlaybackService(
         projects.find(userId, projectId) ?: return PlaybackResult.ProjectNotFound
         val projectJobs = jobs.listForProject(userId, projectId)
 
-        val edited = projectJobs.firstOrNull { it.status == JobStatus.Done && it.outputMediaId != null && it.kind == JobKind.Edit }
+        val edited = jobs.currentEdit(projects, userId, projectId)?.takeIf { it.outputMediaId != null }
         val candidates = listOfNotNull(
             edited?.outputMediaId?.let { it to true },
             projectJobs.firstOrNull()?.mediaId?.let { it to false },

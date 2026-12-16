@@ -34,14 +34,19 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
     ): RenderResult {
         val features = FfmpegFeatures.of(ffmpeg)
         val burnCaptions = plan.captions.isNotEmpty() && plan.captionStyle != CaptionStyle.None && features.subtitles
-        if (plan.captions.isNotEmpty() && !features.subtitles) {
-            log.warn("This FFmpeg can't draw subtitles (no libass): captions are shown in the app only")
+        if ((plan.captions.isNotEmpty() || plan.overlays.isNotEmpty()) && !features.subtitles) {
+            log.warn("This FFmpeg can't draw subtitles (no libass): captions and text are shown in the app only")
         }
-        if (burnCaptions) Files.writeString(workDir.resolve("captions.ass"), CaptionBuilder.ass(plan.captions, plan.captionStyle, plan.width, plan.height))
+        // Captions and the user's text items share one subtitles file.
+        val drawText = features.subtitles && (burnCaptions || plan.overlays.isNotEmpty())
+        if (drawText) {
+            val chunks = if (burnCaptions) plan.captions else emptyList()
+            Files.writeString(workDir.resolve("captions.ass"), CaptionBuilder.ass(chunks, plan.captionStyle, plan.width, plan.height, plan.captionLook, plan.overlays))
+        }
         val music = plan.music?.let { mood ->
             workDir.resolve("music.wav").also { MusicSynth.write(it, plan.outputSeconds + 1, mood) }
         }
-        val graph = graph(info, plan, burnCaptions, music != null, features)
+        val graph = graph(info, plan, drawText, music != null, features)
         val script = workDir.resolve("filter.txt")
         Files.writeString(script, graph)
 
@@ -83,6 +88,79 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
         if (!Files.exists(output)) throw VideoProcessingException("Couldn't make a thumbnail.")
     }
 
+    /**
+     * Joins clips one after another into [output]: every clip is fitted (with black bars if its
+     * shape differs) to the first clip's size, at 30 fps, with stereo sound (silence for clips
+     * without any).
+     */
+    suspend fun join(inputs: List<Path>, infos: List<VideoInfo>, output: Path) {
+        val first = infos.first()
+        val scale = minOf(1.0, 1920.0 / maxOf(first.width, first.height))
+        val w = (first.width * scale).toInt() / 2 * 2
+        val h = (first.height * scale).toInt() / 2 * 2
+        val parts = mutableListOf<String>()
+        val concat = StringBuilder()
+        infos.forEachIndexed { i, info ->
+            parts += "[$i:v]scale=$w:$h:force_original_aspect_ratio=decrease,pad=$w:$h:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v$i]"
+            parts += if (info.hasAudio) {
+                "[$i:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a$i]"
+            } else {
+                "anullsrc=r=48000:cl=stereo,atrim=duration=${fmt(info.duration)}[a$i]"
+            }
+            concat.append("[v$i][a$i]")
+        }
+        parts += "${concat}concat=n=${infos.size}:v=1:a=1[vout][aout]"
+        val command = buildList {
+            addAll(listOf(ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-y"))
+            inputs.forEach { addAll(listOf("-i", it.toAbsolutePath().toString())) }
+            addAll(listOf("-filter_complex", parts.joinToString(";"), "-map", "[vout]", "-map", "[aout]"))
+            addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output.toAbsolutePath().toString()))
+        }
+        runProgram(command, missingMessage = MediaAnalyzer.MISSING_FFMPEG, failedMessage = "Couldn't join the clips. Is each one a video?")
+    }
+
+    /** [frames] small pictures evenly across the video, side by side in one JPEG (160 px each). */
+    suspend fun filmstrip(video: Path, durationSeconds: Double, frames: Int, output: Path): Boolean {
+        val rate = frames / durationSeconds.coerceAtLeast(1.0)
+        val filter = "fps=${fmt(rate)},scale=160:90:force_original_aspect_ratio=increase,crop=160:90,tile=${frames}x1"
+        // Key frames only: much faster on long videos, and plenty for little pictures.
+        for (fast in listOf(true, false)) {
+            val command = buildList {
+                addAll(listOf(ffmpeg, "-hide_banner", "-nostdin", "-y"))
+                if (fast) addAll(listOf("-skip_frame", "nokey"))
+                addAll(listOf("-i", video.toString(), "-an", "-vf", filter, "-frames:v", "1", "-q:v", "5", output.toString()))
+            }
+            val ok = runCatching { runProgram(command, MediaAnalyzer.MISSING_FFMPEG, "Couldn't make the filmstrip.") }.isSuccess
+            if (ok && Files.exists(output) && Files.size(output) > 0) return true
+        }
+        return false
+    }
+
+    /**
+     * A cover picture (YouTube thumbnail or Short cover): the frame at [atSeconds], filled to
+     * [width]×[height], with [text] in big letters in one of three looks.
+     */
+    suspend fun cover(video: Path, atSeconds: Double, text: String, look: String, width: Int, height: Int, workDir: Path, output: Path) {
+        val features = FfmpegFeatures.of(ffmpeg)
+        val withText = text.isNotBlank() && features.subtitles
+        if (withText) Files.writeString(workDir.resolve("cover.ass"), CaptionBuilder.coverAss(text, look, width, height))
+        val pop = when (look) {
+            "clean" -> "eq=contrast=1.04:saturation=1.05"
+            else -> "eq=contrast=1.15:saturation=1.35:brightness=0.02,unsharp=5:5:0.6"
+        }
+        val vf = "scale=$width:$height:force_original_aspect_ratio=increase,crop=$width:$height,setsar=1,$pop" + if (withText) ",subtitles=cover.ass" else ""
+        runProgram(
+            listOf(
+                ffmpeg, "-hide_banner", "-nostdin", "-y", "-ss", fmt(atSeconds.coerceAtLeast(0.0)), "-i", video.toAbsolutePath().toString(),
+                "-frames:v", "1", "-vf", vf, "-q:v", "3", output.toAbsolutePath().toString(),
+            ),
+            missingMessage = MediaAnalyzer.MISSING_FFMPEG,
+            failedMessage = "Couldn't make the cover picture.",
+            directory = workDir,
+        )
+        if (!Files.exists(output)) throw VideoProcessingException("Couldn't make the cover picture.")
+    }
+
     data class RenderResult(val burnedCaptions: Boolean)
 
     companion object {
@@ -99,15 +177,17 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
             plan.clips.forEachIndexed { i, c ->
                 val a = fmt(c.source.start)
                 val b = fmt(c.source.end)
-                var v = "[0:v]trim=start=$a:end=$b,setpts=PTS-STARTPTS,scale=$workW:$workH,setsar=1"
+                val pts = if (c.speed == 1.0) "PTS-STARTPTS" else "(PTS-STARTPTS)/${fmt(c.speed)}"
+                var v = "[0:v]trim=start=$a:end=$b,setpts=$pts,scale=$workW:$workH,setsar=1"
                 if (c.zoom > 1.0) v += ",crop=iw/${fmt(c.zoom)}:ih/${fmt(c.zoom)},scale=$workW:$workH,setsar=1"
                 if (c.flash) v += ",fade=t=in:st=0:d=0.18:color=white"
                 parts += "$v[v$i]"
                 inputs.append("[v$i]")
                 if (audio) {
-                    val len = c.source.length
+                    val len = c.outputLength
                     val fadeOut = fmt((len - 0.03).coerceAtLeast(0.0))
-                    parts += "[0:a]atrim=start=$a:end=$b,asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo," +
+                    val tempo = if (c.speed == 1.0) "" else atempo(c.speed).joinToString("") { "atempo=${fmt(it)}," }
+                    parts += "[0:a]atrim=start=$a:end=$b,asetpts=PTS-STARTPTS,$tempo" + "aformat=sample_rates=48000:channel_layouts=stereo," +
                         "afade=t=in:st=0:d=0.02,afade=t=out:st=$fadeOut:d=0.03[a$i]"
                     inputs.append("[a$i]")
                 }
@@ -149,7 +229,9 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
                 }
                 val mixed: String
                 if (music) {
-                    parts += "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${fmt(plan.musicGain)}[m]"
+                    val delay = (plan.musicStart.coerceAtLeast(0.0) * 1000).toLong()
+                    val wait = if (delay > 0) "adelay=$delay|$delay," else ""
+                    parts += "[1:a]${wait}aformat=sample_rates=48000:channel_layouts=stereo,volume=${fmt(plan.musicGain)}[m]"
                     if (voice != null) {
                         if (features.sidechain) {
                             parts += "${voice}asplit=2[vo][sc]"
@@ -170,6 +252,16 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
                 parts += "${mixed}${level}aresample=48000[aout]"
             }
             return parts.joinToString(";\n")
+        }
+
+        /** FFmpeg's atempo works between 0.5× and 2×, so bigger changes are a chain: 4× = 2 × 2. */
+        fun atempo(speed: Double): List<Double> {
+            val steps = mutableListOf<Double>()
+            var left = speed
+            while (left > 2.0) { steps += 2.0; left /= 2.0 }
+            while (left < 0.5) { steps += 0.5; left /= 0.5 }
+            steps += left
+            return steps
         }
 
         fun colorFilter(look: ColorLook): String = when (look) {

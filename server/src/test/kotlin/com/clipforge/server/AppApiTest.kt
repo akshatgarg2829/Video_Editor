@@ -104,7 +104,13 @@ class AppApiTest {
 
     private class FakeMailer : Mailer {
         val sent = mutableListOf<Pair<String, String>>()
-        override suspend fun send(to: String, subject: String, body: String) { sent += to to body }
+        val subjects = mutableListOf<String>()
+        val html = mutableListOf<String?>()
+        override suspend fun send(to: String, subject: String, body: String, html: String?) {
+            sent += to to body
+            subjects += subject
+            this.html += html
+        }
     }
 
     private val fakeEngine = FakeEngine()
@@ -198,17 +204,22 @@ class AppApiTest {
     fun `an export renders the edit again in another size and can be downloaded`() = apiTest { client ->
         val token = client.signUp("export@test.dev")
         val (projectId, edit) = client.editedProject(token)
-        val response = client.post("/api/v1/projects/$projectId/export") {
+        // 4K is part of Pro.
+        val fourK = client.post("/api/v1/projects/$projectId/export") {
             bearerAuth(token); contentType(ContentType.Application.Json); setBody(ExportRequest(OutputQuality.UltraHD, 60))
+        }
+        assertEquals(HttpStatusCode.PaymentRequired, fourK.status)
+        val response = client.post("/api/v1/projects/$projectId/export") {
+            bearerAuth(token); contentType(ContentType.Application.Json); setBody(ExportRequest(OutputQuality.HD, 60))
         }
         assertEquals(HttpStatusCode.Created, response.status)
         val export = client.waitFor(token, response.body<JobDto>().id)
         assertEquals(JobKind.Export, export.kind)
-        assertEquals(OutputQuality.UltraHD, fakeEngine.requests.last().quality)
+        assertEquals(OutputQuality.HD, fakeEngine.requests.last().quality)
         assertEquals(60, fakeEngine.requests.last().fps)
 
         val link = client.get("/api/v1/media/${export.outputMediaId}/download") { bearerAuth(token) }.body<DownloadDto>()
-        assertEquals("Ranked game_2160p.mp4", link.fileName)
+        assertEquals("Ranked game_720p.mp4", link.fileName)
         assertEquals(30, client.get(link.url).body<ByteArray>().size)
         // Playback still shows the edit, not the export.
         assertEquals(edit.outputMediaId, client.get("/api/v1/projects/$projectId/playback") { bearerAuth(token) }.body<PlaybackDto>().mediaId)
@@ -270,6 +281,7 @@ class AppApiTest {
     @Test
     fun `forgot password emails a code that sets a new password once`() = apiTest { client ->
         client.signUp("forgot@test.dev")
+        mailer.sent.clear() // the "confirm your email" code from sign-up
         // Unknown emails get the same answer, and no email.
         assertEquals(HttpStatusCode.OK, client.post("/api/v1/auth/forgot-password") { contentType(ContentType.Application.Json); setBody(ForgotPasswordRequest("nobody@test.dev")) }.status)
         assertTrue(mailer.sent.isEmpty())

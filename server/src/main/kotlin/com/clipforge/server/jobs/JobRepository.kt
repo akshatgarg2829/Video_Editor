@@ -3,6 +3,7 @@ package com.clipforge.server.jobs
 import com.clipforge.server.db.EditJobsTable
 import com.clipforge.server.db.query
 import com.clipforge.server.engine.EditSummary
+import com.clipforge.server.engine.EditTimeline
 import com.clipforge.server.projects.AspectRatio
 import com.clipforge.server.projects.ProjectType
 import kotlinx.serialization.json.Json
@@ -10,6 +11,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -45,6 +47,9 @@ interface JobRepository {
 
     /** After a restart: jobs left "running" were interrupted, so they go back in the queue. Returns how many. */
     suspend fun requeueRunning(now: Instant): Int
+
+    /** Queued or running → cancelled. False if it had already finished. */
+    suspend fun markCancelled(id: String, now: Instant): Boolean
 }
 
 class DatabaseJobRepository(private val db: Database) : JobRepository {
@@ -69,6 +74,7 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
                 it[editType] = job.type.dbValue
                 it[options] = job.options.encode()
                 it[kind] = job.kind.dbValue
+                it[manual] = job.manual?.let { m -> summaryJson.encodeToString(EditTimeline.serializer(), m) }
                 it[createdAt] = job.createdAt.atOffset(ZoneOffset.UTC)
                 it[updatedAt] = job.updatedAt.atOffset(ZoneOffset.UTC)
             }
@@ -161,6 +167,16 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
         }
     }
 
+    override suspend fun markCancelled(id: String, now: Instant): Boolean = db.query {
+        EditJobsTable.update({ (EditJobsTable.id eq id) and (EditJobsTable.status inList listOf(JobStatus.Queued.dbValue, JobStatus.Running.dbValue)) }) {
+            // Stored as "failed" with this exact message (the table only allows the four original statuses).
+            it[status] = JobStatus.Failed.dbValue
+            it[error] = CANCELLED_MESSAGE
+            it[updatedAt] = now.atOffset(ZoneOffset.UTC)
+            it[finishedAt] = now.atOffset(ZoneOffset.UTC)
+        } == 1
+    }
+
     override suspend fun requeueRunning(now: Instant): Int = db.query {
         EditJobsTable.update({ EditJobsTable.status eq JobStatus.Running.dbValue }) {
             it[status] = JobStatus.Queued.dbValue
@@ -180,7 +196,8 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
         removeSilences = this[EditJobsTable.removeSilences],
         captions = this[EditJobsTable.captions],
         brief = this[EditJobsTable.brief],
-        status = JobStatus.entries.first { it.dbValue == this[EditJobsTable.status] },
+        status = JobStatus.entries.first { it.dbValue == this[EditJobsTable.status] }
+            .let { if (it == JobStatus.Failed && this[EditJobsTable.error] == CANCELLED_MESSAGE) JobStatus.Cancelled else it },
         stage = JobStage.fromDb(this[EditJobsTable.stage]),
         progress = this[EditJobsTable.progress],
         error = this[EditJobsTable.error],
@@ -193,7 +210,12 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
         summary = this[EditJobsTable.summary]?.let { runCatching { summaryJson.decodeFromString(EditSummary.serializer(), it) }.getOrNull() },
         startedAt = this[EditJobsTable.startedAt]?.toInstant(),
         finishedAt = this[EditJobsTable.finishedAt]?.toInstant(),
+        manual = this[EditJobsTable.manual]?.let { runCatching { summaryJson.decodeFromString(EditTimeline.serializer(), it) }.getOrNull() },
     )
 
     private val summaryJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    companion object {
+        const val CANCELLED_MESSAGE = "Cancelled."
+    }
 }

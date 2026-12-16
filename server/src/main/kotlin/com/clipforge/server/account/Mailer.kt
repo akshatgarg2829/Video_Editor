@@ -5,15 +5,20 @@ import jakarta.mail.PasswordAuthentication
 import jakarta.mail.Session
 import jakarta.mail.Transport
 import jakarta.mail.internet.InternetAddress
+import jakarta.mail.internet.MimeBodyPart
 import jakarta.mail.internet.MimeMessage
+import jakarta.mail.internet.MimeMultipart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.util.Properties
 
-/** Sends emails (only the "forgot password" code, for now). */
+/**
+ * Sends emails: codes (forgot password, confirm your email) and notifications ("your edit is
+ * ready"). [body] is plain text; [html], when given, is the nicer version mail apps show instead.
+ */
 interface Mailer {
-    suspend fun send(to: String, subject: String, body: String)
+    suspend fun send(to: String, subject: String, body: String, html: String? = null)
 }
 
 /** SMTP settings, from SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM. */
@@ -21,7 +26,7 @@ data class SmtpConfig(val host: String, val port: Int, val user: String?, val pa
 
 /** Sends through any SMTP server (Gmail, Brevo, Mailgun, Amazon SES...), with STARTTLS. */
 class SmtpMailer(private val config: SmtpConfig) : Mailer {
-    override suspend fun send(to: String, subject: String, body: String) = withContext(Dispatchers.IO) {
+    override suspend fun send(to: String, subject: String, body: String, html: String?) = withContext(Dispatchers.IO) {
         val props = Properties().apply {
             put("mail.smtp.host", config.host)
             put("mail.smtp.port", config.port.toString())
@@ -41,7 +46,14 @@ class SmtpMailer(private val config: SmtpConfig) : Mailer {
             setFrom(InternetAddress(config.from))
             setRecipients(Message.RecipientType.TO, InternetAddress.parse(to))
             setSubject(subject, "UTF-8")
-            setText(body, "UTF-8")
+            if (html == null) {
+                setText(body, "UTF-8")
+            } else {
+                // Both versions: mail apps show the HTML one, and fall back to the text one.
+                val text = MimeBodyPart().apply { setText(body, "UTF-8") }
+                val rich = MimeBodyPart().apply { setContent(html, "text/html; charset=UTF-8") }
+                setContent(MimeMultipart("alternative", text, rich))
+            }
         }
         Transport.send(message)
     }
@@ -53,7 +65,7 @@ class SmtpMailer(private val config: SmtpConfig) : Mailer {
  */
 class LogMailer : Mailer {
     private val log = LoggerFactory.getLogger(LogMailer::class.java)
-    override suspend fun send(to: String, subject: String, body: String) {
+    override suspend fun send(to: String, subject: String, body: String, html: String?) {
         log.warn("No SMTP_HOST set, so this email is only logged.\nTo: {}\nSubject: {}\n{}", to, subject, body)
     }
 }

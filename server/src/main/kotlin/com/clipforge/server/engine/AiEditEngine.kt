@@ -38,7 +38,8 @@ class AiEditEngine(
         onProgress: suspend (ProcessingStep, Double) -> Unit,
     ): ProcessedVideo {
         val intent = PromptReader.read(request.brief)
-        val analysis = cached ?: analyzer.analyze(input, workDir, intent.language, request.removeFillers) { part, fraction ->
+        val language = intent.language ?: request.language.takeIf { it != "auto" }
+        val analysis = cached ?: analyzer.analyze(input, workDir, language, request.removeFillers) { part, fraction ->
             when (part) {
                 ProcessingPart.Signals -> onProgress(ProcessingStep.Analysing, fraction)
                 ProcessingPart.Speech -> onProgress(ProcessingStep.Transcribing, fraction)
@@ -51,15 +52,11 @@ class AiEditEngine(
         )
 
         onProgress(ProcessingStep.Planning, 0.0)
-        val local = planner.plan(analysis, request, intent)
-        val decision = smartPlanner?.let { claude ->
-            try {
-                claude.refine(analysis, request, intent, local, planner)
-            } catch (e: Exception) {
-                log.warn("Claude planner unavailable, using the built-in planner: {}", e.message)
-                null
-            }
-        } ?: local
+        val decision = if (request.manual != null) {
+            planner.manual(analysis, request, request.manual)
+        } else {
+            plan(analysis, request, intent)
+        }
         log.info("Plan ({}): {} clips, {} s → {} s", decision.summary.planner, decision.plan.clips.size, analysis.info.duration.toInt(), decision.plan.outputSeconds.toInt())
         onProgress(ProcessingStep.Planning, 1.0)
 
@@ -85,5 +82,26 @@ class AiEditEngine(
         )
     }
 
+    private suspend fun plan(analysis: Analysis, request: EditRequest, intent: PromptIntent): EditDecision {
+        val local = planner.plan(analysis, request, intent)
+        return smartPlanner?.let { claude ->
+            try {
+                val refined = claude.refine(analysis, request, intent, local, planner)
+                refined.copy(summary = refined.summary.copy(timeline = refined.summary.timeline ?: EditTimeline.fromPlan(refined.plan)))
+            } catch (e: Exception) {
+                log.warn("Claude planner unavailable, using the built-in planner: {}", e.message)
+                null
+            }
+        } ?: local
+    }
+
     override suspend fun thumbnail(video: Path, atSeconds: Double, output: Path) = renderer.thumbnail(video, atSeconds, output)
+
+    override suspend fun join(inputs: List<Path>, output: Path) = renderer.join(inputs, inputs.map { analyzer.probe(it) }, output)
+
+    override suspend fun filmstrip(video: Path, durationSeconds: Double, frames: Int, output: Path): Boolean =
+        renderer.filmstrip(video, durationSeconds, frames, output)
+
+    override suspend fun cover(video: Path, atSeconds: Double, text: String, look: String, width: Int, height: Int, workDir: Path, output: Path) =
+        renderer.cover(video, atSeconds, text, look, width, height, workDir, output)
 }

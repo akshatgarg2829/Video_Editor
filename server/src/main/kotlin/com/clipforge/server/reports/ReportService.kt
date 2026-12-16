@@ -58,6 +58,8 @@ class ReportService(
     private val jobs: JobRepository,
     private val media: MediaRepository,
     private val clock: Clock,
+    /** The user's plan and minutes; null (tests) means the Free plan's numbers. */
+    private val meter: com.clipforge.server.account.UsageMeter? = null,
 ) {
     suspend fun report(userId: String, period: ReportPeriod): ReportDto {
         val today = LocalDate.now(clock.withZone(ZoneOffset.UTC))
@@ -106,13 +108,14 @@ class ReportService(
             .filter { it.kind == JobKind.Edit && it.status == JobStatus.Done }
             .sumOf { it.summary?.sourceSeconds ?: 0.0 }
         val renews = monthStart.plusMonths(1)
+        val plan = meter?.plan(userId) ?: com.clipforge.server.account.Plan.Free
         return UsageDto(
-            plan = "Free plan",
-            minutesUsed = (used / 60).roundToInt(),
-            minutesTotal = FREE_MINUTES,
+            plan = plan.label,
+            minutesUsed = meter?.minutesUsed(userId) ?: (used / 60).roundToInt(),
+            minutesTotal = plan.monthlyMinutes,
             renews = "Renews ${renews.dayOfMonth} ${renews.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}",
             storageUsedGb = storageGb(userId),
-            storageTotalGb = FREE_STORAGE_GB,
+            storageTotalGb = plan.storageGb.toDouble(),
         )
     }
 
