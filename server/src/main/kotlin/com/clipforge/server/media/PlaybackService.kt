@@ -1,5 +1,6 @@
 package com.clipforge.server.media
 
+import com.clipforge.server.jobs.JobKind
 import com.clipforge.server.jobs.JobRepository
 import com.clipforge.server.jobs.JobStatus
 import com.clipforge.server.projects.ProjectRepository
@@ -23,7 +24,13 @@ data class PlaybackDto(
     /** true: the AI-edited video. false: the original footage (the edit isn't finished yet). */
     val edited: Boolean,
     val expiresAt: String,
+    /** The captions are drawn into the picture, so the app shouldn't draw them again. */
+    val burnedCaptions: Boolean = false,
 )
+
+/** Reply to `GET /api/v1/media/{id}/download`: a link to save the file, with a good file name. */
+@Serializable
+data class DownloadDto(val url: String, val fileName: String, val sizeBytes: Long, val expiresAt: String)
 
 sealed interface PlaybackResult {
     data class Success(val playback: PlaybackDto) : PlaybackResult
@@ -51,7 +58,7 @@ class PlaybackService(
         projects.find(userId, projectId) ?: return PlaybackResult.ProjectNotFound
         val projectJobs = jobs.listForProject(userId, projectId)
 
-        val edited = projectJobs.firstOrNull { it.status == JobStatus.Done && it.outputMediaId != null }
+        val edited = projectJobs.firstOrNull { it.status == JobStatus.Done && it.outputMediaId != null && it.kind == JobKind.Edit }
         val candidates = listOfNotNull(
             edited?.outputMediaId?.let { it to true },
             projectJobs.firstOrNull()?.mediaId?.let { it to false },
@@ -68,9 +75,17 @@ class PlaybackService(
                     durationSeconds = file.durationSeconds,
                     edited = isEdited,
                     expiresAt = expiresAt.toString(),
+                    burnedCaptions = file.burnedCaptions,
                 ),
             )
         }
         return PlaybackResult.NoVideo
+    }
+
+    /** A link to download one of the user's files (an edit or an export), or null if it isn't theirs. */
+    suspend fun download(userId: String, mediaId: String): DownloadDto? {
+        val file = media.find(userId, mediaId)?.takeIf { it.status == MediaStatus.Ready } ?: return null
+        val expiresAt = clock.instant().truncatedTo(ChronoUnit.SECONDS).plusSeconds(linkTtlSeconds)
+        return DownloadDto(storage.presignDownload(file.storageKey, file.contentType, expiresAt), file.fileName, file.sizeBytes, expiresAt.toString())
     }
 }

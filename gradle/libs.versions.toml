@@ -20,6 +20,7 @@ awsSdk = "2.61.0"
 hikari = "7.1.0"
 flyway = "13.14.0"
 anthropic = "3.23.0"
+angusMail = "2.0.5"
 postgresql = "42.7.15"
 h2 = "2.4.240"
 
@@ -63,6 +64,7 @@ multiplatform-settings = { module = "com.russhwolf:multiplatform-settings", vers
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 bcrypt = { module = "at.favre.lib:bcrypt", version.ref = "bcrypt" }
+angus-mail = { module = "org.eclipse.angus:angus-mail", version.ref = "angusMail" }
 anthropic-java = { module = "com.anthropic:anthropic-java", version.ref = "anthropic" }
 aws-s3 = { module = "software.amazon.awssdk:s3", version.ref = "awsSdk" }
 aws-url-connection-client = { module = "software.amazon.awssdk:url-connection-client", version.ref = "awsSdk" }

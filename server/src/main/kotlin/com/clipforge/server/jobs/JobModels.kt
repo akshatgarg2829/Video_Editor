@@ -124,6 +124,8 @@ data class EditJob(
     val kind: JobKind = JobKind.Edit,
     /** What the engine did, once it's done. */
     val summary: EditSummary? = null,
+    val startedAt: Instant? = null,
+    val finishedAt: Instant? = null,
 ) {
     fun toEditRequest() = EditRequest(
         type = type,

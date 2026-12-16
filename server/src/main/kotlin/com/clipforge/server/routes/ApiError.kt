@@ -33,5 +33,6 @@ object ErrorCodes {
     const val MEDIA_NOT_READY = "MEDIA_NOT_READY"
     const val NO_VIDEO = "NO_VIDEO"
     const val NO_CAPTIONS = "NO_CAPTIONS"
+    const val NO_EDIT = "NO_EDIT"
     const val INTERNAL = "INTERNAL_ERROR"
 }

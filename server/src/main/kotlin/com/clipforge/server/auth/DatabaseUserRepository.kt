@@ -6,6 +6,8 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.time.Clock
@@ -69,4 +71,16 @@ class DatabaseUserRepository(
         email = this[UsersTable.email],
         passwordHash = this[UsersTable.passwordHash],
     )
+
+    override suspend fun updateName(id: String, name: String): Boolean = db.query {
+        UsersTable.update({ UsersTable.id eq id }) { it[UsersTable.name] = name } > 0
+    }
+
+    override suspend fun updatePasswordHash(id: String, passwordHash: String): Boolean = db.query {
+        UsersTable.update({ UsersTable.id eq id }) { it[UsersTable.passwordHash] = passwordHash } > 0
+    }
+
+    override suspend fun deleteAccount(id: String): Boolean = db.query {
+        UsersTable.deleteWhere { UsersTable.id eq id } > 0
+    }
 }

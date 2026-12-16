@@ -18,6 +18,12 @@ interface UserRepository {
      * @throws EmailAlreadyRegisteredException if the email is already used.
      */
     suspend fun create(user: User): User
+
+    suspend fun updateName(id: String, name: String): Boolean
+    suspend fun updatePasswordHash(id: String, passwordHash: String): Boolean
+
+    /** Deletes the account; everything that belongs to it goes with it (the tables cascade). */
+    suspend fun deleteAccount(id: String): Boolean
 }
 
 /** Thrown by [UserRepository.create] when an account with that email exists. */
@@ -37,6 +43,16 @@ class InMemoryUserRepository(users: List<User> = emptyList()) : UserRepository {
     /** Test helper: simulates an account being deleted. */
     fun delete(id: String) {
         usersByEmail.values.removeIf { it.id == id }
+    }
+
+    override suspend fun updateName(id: String, name: String): Boolean = replace(id) { it.copy(name = name) }
+    override suspend fun updatePasswordHash(id: String, passwordHash: String): Boolean = replace(id) { it.copy(passwordHash = passwordHash) }
+    override suspend fun deleteAccount(id: String): Boolean = usersByEmail.values.removeIf { it.id == id }
+
+    private fun replace(id: String, change: (User) -> User): Boolean {
+        val user = usersByEmail.values.firstOrNull { it.id == id } ?: return false
+        usersByEmail[user.email] = change(user)
+        return true
     }
 
     override suspend fun create(user: User): User {

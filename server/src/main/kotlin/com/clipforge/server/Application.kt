@@ -20,6 +20,11 @@ import com.clipforge.server.engine.FfmpegRenderer
 import com.clipforge.server.engine.MediaAnalyzer
 import com.clipforge.server.engine.WhisperWordRecognizer
 import com.clipforge.server.notifications.DatabaseNotificationRepository
+import com.clipforge.server.account.AccountService
+import com.clipforge.server.account.LogMailer
+import com.clipforge.server.account.SmtpMailer
+import com.clipforge.server.reports.ReportService
+import com.clipforge.server.routes.appRoutes
 import com.clipforge.server.video.VideoProcessor
 import com.clipforge.server.media.MediaService
 import com.clipforge.server.media.PlaybackService
@@ -67,6 +72,8 @@ fun Application.module(
     config: AppConfig = AppConfig.fromEnvironment(),
     /** Tests pass a fake; normally the AI edit engine (FFmpeg + Whisper) does the editing. */
     videoProcessor: VideoProcessor? = null,
+    /** Tests pass a fake to read the emails; normally SMTP (or the log). */
+    mailer: com.clipforge.server.account.Mailer? = null,
 ) {
     // 1. Plugins: cross-cutting behaviour that applies to every request.
     configureSerialization()
@@ -161,5 +168,13 @@ fun Application.module(
 
     // 4. Routes: which URL runs which code.
     val captionService = CaptionService(captionRepository)
-    configureRouting(authService, projectService, mediaService, playbackService, captionService, storage as? LocalFileStorage, jobService)
+    // Accounts: forgot-password codes go by email when SMTP_HOST is set, otherwise to the log.
+    val accountService = AccountService(
+        userRepository, passwordHasher, DatabaseRefreshTokenRepository(database), mediaRepository, storage, database,
+        mailer ?: config.smtp?.let { SmtpMailer(it) } ?: LogMailer(), clock,
+    )
+    val reportService = ReportService(jobRepository, mediaRepository, clock)
+    configureRouting(authService, projectService, mediaService, playbackService, captionService, storage as? LocalFileStorage, jobService) {
+        appRoutes(jobService, playbackService, notificationRepository, reportService, accountService, clock)
+    }
 }

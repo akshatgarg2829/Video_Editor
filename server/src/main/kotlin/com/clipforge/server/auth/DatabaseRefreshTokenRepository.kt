@@ -68,4 +68,12 @@ class DatabaseRefreshTokenRepository(private val db: Database) : RefreshTokenRep
     }
 
     private fun Instant.toUtc(): OffsetDateTime = atOffset(ZoneOffset.UTC)
+
+    override suspend fun revokeAllForUser(userId: String, now: Instant) {
+        db.query {
+            RefreshTokensTable.update({ (RefreshTokensTable.userId eq userId) and RefreshTokensTable.revokedAt.isNull() }) {
+                it[revokedAt] = now.atOffset(ZoneOffset.UTC)
+            }
+        }
+    }
 }

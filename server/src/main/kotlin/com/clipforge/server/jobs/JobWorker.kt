@@ -198,7 +198,8 @@ class JobWorker(
     /** Analysis depends on the footage, and on the language and filler setting given to speech-to-text. */
     private fun analysisKey(userId: String, mediaId: String, request: EditRequest): String {
         val language = PromptReader.read(request.brief).language ?: "auto"
-        return "analysis/$userId/${mediaId}_${language}_${if (request.removeFillers) "v" else "c"}.json"
+        // Storage keys are letters, digits, "_", "-" and "/" only (no dots).
+        return "analysis/$userId/${mediaId}_${language}_${if (request.removeFillers) "v" else "c"}"
     }
 
     private suspend fun loadAnalysis(key: String, folder: Path): Analysis? = try {

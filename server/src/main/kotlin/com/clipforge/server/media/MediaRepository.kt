@@ -19,6 +19,9 @@ interface MediaRepository {
 
     /** Marks the file as uploaded. Returns false if it doesn't exist for this user. */
     suspend fun markReady(userId: String, id: String, uploadedAt: Instant): Boolean
+
+    /** All of a user's files (for storage totals and deleting the account). */
+    suspend fun listForUser(userId: String): List<Media>
 }
 
 /** Stores media rows in the `media` table. */
@@ -58,6 +61,10 @@ class DatabaseMediaRepository(private val db: Database) : MediaRepository {
             it[status] = MediaStatus.Ready.dbValue
             it[MediaTable.uploadedAt] = uploadedAt.atOffset(ZoneOffset.UTC)
         } == 1
+    }
+
+    override suspend fun listForUser(userId: String): List<Media> = db.query {
+        MediaTable.selectAll().where { MediaTable.userId eq userId }.map { it.toMedia() }
     }
 
     private fun ResultRow.toMedia() = Media(

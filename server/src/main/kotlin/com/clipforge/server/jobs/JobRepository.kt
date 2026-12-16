@@ -191,6 +191,8 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
         options = JobOptions.decode(this[EditJobsTable.options]),
         kind = JobKind.fromDb(this[EditJobsTable.kind]),
         summary = this[EditJobsTable.summary]?.let { runCatching { summaryJson.decodeFromString(EditSummary.serializer(), it) }.getOrNull() },
+        startedAt = this[EditJobsTable.startedAt]?.toInstant(),
+        finishedAt = this[EditJobsTable.finishedAt]?.toInstant(),
     )
 
     private val summaryJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }

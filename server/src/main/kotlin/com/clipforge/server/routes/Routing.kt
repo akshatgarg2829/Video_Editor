@@ -12,6 +12,7 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.response.respond
+import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
@@ -29,6 +30,7 @@ fun Application.configureRouting(
     captionService: CaptionService,
     localStorage: LocalFileStorage?,
     jobService: JobService,
+    extras: Route.() -> Unit = {},
 ) {
     // Lets the server answer "Range: bytes=..." requests with part of a file, so players can seek.
     install(PartialContent)
@@ -44,6 +46,7 @@ fun Application.configureRouting(
             projectRoutes(projectService)
             mediaRoutes(mediaService, playbackService, captionService, localStorage)
             jobRoutes(jobService)
+            extras()
         }
 
         // Catch-all: any address not matched above. "{...}" matches every path, but only

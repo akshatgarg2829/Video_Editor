@@ -15,6 +15,8 @@ data class AppConfig(
     val database: DatabaseConfig,
     val uploads: UploadConfig = UploadConfig(),
     val jobs: JobConfig = JobConfig(),
+    /** Where "forgot password" emails go out; null: they're written to the log instead. */
+    val smtp: com.clipforge.server.account.SmtpConfig? = null,
 ) {
     companion object {
         /** A secret that is only safe on your own machine. Never use it in production. */
@@ -52,6 +54,15 @@ data class AppConfig(
                     linkTtlSeconds = env["UPLOAD_LINK_TTL_SECONDS"]?.toLongOrNull() ?: 3600,
                     storage = storageFrom(env, secret),
                 ),
+                smtp = env["SMTP_HOST"]?.takeIf { it.isNotBlank() }?.let { host ->
+                    com.clipforge.server.account.SmtpConfig(
+                        host = host,
+                        port = env["SMTP_PORT"]?.toIntOrNull() ?: 587,
+                        user = env["SMTP_USER"]?.takeIf { it.isNotBlank() },
+                        password = env["SMTP_PASSWORD"],
+                        from = env["MAIL_FROM"] ?: env["SMTP_USER"] ?: "no-reply@clipforge.app",
+                    )
+                },
                 jobs = JobConfig(
                     ffmpegPath = env["FFMPEG_PATH"] ?: "ffmpeg",
                     ffprobePath = env["FFPROBE_PATH"] ?: "ffprobe",

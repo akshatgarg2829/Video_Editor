@@ -29,6 +29,9 @@ interface RefreshTokenRepository {
 
     /** Ends a whole login: every token in the family stops working. */
     suspend fun revokeFamily(familyId: String, now: Instant)
+
+    /** Signs the user out everywhere (after a password change or reset). */
+    suspend fun revokeAllForUser(userId: String, now: Instant)
 }
 
 /** Keeps tokens in memory. Used by unit tests. */
@@ -51,5 +54,9 @@ class InMemoryRefreshTokenRepository : RefreshTokenRepository {
 
     override suspend fun revokeFamily(familyId: String, now: Instant) {
         byId.replaceAll { _, r -> if (r.familyId == familyId && r.revokedAt == null) r.copy(revokedAt = now) else r }
+    }
+
+    override suspend fun revokeAllForUser(userId: String, now: Instant) {
+        byId.values.filter { it.userId == userId && it.revokedAt == null }.forEach { byId[it.id] = it.copy(revokedAt = now) }
     }
 }
