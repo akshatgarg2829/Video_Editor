@@ -1,7 +1,12 @@
 package com.clipforge.app.data.fake
 
 import com.clipforge.app.data.sample.SampleData
-import com.clipforge.app.domain.model.AiSuggestion
+import com.clipforge.app.domain.model.AppNotification
+import com.clipforge.app.domain.model.EditReport
+import com.clipforge.app.domain.model.ExportProgress
+import com.clipforge.app.domain.model.NotificationKind
+import com.clipforge.app.domain.repository.AccountRepository
+import com.clipforge.app.domain.repository.NotificationRepository
 import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.model.VideoSource
 import com.clipforge.app.domain.model.AuthProvider
@@ -117,10 +122,22 @@ class InMemoryProjectRepository(
         projects.update { list -> list.map { if (it.id == project.id) project else it } }
     }
 
-    override suspend fun getSuggestions(projectId: String): List<AiSuggestion> {
+    override suspend fun getEditReport(projectId: String): EditReport? {
         delay(latencyMs)
-        val project = getProject(projectId) ?: return emptyList()
-        return SampleData.suggestionsFor(project.type)
+        val project = getProject(projectId) ?: return null
+        return EditReport(
+            title = project.title,
+            description = "",
+            tags = emptyList(),
+            actions = listOf("Cut dead air and filler words."),
+            highlights = emptyList(),
+            // Each sample suggestion "changes" one option, like the server's do.
+            suggestions = SampleData.suggestionsFor(project.type).map { it.copy(changes = it.changes.ifEmpty { mapOf(it.id to "true") }) },
+        )
+    }
+
+    override suspend fun deleteProject(id: String) {
+        projects.update { list -> list.filterNot { it.id == id } }
     }
 
     override suspend fun getPublishMetadata(projectId: String): PublishMetadata {
@@ -202,6 +219,14 @@ class FakeEditJobRepository(
         return id
     }
 
+    /** The changes of each re-edit, for tests. */
+    val reEdits = mutableListOf<Pair<String, Map<String, String>>>()
+
+    override suspend fun reEdit(project: Project, changes: Map<String, String>): String {
+        reEdits += project.id to changes
+        return startJob(project, "media", EditSettings(project.type, "", project.aspectRatio, com.clipforge.app.domain.model.TargetLength.Auto, emptySet()))
+    }
+
     /** Emits progress updates and completes once the job is done. */
     override fun observeJob(jobId: String): Flow<EditJob> {
         val state = jobs[jobId] ?: return flow { error("Unknown job $jobId") }
@@ -217,8 +242,10 @@ class FakeExportRepository(
     private val latencyMs: Long = 1200,
     private val estimateSize: EstimateExportSizeUseCase = EstimateExportSizeUseCase(),
 ) : ExportRepository {
-    override suspend fun export(projectId: String, settings: ExportSettings): Result<ExportResult> {
+    override suspend fun export(projectId: String, settings: ExportSettings, onProgress: (ExportProgress) -> Unit): Result<ExportResult> {
+        onProgress(ExportProgress.Rendering(0.5f))
         delay(latencyMs)
+        onProgress(ExportProgress.Saving(1f))
         val project = projects.getProject(projectId)
             ?: return Result.failure(IllegalStateException(Strings.Errors.PROJECT_GONE))
         projects.updateProject(project.copy(status = ProjectStatus.Ready, updatedLabel = Strings.Common.JUST_NOW))
@@ -252,4 +279,45 @@ class InMemorySettingsRepository(
     }
 
     override suspend fun getPlan(): Plan = plan
+}
+
+/** Notifications for tests and previews. */
+class FakeNotificationRepository(
+    var items: List<AppNotification> = listOf(
+        AppNotification("n1", NotificationKind.EditReady, "Your edit is ready: Minecraft Hardcore", "Cut 12:40 (40%).", "1", "10 min ago", read = false),
+        AppNotification("n2", NotificationKind.ExportReady, "Export ready: Podcast ep. 12", "1080p, 30 fps, 4m 12s.", "3", "Yesterday", read = true),
+    ),
+) : NotificationRepository {
+    override suspend fun list(): List<AppNotification> = items
+    override suspend fun markAllRead() {
+        items = items.map { it.copy(read = true) }
+    }
+}
+
+/** Account changes for tests: [password] is the current password. */
+class FakeAccountRepository(
+    private val auth: FakeAuthRepository? = null,
+    var password: String = "password1",
+) : AccountRepository {
+    var resetCode = "123456"
+    var deleted = false
+
+    override suspend fun updateName(name: String): Result<User> =
+        Result.success(User("u1", name.trim(), "demo@clipforge.ai"))
+
+    override suspend fun changePassword(current: String, new: String): Result<Unit> = when {
+        current != password -> Result.failure(IllegalArgumentException(Strings.Errors.WRONG_PASSWORD))
+        new.length < 8 -> Result.failure(IllegalArgumentException(Strings.Login.errorPasswordTooShort(8)))
+        else -> Result.success(Unit).also { password = new }
+    }
+
+    override suspend fun deleteAccount(password: String): Result<Unit> =
+        if (password != this.password) Result.failure(IllegalArgumentException(Strings.Errors.WRONG_PASSWORD))
+        else Result.success(Unit).also { deleted = true; auth?.logout() }
+
+    override suspend fun requestPasswordReset(email: String): Result<Unit> = Result.success(Unit)
+
+    override suspend fun resetPassword(email: String, code: String, newPassword: String): Result<Unit> =
+        if (code != resetCode) Result.failure(IllegalArgumentException(Strings.Account.CODE_WRONG))
+        else Result.success(Unit).also { password = newPassword }
 }

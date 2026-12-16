@@ -1,6 +1,8 @@
 package com.clipforge.app.data.remote
 
+import com.clipforge.app.domain.model.AiSuggestion
 import com.clipforge.app.domain.model.AspectRatio
+import com.clipforge.app.domain.model.EditReport
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.Project
 import com.clipforge.app.domain.model.ProjectStatus
@@ -37,6 +39,24 @@ val AspectRatio.apiValue: String get() = aspectRatios.getValue(this)
 
 private fun <T> Map<T, String>.fromApi(value: String, fallback: T): T =
     entries.firstOrNull { it.value == value }?.key ?: fallback
+
+fun EditSummaryDto.toDomain() = EditReport(
+    title = title,
+    description = description,
+    tags = tags,
+    actions = actions,
+    highlights = highlights.map { h ->
+        val s = h.atSeconds.toInt()
+        "${s / 60}:${(s % 60).toString().padStart(2, '0')} ${h.label}"
+    },
+    suggestions = suggestions.map { AiSuggestion(it.id, it.title, it.detail, it.changes) },
+    planner = planner,
+)
+
+/** "2025-12-16T10:00:00Z" → "10 min ago" (empty if it can't be read). */
+@OptIn(ExperimentalTime::class)
+fun agoLabel(iso: String, nowMillis: Long): String =
+    runCatching { Instant.parse(iso).toEpochMilliseconds() }.getOrNull()?.let { relativeTimeLabel((nowMillis - it) / 1000) } ?: ""
 
 /** How many placeholder thumbnail gradients the UI has (see VideoThumb). */
 private const val THUMBNAIL_COUNT = 6

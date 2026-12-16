@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlinx.coroutines.flow.first
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -72,8 +73,15 @@ class InMemoryProjectRepositoryTest {
 
     @Test fun suggestionsDependOnType() = runTest {
         val repo = InMemoryProjectRepository(listOf(project("1", type = EditType.Podcast)), latencyMs = 0)
-        assertEquals(SampleData.suggestionsFor(EditType.Podcast), repo.getSuggestions("1"))
-        assertTrue(repo.getSuggestions("missing").isEmpty())
+        assertEquals(SampleData.suggestionsFor(EditType.Podcast).map { it.id }, repo.getEditReport("1")!!.suggestions.map { it.id })
+        assertNull(repo.getEditReport("missing"))
+    }
+
+    @Test fun deletingAProjectRemovesIt() = runTest {
+        val repo = InMemoryProjectRepository(listOf(project("1"), project("2")), latencyMs = 0)
+        repo.deleteProject("1")
+        assertNull(repo.getProject("1"))
+        assertEquals(listOf("2"), repo.observeProjects().first().map { it.id })
     }
 }
 

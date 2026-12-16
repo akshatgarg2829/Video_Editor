@@ -41,6 +41,15 @@ import com.clipforge.app.presentation.processing.ProcessingViewModel
 import com.clipforge.app.presentation.profile.ProfileViewModel
 import com.clipforge.app.presentation.projects.ProjectsViewModel
 import com.clipforge.app.presentation.reports.ReportsViewModel
+import com.clipforge.app.presentation.account.AccountViewModel
+import com.clipforge.app.presentation.account.ForgotPasswordViewModel
+import com.clipforge.app.presentation.notifications.NotificationsViewModel
+import com.clipforge.app.presentation.profile.SettingsLink
+import com.clipforge.app.ui.screens.AccountRoute
+import com.clipforge.app.ui.screens.ForgotPasswordRoute
+import com.clipforge.app.ui.screens.HelpScreen
+import com.clipforge.app.ui.screens.LegalScreen
+import com.clipforge.app.ui.screens.NotificationsRoute
 import com.clipforge.app.ui.components.LocalSnackbarHostState
 import com.clipforge.app.ui.components.TabScaffold
 import com.clipforge.app.ui.navigation.AnimatedNavHost
@@ -109,7 +118,30 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
             onLoggedIn = { nav.reset(Screen.Dashboard) },
             // replace (not push): Login and Sign-up swap places, so Back returns to the welcome screen.
             onSignUp = { nav.replace(Screen.SignUp) },
+            onForgotPassword = { nav.push(Screen.ForgotPassword(it)) },
         )
+
+        is Screen.ForgotPassword -> ForgotPasswordRoute(
+            viewModel = viewModel(entry) { ForgotPasswordViewModel(c.accountRepository, screen.email) },
+            onBack = { nav.back() },
+            onDone = { nav.back() },
+        )
+
+        Screen.Notifications -> NotificationsRoute(
+            viewModel = viewModel(entry) { NotificationsViewModel(c.notificationRepository) },
+            onBack = { nav.back() },
+            onOpenProject = openEditor,
+        )
+
+        Screen.Account -> AccountRoute(
+            viewModel = viewModel(entry) { AccountViewModel(c.authRepository, c.accountRepository) },
+            onBack = { nav.back() },
+            onAccountDeleted = { nav.reset(Screen.Onboarding) },
+        )
+
+        Screen.Help -> HelpScreen(onBack = { nav.back() })
+
+        is Screen.Legal -> LegalScreen(privacy = screen.privacy, onBack = { nav.back() })
 
         Screen.SignUp -> SignUpRoute(
             viewModel = viewModel(entry) { SignUpViewModel(SignUpUseCase(c.authRepository)) },
@@ -144,9 +176,11 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
         )
 
         is Screen.Editor -> EditorRoute(
-            viewModel = viewModel(entry) { EditorViewModel(screen.projectId, c.projectRepository, c.mediaRepository) },
+            viewModel = viewModel(entry) { EditorViewModel(screen.projectId, c.projectRepository, c.mediaRepository, c.editJobRepository) },
             onBack = { nav.back() },
             onExport = { nav.push(Screen.Export(it)) },
+            // A new version of the edit: follow it, and come back to a fresh Editor when it's done.
+            onOpenProcessing = { nav.replace(Screen.Processing(it)) },
         )
 
         is Screen.Export -> ExportRoute(
@@ -168,8 +202,11 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
                     viewModel = viewModel(entry) {
                         DashboardViewModel(
                             c.authRepository, c.projectRepository, c.reportRepository, c.settingsRepository, ::currentHourOfDay,
+                            c.notificationRepository,
                         )
                     },
+                    onOpenNotifications = { nav.push(Screen.Notifications) },
+                    onOpenHelp = { nav.push(Screen.Help) },
                     onNewProject = { nav.push(Screen.NewProject(it)) },
                     onOpenEditor = openEditor,
                     onOpenProjects = { nav.selectTab(Tab.Projects) },
@@ -189,6 +226,16 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
                     ProfileRoute(
                         viewModel = viewModel(entry) { ProfileViewModel(c.authRepository, c.settingsRepository) },
                         onLoggedOut = { nav.reset(Screen.Onboarding) },
+                        onOpen = { link ->
+                            nav.push(
+                                when (link) {
+                                    SettingsLink.Account -> Screen.Account
+                                    SettingsLink.Help -> Screen.Help
+                                    SettingsLink.Privacy -> Screen.Legal(privacy = true)
+                                    SettingsLink.Terms -> Screen.Legal(privacy = false)
+                                },
+                            )
+                        },
                     )
                 }
             }

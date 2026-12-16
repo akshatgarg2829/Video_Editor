@@ -3,6 +3,8 @@ package com.clipforge.app.presentation.editor
 import androidx.lifecycle.viewModelScope
 import com.clipforge.app.domain.model.AiSuggestion
 import com.clipforge.app.domain.model.Caption
+import com.clipforge.app.domain.model.EditReport
+import com.clipforge.app.domain.repository.EditJobRepository
 import com.clipforge.app.domain.model.ProjectStatus
 import com.clipforge.app.domain.model.VideoSource
 import com.clipforge.app.domain.model.at
@@ -59,7 +61,15 @@ data class EditorUiState(
     val captionsStatus: CaptionsStatus = CaptionsStatus.NoVideo,
     /** The "Show on video" switch: draw the current caption over the player. */
     val showCaptions: Boolean = true,
+    /** What the AI did in this edit; null for drafts and sample projects. */
+    val report: EditReport? = null,
+    /** A new edit with the applied suggestions is being started. */
+    val isUpdating: Boolean = false,
+    val confirmDelete: Boolean = false,
 ) {
+    val appliedCount: Int get() = suggestions.count { it.applied }
+    /** The applied suggestions' changes, merged (later ones win). */
+    val pendingChanges: Map<String, String> get() = suggestions.filter { it.applied }.fold(emptyMap()) { acc, s -> acc + s.suggestion.changes }
     val canUndo: Boolean get() = history.isNotEmpty()
     val remainingSuggestions: Int get() = suggestions.count { !it.applied }
     val positionSeconds: Int get() = (positionMillis / 1000).toInt()
@@ -84,6 +94,11 @@ sealed interface EditorEvent {
     /** A line in the Captions panel was tapped: jump to where it starts. */
     data class CaptionTapped(val caption: Caption) : EditorEvent
     data object ExportClicked : EditorEvent
+    /** Re-run the AI edit with the applied suggestions. */
+    data object UpdateEditClicked : EditorEvent
+    data object DeleteClicked : EditorEvent
+    data object DeleteConfirmed : EditorEvent
+    data object DeleteDismissed : EditorEvent
     /** The timeline was tapped at [fraction] (0 = start, 1 = end). */
     data class SeekTo(val fraction: Float) : EditorEvent
 
@@ -97,6 +112,10 @@ sealed interface EditorEvent {
 
 sealed interface EditorEffect {
     data class OpenExport(val projectId: String) : EditorEffect
+    /** A new edit started: follow it on the Processing screen. */
+    data class OpenProcessing(val jobId: String) : EditorEffect
+    /** The project was deleted. */
+    data object Closed : EditorEffect
     data class ShowMessage(val message: String) : EditorEffect
 }
 
@@ -104,6 +123,8 @@ class EditorViewModel(
     private val projectId: String,
     private val projects: ProjectRepository,
     private val media: MediaRepository,
+    /** Re-edits with suggestions; null in tests that don't need it. */
+    private val editJobs: EditJobRepository? = null,
 ) : MviViewModel<EditorUiState, EditorEvent, EditorEffect>(EditorUiState()) {
 
     /** Simulated playback, only while there is no real video. */
@@ -126,8 +147,16 @@ class EditorViewModel(
                 )
             }
             launch { loadVideo() }
-            val suggestions = projects.getSuggestions(projectId)
-            setState { copy(isLoading = false, suggestions = suggestions.map { SuggestionUi(it, applied = false) }) }
+            val report = try {
+                projects.getEditReport(projectId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            setState {
+                copy(isLoading = false, report = report, suggestions = report?.suggestions.orEmpty().map { SuggestionUi(it, applied = false) })
+            }
         }
     }
 
@@ -148,6 +177,8 @@ class EditorViewModel(
                 video = video,
                 // The video's own length is the truth (the edit may differ from the project's estimate).
                 durationSeconds = if (video.durationSeconds > 0) video.durationSeconds else durationSeconds,
+                // Captions already drawn into the picture by the AI: don't draw them a second time.
+                showCaptions = !video.burnedCaptions,
             )
         }
         if (video != null && video.mediaId.isNotEmpty()) loadCaptions(video.mediaId)
@@ -191,6 +222,10 @@ class EditorViewModel(
                 pause()
                 sendEffect(EditorEffect.OpenExport(projectId))
             }
+            EditorEvent.UpdateEditClicked -> updateEdit()
+            EditorEvent.DeleteClicked -> setState { copy(confirmDelete = true) }
+            EditorEvent.DeleteDismissed -> setState { copy(confirmDelete = false) }
+            EditorEvent.DeleteConfirmed -> delete()
             is EditorEvent.SeekTo -> seekTo(event.fraction)
             is EditorEvent.PlayerProgress -> setState {
                 copy(
@@ -235,6 +270,41 @@ class EditorViewModel(
                 suggestions = suggestions.map { if (it.suggestion.id == last) it.copy(applied = false) else it },
                 history = history.dropLast(1),
             )
+        }
+    }
+
+    private fun updateEdit() {
+        val jobs = editJobs ?: return
+        val changes = currentState.pendingChanges
+        if (changes.isEmpty() || currentState.isUpdating) return
+        pause()
+        setState { copy(isUpdating = true) }
+        viewModelScope.launch {
+            val project = projects.getProject(projectId)
+            val jobId = try {
+                project?.let { jobs.reEdit(it, changes) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            setState { copy(isUpdating = false) }
+            if (jobId != null) sendEffect(EditorEffect.OpenProcessing(jobId)) else sendEffect(EditorEffect.ShowMessage(Strings.Editor.REEDIT_FAILED))
+        }
+    }
+
+    private fun delete() {
+        setState { copy(confirmDelete = false) }
+        pause()
+        viewModelScope.launch {
+            try {
+                projects.deleteProject(projectId)
+                sendEffect(EditorEffect.Closed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                sendEffect(EditorEffect.ShowMessage(e.message ?: Strings.Errors.REQUEST_FAILED))
+            }
         }
     }
 

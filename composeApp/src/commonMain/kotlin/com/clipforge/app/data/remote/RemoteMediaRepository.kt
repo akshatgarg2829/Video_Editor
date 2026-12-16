@@ -80,6 +80,6 @@ class RemoteMediaRepository(
     }
 }
 
-fun PlaybackDto.toDomain() = VideoSource(url = url, durationSeconds = durationSeconds, edited = edited, mediaId = mediaId)
+fun PlaybackDto.toDomain() = VideoSource(url = url, durationSeconds = durationSeconds, edited = edited, mediaId = mediaId, burnedCaptions = burnedCaptions)
 
 fun MediaDto.toDomain() = MediaFile(id = id, fileName = fileName, sizeBytes = sizeBytes, durationSeconds = durationSeconds)

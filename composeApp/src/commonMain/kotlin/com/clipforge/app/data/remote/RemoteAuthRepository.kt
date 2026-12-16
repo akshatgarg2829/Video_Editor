@@ -99,5 +99,14 @@ class RemoteAuthRepository(
         }
     }
 
+    /** The name or email changed on the server (Account screen): keep the saved login in step. */
+    fun userChanged(fresh: User) {
+        sessions.load()?.let { sessions.save(it.copy(userId = fresh.id, name = fresh.name, email = fresh.email)) }
+        user.value = fresh
+    }
+
+    /** The account was deleted: forget the login on this phone. */
+    fun accountDeleted() = forget()
+
     private fun StoredSession.toUser() = User(id = userId, name = name, email = email)
 }

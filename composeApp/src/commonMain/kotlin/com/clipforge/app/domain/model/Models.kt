@@ -76,6 +76,8 @@ data class VideoSource(
     val url: String,
     val durationSeconds: Int,
     val edited: Boolean,
+    /** The captions are drawn into the picture by the AI edit (the app then doesn't draw them again). */
+    val burnedCaptions: Boolean = false,
     /** The server's id for this video file. Captions belong to a file, so they're looked up by it. */
     val mediaId: String = "",
 )
@@ -137,11 +139,12 @@ enum class TargetLength(val label: String, val seconds: Int?) {
 
 enum class AiTool(val title: String, val description: String, val enabledByDefault: Boolean) {
     RemoveSilences(Strings.AiTools.REMOVE_SILENCES, Strings.AiTools.REMOVE_SILENCES_DESC, true),
+    RemoveFillers(Strings.AiTools.REMOVE_FILLERS, Strings.AiTools.REMOVE_FILLERS_DESC, true),
     Captions(Strings.AiTools.CAPTIONS, Strings.AiTools.CAPTIONS_DESC, true),
     HypeFx(Strings.AiTools.HYPE_FX, Strings.AiTools.HYPE_FX_DESC, true),
     Music(Strings.AiTools.MUSIC, Strings.AiTools.MUSIC_DESC, true),
-    BRoll(Strings.AiTools.BROLL, Strings.AiTools.BROLL_DESC, false),
     ColorGrade(Strings.AiTools.COLOR_GRADE, Strings.AiTools.COLOR_GRADE_DESC, true),
+    CleanAudio(Strings.AiTools.CLEAN_AUDIO, Strings.AiTools.CLEAN_AUDIO_DESC, true),
     ;
 
     companion object {
@@ -161,12 +164,11 @@ data class EditSettings(
 
 /** The steps of an AI edit, with the share of the total progress each one ends at (same as the server's). */
 enum class JobStage(val label: String, val endsAt: Float) {
-    Analysing(Strings.JobStages.ANALYSING, 0.05f),
-    FindingSilences(Strings.JobStages.FINDING_SILENCES, 0.25f),
-    Cutting(Strings.JobStages.CUTTING, 0.30f),
-    Rendering(Strings.JobStages.RENDERING, 0.90f),
-    /** Speech-to-text on the edited video. Skipped quickly when captions weren't asked for. */
-    Captions(Strings.JobStages.CAPTIONS, 0.97f),
+    // The server's stages and where each ends (see server jobs/JobModels.kt).
+    Analysing(Strings.JobStages.ANALYSING, 0.15f),
+    Transcribing(Strings.JobStages.TRANSCRIBING, 0.45f),
+    Planning(Strings.JobStages.PLANNING, 0.50f),
+    Rendering(Strings.JobStages.RENDERING, 0.95f),
     Saving(Strings.JobStages.SAVING, 1.00f),
     ;
 
@@ -191,10 +193,43 @@ data class EditJob(
 
 // ----------------------------------------------------------------- Editor
 
+/**
+ * A change the AI suggests for another version of the edit. [changes] go to the server as they
+ * are (e.g. `music=true`, `target=45`) when the user applies it.
+ */
 data class AiSuggestion(
     val id: String,
     val title: String,
     val detail: String,
+    val changes: Map<String, String> = emptyMap(),
+)
+
+/** What the AI edit engine did, in plain words, plus publishing text and ideas for another version. */
+data class EditReport(
+    val title: String,
+    val description: String,
+    val tags: List<String>,
+    /** "Cut 1:12 (40%): 3:00 → 1:48." */
+    val actions: List<String>,
+    /** "0:42 \"Let's go\" moment" */
+    val highlights: List<String>,
+    val suggestions: List<AiSuggestion>,
+    /** "claude" when the Claude planner chose the moments, otherwise "local". */
+    val planner: String = "local",
+)
+
+// ----------------------------------------------------------------- Notifications
+
+enum class NotificationKind { EditReady, EditFailed, ExportReady, Welcome }
+
+data class AppNotification(
+    val id: String,
+    val kind: NotificationKind,
+    val title: String,
+    val body: String,
+    val projectId: String?,
+    val timeLabel: String,
+    val read: Boolean,
 )
 
 // ----------------------------------------------------------------- Export
@@ -234,7 +269,18 @@ data class ExportResult(
     val quality: VideoQuality,
     val sizeGigabytes: Double,
     val publishedTo: Set<Destination>,
+    /** Where the video was saved on the phone (a content:// address on Android), for sharing. */
+    val savedUri: String? = null,
+    val fileName: String = "",
 )
+
+/** Where an export is. */
+sealed interface ExportProgress {
+    /** The server is rendering it at the chosen quality. */
+    data class Rendering(val fraction: Float) : ExportProgress
+    /** It's being saved to the phone's gallery. */
+    data class Saving(val fraction: Float) : ExportProgress
+}
 
 // ----------------------------------------------------------------- Reports
 

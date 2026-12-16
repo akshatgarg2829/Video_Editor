@@ -1,6 +1,7 @@
 package com.clipforge.app.testutil
 
 import com.clipforge.app.domain.model.AuthProvider
+import com.clipforge.app.domain.model.ExportProgress
 import com.clipforge.app.domain.model.ExportResult
 import com.clipforge.app.domain.model.ExportSettings
 import com.clipforge.app.domain.model.SessionCheck
@@ -48,6 +49,6 @@ class RecordingAuthRepository(
 }
 
 class FailingExportRepository(private val message: String) : ExportRepository {
-    override suspend fun export(projectId: String, settings: ExportSettings): Result<ExportResult> =
+    override suspend fun export(projectId: String, settings: ExportSettings, onProgress: (ExportProgress) -> Unit): Result<ExportResult> =
         Result.failure(IllegalStateException(message))
 }

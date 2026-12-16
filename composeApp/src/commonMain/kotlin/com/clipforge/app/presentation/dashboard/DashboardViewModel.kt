@@ -8,6 +8,7 @@ import com.clipforge.app.domain.model.Project
 import com.clipforge.app.domain.model.ReportPeriod
 import com.clipforge.app.domain.model.User
 import com.clipforge.app.domain.repository.AuthRepository
+import com.clipforge.app.domain.repository.NotificationRepository
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.domain.repository.ReportRepository
 import com.clipforge.app.domain.repository.SettingsRepository
@@ -78,6 +79,8 @@ sealed interface DashboardEffect {
     data object OpenProjects : DashboardEffect
     data object OpenReports : DashboardEffect
     data object OpenProfile : DashboardEffect
+    data object OpenNotifications : DashboardEffect
+    data object OpenHelp : DashboardEffect
     data object LoggedOut : DashboardEffect
     data class ShowMessage(val message: String) : DashboardEffect
 }
@@ -88,6 +91,8 @@ class DashboardViewModel(
     private val reports: ReportRepository,
     private val settings: SettingsRepository,
     hourOfDay: () -> Int,
+    /** For the dot on the bell; null in tests that don't need it. */
+    private val notifications: NotificationRepository? = null,
 ) : MviViewModel<DashboardUiState, DashboardEvent, DashboardEffect>(
     DashboardUiState(greeting = greetingFor(hourOfDay()), user = auth.currentUser.value),
 ) {
@@ -107,6 +112,16 @@ class DashboardViewModel(
         viewModelScope.launch {
             val plan = settings.getPlan()
             setState { copy(plan = plan) }
+        }
+        refreshUnread()
+    }
+
+    /** Asks the server whether anything new happened (an edit finished while you were away). */
+    fun refreshUnread() {
+        val repo = notifications ?: return
+        viewModelScope.launch {
+            val unread = runCatching { repo.list().any { !it.read } }.getOrNull() ?: return@launch
+            setState { copy(hasUnreadNotifications = unread) }
         }
     }
 
@@ -135,9 +150,10 @@ class DashboardViewModel(
             DrawerItem.Projects -> sendEffect(DashboardEffect.OpenProjects)
             DrawerItem.Reports -> sendEffect(DashboardEffect.OpenReports)
             DrawerItem.Notifications -> openNotifications()
+            DrawerItem.Help -> sendEffect(DashboardEffect.OpenHelp)
             DrawerItem.NewEdit -> sendEffect(DashboardEffect.OpenNewProject(null))
             DrawerItem.Profile -> sendEffect(DashboardEffect.OpenProfile)
-            DrawerItem.ConnectedAccounts, DrawerItem.Help ->
+            DrawerItem.ConnectedAccounts ->
                 sendEffect(DashboardEffect.ShowMessage(Strings.Profile.linkSoon(item.title)))
             DrawerItem.Upgrade -> sendEffect(DashboardEffect.ShowMessage(Strings.Profile.UPGRADE_SOON))
         }
@@ -145,7 +161,8 @@ class DashboardViewModel(
 
     private fun openNotifications() {
         setState { copy(hasUnreadNotifications = false) }
-        sendEffect(DashboardEffect.ShowMessage(Strings.Dashboard.ALL_CAUGHT_UP))
+        if (notifications != null) sendEffect(DashboardEffect.OpenNotifications)
+        else sendEffect(DashboardEffect.ShowMessage(Strings.Dashboard.ALL_CAUGHT_UP))
     }
 
     private fun logout() {

@@ -135,6 +135,13 @@ data class CreateJobRequestDto(
     /** Make captions with speech-to-text after the edit. */
     val captions: Boolean = false,
     val brief: String,
+    /** The edit type ("youtube", "shorts", "gaming", "podcast"): it changes how the AI edits. */
+    val type: String? = null,
+    val removeFillers: Boolean = true,
+    val hypeFx: Boolean = true,
+    val music: Boolean = false,
+    val colorGrade: Boolean = true,
+    val cleanAudio: Boolean = true,
 )
 
 /**
@@ -176,6 +183,8 @@ object ApiErrorCodes {
     const val FILE_TOO_LARGE = "FILE_TOO_LARGE"
     const val JOB_NOT_FOUND = "JOB_NOT_FOUND"
     const val MEDIA_NOT_READY = "MEDIA_NOT_READY"
+    const val WRONG_PASSWORD = "WRONG_PASSWORD"
+    const val NO_EDIT = "NO_EDIT"
 }
 
 /** Converts the API's user into the app's own domain model. */
@@ -190,6 +199,7 @@ data class PlaybackDto(
     val durationSeconds: Int,
     val edited: Boolean,
     val expiresAt: String,
+    val burnedCaptions: Boolean = false,
 )
 
 /** `GET /api/v1/media/{id}/captions`: the captions of one video file, in order. Times are in milliseconds. */
@@ -206,3 +216,80 @@ data class CaptionSegmentDto(
     val endMs: Long,
     val text: String,
 )
+
+// ------------------------------------------------------------------ AI edit summary, re-edits, exports
+
+@Serializable
+data class HighlightDto(val atSeconds: Double, val label: String)
+
+@Serializable
+data class SuggestionDto(val id: String, val title: String, val detail: String, val changes: Map<String, String> = emptyMap())
+
+/** `GET /api/v1/projects/{id}/edit`: what the AI edit engine did. */
+@Serializable
+data class EditSummaryDto(
+    val title: String = "",
+    val description: String = "",
+    val tags: List<String> = emptyList(),
+    val actions: List<String> = emptyList(),
+    val highlights: List<HighlightDto> = emptyList(),
+    val suggestions: List<SuggestionDto> = emptyList(),
+    val planner: String = "local",
+)
+
+@Serializable
+data class ReEditRequestDto(val changes: Map<String, String>)
+
+/** quality: "hd" (720p), "fullhd" (1080p) or "uhd" (4K); fps: 30 or 60. */
+@Serializable
+data class ExportRequestDto(val quality: String, val fps: Int)
+
+@Serializable
+data class DownloadDto(val url: String, val fileName: String, val sizeBytes: Long, val expiresAt: String)
+
+// ------------------------------------------------------------------ notifications, reports, account
+
+@Serializable
+data class NotificationDto(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val body: String,
+    val projectId: String? = null,
+    val createdAt: String,
+    val read: Boolean,
+)
+
+@Serializable
+data class NotificationListDto(val notifications: List<NotificationDto>, val unread: Int)
+
+@Serializable data class ChartPointDto(val label: String, val value: Int)
+@Serializable data class KpiDto(val label: String, val value: String, val note: String)
+@Serializable data class TypeCountDto(val type: String, val count: Int)
+
+@Serializable
+data class ReportDto(
+    val period: String,
+    val chartTitle: String,
+    val chart: List<ChartPointDto>,
+    val kpis: List<KpiDto>,
+    val editsByType: List<TypeCountDto>,
+    val storageUsedGb: Double,
+    val storageTotalGb: Double,
+)
+
+@Serializable
+data class UsageDto(
+    val plan: String,
+    val minutesUsed: Int,
+    val minutesTotal: Int,
+    val renews: String,
+    val storageUsedGb: Double = 0.0,
+    val storageTotalGb: Double = 0.0,
+)
+
+@Serializable data class UpdateProfileRequestDto(val name: String)
+@Serializable data class ChangePasswordRequestDto(val currentPassword: String, val newPassword: String)
+@Serializable data class DeleteAccountRequestDto(val password: String)
+@Serializable data class ForgotPasswordRequestDto(val email: String)
+@Serializable data class ResetPasswordRequestDto(val email: String, val code: String, val newPassword: String)

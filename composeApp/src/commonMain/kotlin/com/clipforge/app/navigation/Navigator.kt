@@ -21,6 +21,13 @@ sealed interface Screen {
     data object Projects : Screen
     data object Reports : Screen
     data object Profile : Screen
+    data object Notifications : Screen
+    data object Account : Screen
+    /** "Forgot password?", starting with the email typed on Login. */
+    data class ForgotPassword(val email: String = "") : Screen
+    data object Help : Screen
+    /** The privacy policy ([privacy] true) or the terms of use. */
+    data class Legal(val privacy: Boolean) : Screen
 }
 
 /** Bottom-navigation tabs. */

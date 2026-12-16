@@ -55,8 +55,8 @@ import java.time.Clock
  * | GET    /api/v1/reports?period=week      | numbers for the Reports screen (week/month/year)  | 200           |
  * | GET    /api/v1/me/usage                 | plan, AI minutes used this month, storage         | 200           |
  * | PATCH  /api/v1/me                       | change your name                                  | 200, 400      |
- * | POST   /api/v1/me/password              | change your password (signs out other phones)     | 204, 400, 401 |
- * | DELETE /api/v1/me                       | delete your account and everything in it          | 204, 401      |
+ * | POST   /api/v1/me/password              | change your password (signs out other phones)     | 204, 400, 403 |
+ * | DELETE /api/v1/me                       | delete your account and everything in it          | 204, 403      |
  * | POST   /api/v1/auth/forgot-password     | email a 6-digit reset code                        | 200           |
  * | POST   /api/v1/auth/reset-password      | set a new password with the code                  | 204, 400      |
  */
@@ -161,7 +161,8 @@ private suspend fun ApplicationCall.respondAccountError(result: AccountResult<*>
         HttpStatusCode.BadRequest,
         ApiError(ErrorCodes.VALIDATION_FAILED, result.fieldErrors.values.first(), result.fieldErrors),
     )
-    AccountResult.WrongPassword -> respond(HttpStatusCode.Unauthorized, ApiError(ErrorCodes.INVALID_CREDENTIALS, "That password isn't right."))
+    // 403, not 401: 401 means "your login expired" to the app, which would then refresh and retry.
+    AccountResult.WrongPassword -> respond(HttpStatusCode.Forbidden, ApiError(ErrorCodes.WRONG_PASSWORD, "That password isn't right."))
     AccountResult.NotFound -> respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.NOT_FOUND, "This account doesn't exist."))
     is AccountResult.Success -> respond(HttpStatusCode.OK)
 }

@@ -34,5 +34,6 @@ object ErrorCodes {
     const val NO_VIDEO = "NO_VIDEO"
     const val NO_CAPTIONS = "NO_CAPTIONS"
     const val NO_EDIT = "NO_EDIT"
+    const val WRONG_PASSWORD = "WRONG_PASSWORD"
     const val INTERNAL = "INTERNAL_ERROR"
 }

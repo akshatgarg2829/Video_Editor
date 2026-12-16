@@ -225,24 +225,25 @@ class AiSettingsViewModelTest {
             assertEquals(TargetLength.OneMinute, settings.targetLength)
             assertEquals(sampleMedia.copy(id = "med_1"), media)
             assertTrue(estimatedMinutes >= 1)
-            assertTrue(summary.startsWith("5 AI tools on · 9:16 · 60 s"))
+            assertTrue(summary.startsWith("7 AI tools on · 9:16 · 60 s"), summary)
         }
     }
 
     @Test fun changingOptionsUpdatesSettingsAndEstimate() = runTest {
         val (vm, _) = vm()
         val before = vm.state.value.estimatedMinutes
-        vm.onEvent(AiSettingsEvent.ToolToggled(AiTool.BRoll, true))
+        vm.onEvent(AiSettingsEvent.ToolToggled(AiTool.CleanAudio, false))
+        vm.onEvent(AiSettingsEvent.ToolToggled(AiTool.CleanAudio, true))
         vm.onEvent(AiSettingsEvent.AspectRatioSelected(AspectRatio.Square))
         vm.onEvent(AiSettingsEvent.TargetLengthSelected(TargetLength.Full))
         with(vm.state.value) {
-            assertTrue(AiTool.BRoll in settings.tools)
+            assertTrue(AiTool.CleanAudio in settings.tools)
             assertEquals(AspectRatio.Square, settings.aspectRatio)
             assertEquals(TargetLength.Full, settings.targetLength)
             assertTrue(estimatedMinutes > before)
         }
-        vm.onEvent(AiSettingsEvent.ToolToggled(AiTool.BRoll, false))
-        assertFalse(AiTool.BRoll in vm.state.value.settings.tools)
+        vm.onEvent(AiSettingsEvent.ToolToggled(AiTool.CleanAudio, false))
+        assertFalse(AiTool.CleanAudio in vm.state.value.settings.tools)
     }
 
     @Test fun shortBriefShowsError() = runTest {
@@ -281,11 +282,11 @@ class ProcessingViewModelTest {
 
     @Test fun stepStatesFollowProgress() {
         val steps = ProcessingViewModel.stepsFor(0.4f)
-        assertEquals(listOf(StepStatus.Done, StepStatus.Done, StepStatus.Done, StepStatus.Active, StepStatus.Pending, StepStatus.Pending), steps.map { it.status })
-        // Rendering runs 0.30 → 0.90, so 0.40 is ~16% of the way.
-        assertEquals(16, steps[3].percent)
-        // 0.93 is inside the captions step (0.90 → 0.97).
-        assertEquals(StepStatus.Active, ProcessingViewModel.stepsFor(0.93f)[4].status)
+        assertEquals(listOf(StepStatus.Done, StepStatus.Active, StepStatus.Pending, StepStatus.Pending, StepStatus.Pending), steps.map { it.status })
+        // Listening (speech-to-text) runs 0.15 → 0.45, so 0.40 is ~83% of the way.
+        assertEquals(83, steps[1].percent)
+        // 0.60 is inside rendering (0.50 → 0.95).
+        assertEquals(StepStatus.Active, ProcessingViewModel.stepsFor(0.60f)[3].status)
         assertTrue(ProcessingViewModel.stepsFor(1f).all { it.status == StepStatus.Done })
         assertEquals(StepStatus.Active, ProcessingViewModel.stepsFor(0f).first().status)
         assertEquals(JobStage.entries.size, steps.size)
@@ -294,6 +295,7 @@ class ProcessingViewModelTest {
     @Test fun aFailedJobShowsWhy() = runTest {
         val failing = object : com.clipforge.app.domain.repository.EditJobRepository {
             override suspend fun startJob(project: com.clipforge.app.domain.model.Project, mediaId: String, settings: com.clipforge.app.domain.model.EditSettings) = "job_1"
+            override suspend fun reEdit(project: com.clipforge.app.domain.model.Project, changes: Map<String, String>) = "job_2"
             override fun observeJob(jobId: String) = kotlinx.coroutines.flow.flowOf(
                 com.clipforge.app.domain.model.EditJob("job_1", "prj_1", "Raw", DefaultEditSettingsUseCase()(EditType.Gaming), 60, 0.2f, error = "This file has no video in it."),
             )

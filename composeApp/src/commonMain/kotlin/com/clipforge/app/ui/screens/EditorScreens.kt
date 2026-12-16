@@ -101,6 +101,16 @@ import com.clipforge.app.domain.model.VideoQuality
 import com.clipforge.app.presentation.editor.EditorEffect
 import com.clipforge.app.presentation.editor.EditorEvent
 import com.clipforge.app.presentation.editor.EditorTool
+import com.clipforge.app.ui.components.LinkText
+import com.clipforge.app.ui.components.Meter
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import com.clipforge.app.platform.rememberVideoSharer
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.DeleteOutline
+import com.clipforge.app.ui.components.ConfirmDialog
 import com.clipforge.app.presentation.editor.CaptionsStatus
 import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.util.formatDuration
@@ -152,14 +162,25 @@ private val EditorTool.icon: ImageVector
     }
 
 @Composable
-fun EditorRoute(viewModel: EditorViewModel, onBack: () -> Unit, onExport: (String) -> Unit) {
+fun EditorRoute(viewModel: EditorViewModel, onBack: () -> Unit, onExport: (String) -> Unit, onOpenProcessing: (String) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is EditorEffect.OpenExport -> onExport(effect.projectId)
             is EditorEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+            is EditorEffect.OpenProcessing -> onOpenProcessing(effect.jobId)
+            EditorEffect.Closed -> onBack()
         }
+    }
+    if (state.confirmDelete) {
+        ConfirmDialog(
+            title = Strings.Editor.DELETE_TITLE,
+            body = Strings.Editor.DELETE_BODY,
+            confirmLabel = Strings.Editor.DELETE,
+            onConfirm = { viewModel.onEvent(EditorEvent.DeleteConfirmed) },
+            onDismiss = { viewModel.onEvent(EditorEvent.DeleteDismissed) },
+        )
     }
     EditorScreen(state, viewModel::onEvent, onBack)
 }
@@ -186,6 +207,8 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                 Text(state.title, style = MaterialTheme.typography.titleSmall, color = CfColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(state.subtitle, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary, maxLines = 1)
             }
+            HeaderIconButton(Icons.Rounded.DeleteOutline, Strings.Editor.DELETE_PROJECT, { onEvent(EditorEvent.DeleteClicked) })
+            Spacer(Modifier.width(10.dp))
             HeaderIconButton(Icons.AutoMirrored.Rounded.Undo, Strings.Editor.UNDO, { onEvent(EditorEvent.Undo) }, enabled = state.canUndo)
             Spacer(Modifier.width(10.dp))
             Text(
@@ -354,6 +377,22 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                 }
             }
             if (state.isLoading) SkeletonListRows(3)
+            if (!state.isLoading) {
+                val report = state.report
+                when {
+                    report == null -> Text(Strings.Editor.NO_EDIT_YET, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                    state.suggestions.isEmpty() -> Text(Strings.Editor.NO_SUGGESTIONS, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                }
+            }
+            AnimatedVisibility(state.appliedCount > 0, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                PrimaryButton(
+                    text = Strings.Editor.updateEdit(state.appliedCount),
+                    onClick = { onEvent(EditorEvent.UpdateEditClicked) },
+                    icon = Icons.Rounded.AutoAwesome,
+                    loading = state.isUpdating,
+                )
+            }
+            state.report?.let { WhatTheAiDid(it) }
             state.suggestions.forEach { item ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
@@ -416,6 +455,39 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                         Text(tool.label, color = color, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The AI's own account of the edit: what it cut and added, and its best moments. */
+@Composable
+private fun WhatTheAiDid(report: com.clipforge.app.domain.model.EditReport) {
+    var open by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
+            .border(1.dp, CfColors.Border, RoundedCornerShape(16.dp))
+            .pressable(RoundedCornerShape(16.dp), pressedScale = 0.99f) { open = !open }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.Insights, CfColors.Lime, size = 34.dp, iconSize = 16.dp, corner = 10.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(Strings.Editor.WHAT_AI_DID, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = CfColors.TextPrimary)
+                Text(
+                    report.actions.firstOrNull { it.startsWith("Cut") || it.startsWith("Picked") } ?: report.actions.firstOrNull().orEmpty(),
+                    style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary, maxLines = if (open) 3 else 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, tint = CfColors.TextSecondary)
+        }
+        AnimatedVisibility(open) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (report.planner == "claude") Text(Strings.Editor.PLANNED_BY_CLAUDE, style = MaterialTheme.typography.labelSmall, color = CfColors.PrimaryText)
+                report.actions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary) }
+                report.highlights.forEach { Text("★ $it", style = MaterialTheme.typography.bodySmall, color = CfColors.Lime) }
             }
         }
     }
@@ -565,10 +637,16 @@ private fun RowScope.Gap(weight: Float) {
 @Composable
 fun ExportRoute(viewModel: ExportViewModel, onBack: () -> Unit, onHome: () -> Unit, onProjects: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbarHostState.current
+    val sharer = rememberVideoSharer()
+    val clipboard = LocalClipboardManager.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             ExportEffect.GoHome -> onHome()
             ExportEffect.OpenProjects -> onProjects()
+            is ExportEffect.Share -> sharer.share(effect.uri, effect.destination, effect.text)
+            is ExportEffect.CopyText -> clipboard.setText(AnnotatedString(effect.text))
+            is ExportEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }
     ExportScreen(state, viewModel::onEvent, onBack)
@@ -606,8 +684,13 @@ private fun ExportSuccessScreen(success: ExportSuccess, onEvent: (ExportEvent) -
         Text(Strings.Export.SUCCESS_TITLE, style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Text(success.message, style = MaterialTheme.typography.bodyLarge, color = CfColors.TextSecondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.weight(1f))
+        FieldLabel(Strings.Export.SHARE_TO)
+        success.shareTargets.forEach { d ->
+            SecondaryButton(Strings.Export.shareTo(d.label), { onEvent(ExportEvent.ShareClicked(d)) }, Modifier.fillMaxWidth())
+        }
+        SecondaryButton(Strings.Export.SHARE_MORE, { onEvent(ExportEvent.ShareClicked(null)) }, Modifier.fillMaxWidth())
+        LinkText(Strings.Export.COPY_TITLE, { onEvent(ExportEvent.CopyMetadataClicked) }, Modifier.align(Alignment.CenterHorizontally))
         PrimaryButton(Strings.Export.BACK_TO_HOME, { onEvent(ExportEvent.BackToHomeClicked) })
-        SecondaryButton(Strings.Export.OPEN_PROJECTS, { onEvent(ExportEvent.OpenProjectsClicked) }, Modifier.fillMaxWidth())
     }
 }
 
@@ -617,10 +700,16 @@ private fun ExportForm(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onB
         spacing = 16.dp,
         bottomBar = {
             ErrorText(state.error, Modifier.fillMaxWidth())
+            AnimatedVisibility(state.isExporting) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(state.progressLabel, style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                    Meter(state.progressFraction, CfColors.PrimaryText)
+                }
+            }
             PrimaryButton(
                 if (state.isExporting) Strings.Export.EXPORTING else Strings.Export.EXPORT_AND_PUBLISH,
                 { onEvent(ExportEvent.ExportClicked) },
-                enabled = state.destinations.isNotEmpty(),
+                enabled = state.canExport,
                 loading = state.isExporting,
                 haptic = HapticFeedbackType.Confirm,
             )
@@ -650,7 +739,7 @@ private fun ExportForm(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onB
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FieldLabel(Strings.Export.PUBLISH_TO)
             GroupedCard {
-                Destination.entries.forEachIndexed { i, d ->
+                Destination.entries.filter { it.isPlatform }.forEachIndexed { i, d ->
                     if (i > 0) RowDivider()
                     val on = d in state.destinations
                     val box by animatedColor(if (on) CfColors.PrimaryStrong else Color.Transparent)

@@ -5,6 +5,7 @@ import com.clipforge.app.domain.model.AspectRatio
 import com.clipforge.app.domain.model.Destination
 import com.clipforge.app.domain.model.EditSettings
 import com.clipforge.app.domain.model.EditType
+import com.clipforge.app.domain.model.ExportProgress
 import com.clipforge.app.domain.model.ExportResult
 import com.clipforge.app.domain.model.ExportSettings
 import com.clipforge.app.domain.model.FrameRate
@@ -229,9 +230,9 @@ sealed interface ExportOutcome {
 }
 
 class ExportAndPublishUseCase(private val exports: ExportRepository) {
-    suspend operator fun invoke(projectId: String, settings: ExportSettings): ExportOutcome {
+    suspend operator fun invoke(projectId: String, settings: ExportSettings, onProgress: (ExportProgress) -> Unit = {}): ExportOutcome {
         if (settings.destinations.isEmpty()) return ExportOutcome.NoDestination
-        return exports.export(projectId, settings).fold(
+        return exports.export(projectId, settings, onProgress).fold(
             onSuccess = { ExportOutcome.Success(it) },
             onFailure = { ExportOutcome.Failure(it.message ?: Strings.Errors.EXPORT_FAILED) },
         )

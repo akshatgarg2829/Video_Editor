@@ -75,6 +75,8 @@ fun DashboardRoute(
     onOpenProfile: () -> Unit,
     onLoggedOut: () -> Unit,
     frame: @Composable (content: @Composable () -> Unit) -> Unit = { it() },
+    onOpenNotifications: () -> Unit = {},
+    onOpenHelp: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
@@ -85,6 +87,8 @@ fun DashboardRoute(
             DashboardEffect.OpenProjects -> onOpenProjects()
             DashboardEffect.OpenReports -> onOpenReports()
             DashboardEffect.OpenProfile -> onOpenProfile()
+            DashboardEffect.OpenNotifications -> onOpenNotifications()
+            DashboardEffect.OpenHelp -> onOpenHelp()
             DashboardEffect.LoggedOut -> onLoggedOut()
             is DashboardEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }

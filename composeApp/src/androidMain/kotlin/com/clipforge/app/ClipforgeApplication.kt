@@ -3,6 +3,7 @@ package com.clipforge.app
 import android.app.Application
 import android.os.Build
 import com.clipforge.app.data.AndroidSessionStore
+import com.clipforge.app.data.AndroidGallerySaver
 import com.clipforge.app.data.AndroidVideoFileReader
 import com.clipforge.app.data.remote.ApiConfig
 import com.clipforge.app.data.upload.WorkManagerUploadQueue
@@ -15,6 +16,7 @@ class ClipforgeApplication : Application() {
             apiBaseUrl = apiBaseUrl(),
             sessionStore = AndroidSessionStore(this),
             videoFileReader = AndroidVideoFileReader(this),
+            gallerySaver = AndroidGallerySaver(this),
             // Uploads run in WorkManager, so they finish even if the app is closed.
             uploadQueueFactory = { WorkManagerUploadQueue(this) },
         )

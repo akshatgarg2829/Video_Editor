@@ -5,7 +5,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SmartDisplay
@@ -53,8 +53,9 @@ val AiTool.color: Color
         AiTool.Captions -> CfColors.Lime
         AiTool.HypeFx -> CfColors.AccentText
         AiTool.Music -> CfColors.PrimaryText
-        AiTool.BRoll -> CfColors.Amber
+        AiTool.RemoveFillers -> CfColors.Amber
         AiTool.ColorGrade -> CfColors.Success
+        AiTool.CleanAudio -> CfColors.Cyan
     }
 
 val AiTool.icon: ImageVector
@@ -63,8 +64,9 @@ val AiTool.icon: ImageVector
         AiTool.Captions -> Icons.Rounded.ClosedCaption
         AiTool.HypeFx -> Icons.Rounded.Bolt
         AiTool.Music -> Icons.Rounded.MusicNote
-        AiTool.BRoll -> Icons.Rounded.Movie
+        AiTool.RemoveFillers -> Icons.Rounded.ContentCut
         AiTool.ColorGrade -> Icons.Rounded.Palette
+        AiTool.CleanAudio -> Icons.Rounded.GraphicEq
     }
 
 val Destination.color: Color

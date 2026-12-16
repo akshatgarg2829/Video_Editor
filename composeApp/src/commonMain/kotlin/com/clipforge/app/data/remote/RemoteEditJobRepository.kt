@@ -5,6 +5,7 @@ import com.clipforge.app.domain.model.EditJob
 import com.clipforge.app.domain.model.EditSettings
 import com.clipforge.app.domain.model.Project
 import com.clipforge.app.domain.model.ProjectStatus
+import com.clipforge.app.domain.model.TargetLength
 import com.clipforge.app.domain.repository.EditJobRepository
 import com.clipforge.app.domain.repository.ProjectRepository
 import com.clipforge.app.strings.Strings
@@ -33,6 +34,8 @@ class RemoteEditJobRepository(
     private val projects: ProjectRepository,
     private val scope: CoroutineScope,
     private val pollMillis: Long = 1_000,
+    /** For re-edits (a suggestion applied); null in tests that don't need it. */
+    private val engine: EngineApi? = null,
 ) : EditJobRepository {
 
     /** Jobs started on this phone, as the screens see them. */
@@ -48,8 +51,24 @@ class RemoteEditJobRepository(
                 removeSilences = AiTool.RemoveSilences in settings.tools,
                 captions = AiTool.Captions in settings.tools,
                 brief = settings.brief.trim(),
+                type = settings.type.apiValue,
+                removeFillers = AiTool.RemoveFillers in settings.tools,
+                hypeFx = AiTool.HypeFx in settings.tools,
+                music = AiTool.Music in settings.tools,
+                colorGrade = AiTool.ColorGrade in settings.tools,
+                cleanAudio = AiTool.CleanAudio in settings.tools,
             ),
         )
+        return track(dto, project, settings)
+    }
+
+    override suspend fun reEdit(project: Project, changes: Map<String, String>): String {
+        val dto = engine?.reEdit(project.id, changes) ?: error("Re-editing needs the engine API")
+        projects.getProject(project.id)?.let { projects.updateProject(it.copy(status = ProjectStatus.Editing, progressPercent = 0)) }
+        return track(dto, project, EditSettings(project.type, "", project.aspectRatio, TargetLength.Auto, emptySet()))
+    }
+
+    private fun track(dto: JobDto, project: Project, settings: EditSettings): String {
         val state = MutableStateFlow(EditJob(dto.id, project.id, project.title, settings, project.sourceDurationSeconds, 0f))
         jobs[dto.id] = state
         scope.launch { follow(dto.id, state) }

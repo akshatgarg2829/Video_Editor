@@ -168,13 +168,14 @@ private fun FeatureChip(text: String, icon: ImageVector, color: Color, modifier:
 // ---------------------------------------------------------------- Login
 
 @Composable
-fun LoginRoute(viewModel: LoginViewModel, onLoggedIn: () -> Unit, onSignUp: () -> Unit) {
+fun LoginRoute(viewModel: LoginViewModel, onLoggedIn: () -> Unit, onSignUp: () -> Unit, onForgotPassword: (String) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             LoginEffect.NavigateToDashboard -> onLoggedIn()
             LoginEffect.NavigateToSignUp -> onSignUp()
+            is LoginEffect.NavigateToForgotPassword -> onForgotPassword(effect.email)
             is LoginEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }

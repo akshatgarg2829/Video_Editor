@@ -258,7 +258,7 @@ class AppApiTest {
         assertEquals("Akshat G", renamed.body<UserDto>().name)
 
         val wrong = client.post("/api/v1/me/password") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(ChangePasswordRequest("nope-nope", "new-secret-1")) }
-        assertEquals(HttpStatusCode.Unauthorized, wrong.status)
+        assertEquals(HttpStatusCode.Forbidden, wrong.status)
         val short = client.post("/api/v1/me/password") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(ChangePasswordRequest("secret-123", "short")) }
         assertEquals(HttpStatusCode.BadRequest, short.status)
         val ok = client.post("/api/v1/me/password") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(ChangePasswordRequest("secret-123", "new-secret-1")) }
@@ -290,7 +290,7 @@ class AppApiTest {
     fun `deleting the account removes everything`() = apiTest { client ->
         val token = client.signUp("delete@test.dev")
         val (projectId, _) = client.editedProject(token)
-        assertEquals(HttpStatusCode.Unauthorized, client.delete("/api/v1/me") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(DeleteAccountRequest("wrong-pass")) }.status)
+        assertEquals(HttpStatusCode.Forbidden, client.delete("/api/v1/me") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(DeleteAccountRequest("wrong-pass")) }.status)
         assertEquals(HttpStatusCode.NoContent, client.delete("/api/v1/me") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(DeleteAccountRequest("secret-123")) }.status)
         assertEquals(HttpStatusCode.Unauthorized, client.login("delete@test.dev", "secret-123").status)
         // The same email can sign up again, with nothing left from before.

@@ -22,6 +22,7 @@ object Strings {
         const val BACK = "Back"
         const val CLOSE = "Close"
         const val CANCEL = "Cancel"
+        const val TRY_AGAIN = "Try again"
         const val CONTINUE = "Continue"
         const val SELECTED = "Selected"
         const val EDIT = "Edit"
@@ -113,23 +114,24 @@ object Strings {
         const val REMOVE_SILENCES = "Remove silences & mistakes"
         const val REMOVE_SILENCES_DESC = "Cuts dead air, retakes, menus"
         const val CAPTIONS = "Auto captions"
-        const val CAPTIONS_DESC = "Bold animated subtitles, 40+ languages"
+        const val CAPTIONS_DESC = "Word-by-word captions in the video"
         const val HYPE_FX = "Hype moments & FX"
-        const val HYPE_FX_DESC = "Zooms, slow-mo and hit sounds"
+        const val HYPE_FX_DESC = "Punch-in zooms and flash transitions"
         const val MUSIC = "Background music"
         const val MUSIC_DESC = "Royalty-free, auto-ducked under voice"
-        const val BROLL = "B-roll & stock clips"
-        const val BROLL_DESC = "Adds visuals that match what you say"
+        const val REMOVE_FILLERS = "Remove filler words"
+        const val REMOVE_FILLERS_DESC = "Cuts \"umm\", \"uh\" and stutters"
         const val COLOR_GRADE = "Color grade"
-        const val COLOR_GRADE_DESC = "Vivid look, balanced exposure"
+        const val COLOR_GRADE_DESC = "A look that fits the edit type"
+        const val CLEAN_AUDIO = "Clean & level sound"
+        const val CLEAN_AUDIO_DESC = "Less background noise, YouTube loudness"
     }
 
     object JobStages {
-        const val ANALYSING = "Analysing footage"
-        const val FINDING_SILENCES = "Finding silences & dead time"
-        const val CUTTING = "Planning the cuts"
-        const val RENDERING = "Cutting, reframing & rendering"
-        const val CAPTIONS = "Writing captions"
+        const val ANALYSING = "Measuring sound, motion & scenes"
+        const val TRANSCRIBING = "Listening to every word"
+        const val PLANNING = "Finding the best moments"
+        const val RENDERING = "Cutting, effects, music & captions"
         const val SAVING = "Saving your edit"
     }
 
@@ -170,6 +172,8 @@ object Strings {
 
     object Errors {
         const val WRONG_CREDENTIALS = "Wrong email or password."
+        const val WRONG_PASSWORD = "That password isn't right."
+        const val EXPORT_NOT_ON_THIS_PHONE = "Saving videos isn't available on this phone yet."
         const val LOGIN_FAILED = "Couldn't log in. Try again."
         const val SIGN_IN_FAILED = "Couldn't sign in."
         const val SIGN_UP_FAILED = "Couldn't create your account. Try again."
@@ -219,7 +223,6 @@ object Strings {
         const val OR_CONTINUE_WITH = "or continue with"
         const val NO_ACCOUNT = "Don't have an account?"
         const val SIGN_UP = "Sign up"
-        const val FORGOT_PASSWORD_SOON = "Password reset arrives with the backend."
 
         const val ERROR_EMAIL_BLANK = "Enter your email"
         const val ERROR_EMAIL_INVALID = "Enter a valid email, like you@example.com"
@@ -373,6 +376,17 @@ object Strings {
         const val VIDEO_PLAY_FAILED = "The video stopped playing. Tap play to try again."
         const val VIDEO_NOT_ON_IPHONE = "Video playback on iPhone is coming soon."
         const val SEEK = "Timeline: tap to jump to a moment"
+        const val WHAT_AI_DID = "What the AI did"
+        const val UPDATE_EDIT = "Update edit"
+        const val NO_SUGGESTIONS = "No suggestions: this edit already uses every tool."
+        const val NO_EDIT_YET = "Suggestions appear once the AI edit has finished."
+        const val PLANNED_BY_CLAUDE = "Planned with Claude"
+        fun updateEdit(count: Int) = "Update edit with $count change${if (count == 1) "" else "s"}"
+        const val REEDIT_FAILED = "Couldn't start the new edit. Try again."
+        const val DELETE_PROJECT = "Delete project"
+        const val DELETE_TITLE = "Delete this project?"
+        const val DELETE_BODY = "Its videos and edits are deleted for good."
+        const val DELETE = "Delete"
 
         const val CAPTIONS_TITLE = "Captions"
         const val CAPTIONS_SHOW = "Show on video"
@@ -394,11 +408,20 @@ object Strings {
         const val TITLE = "Export & share"
         const val QUALITY = "Quality"
         const val FRAME_RATE = "Frame rate"
-        const val PUBLISH_TO = "Publish to"
+        const val PUBLISH_TO = "Share to after saving"
         const val AI_METADATA = "AI-written title & tags"
-        const val EXPORT_AND_PUBLISH = "Export & publish"
+        const val EXPORT_AND_PUBLISH = "Export & save"
         const val EXPORTING = "Exporting…"
-        const val SUCCESS_TITLE = "Your video is live"
+        const val RENDERING = "Rendering on the server…"
+        const val SAVING = "Saving to your gallery…"
+        const val SUCCESS_TITLE = "Saved to your gallery"
+        const val SHARE_TO = "Share it"
+        const val SHARE_MORE = "More apps"
+        const val COPY_TITLE = "Copy title & tags"
+        const val COPIED = "Title and tags copied. Paste them when you post."
+        const val NO_EDIT = "This project has no finished AI edit to export yet."
+        fun shareTo(app: String) = "Share to $app"
+        fun saved(quality: String, size: String, file: String) = "$quality · $size · $file, in Movies/Clipforge."
         const val BACK_TO_HOME = "Back to home"
         const val OPEN_PROJECTS = "Open Projects"
         const val SAVED_TO_DEVICE = "saved to your device"
@@ -433,6 +456,71 @@ object Strings {
         fun storage(used: String, total: String) = "$used of $total GB"
     }
 
+    object Account {
+        const val TITLE = "Account"
+        const val NAME = "Name"
+        const val EMAIL = "Email"
+        const val SAVE = "Save"
+        const val SAVED = "Saved."
+        const val PASSWORD_SECTION = "PASSWORD"
+        const val CURRENT_PASSWORD = "Current password"
+        const val NEW_PASSWORD = "New password"
+        const val CHANGE_PASSWORD = "Change password"
+        const val PASSWORD_CHANGED = "Password changed. Other phones were signed out."
+        const val DANGER_SECTION = "DELETE ACCOUNT"
+        const val DELETE_ACCOUNT = "Delete my account"
+        const val DELETE_EXPLAIN = "Deletes your projects, videos and edits for good. This can't be undone."
+        const val DELETE_CONFIRM_TITLE = "Delete your account?"
+        const val DELETE_CONFIRM_BODY = "Enter your password to delete everything. This can't be undone."
+        const val DELETE_CONFIRM = "Delete forever"
+        const val CANCEL = "Cancel"
+        const val ERROR_NAME_BLANK = "Enter your name"
+
+        // Forgot password
+        const val FORGOT_TITLE = "Reset your password"
+        const val FORGOT_SUBTITLE = "We'll email you a 6-digit code."
+        const val SEND_CODE = "Send code"
+        const val CODE_SENT = "If that email has an account, a code is on its way. It works for 30 minutes."
+        const val CODE = "6-digit code"
+        const val RESET = "Set new password"
+        const val RESET_DONE = "Password changed. Log in with your new password."
+        const val CODE_WRONG = "That code is wrong or has expired. Ask for a new one."
+        const val ERROR_CODE = "Enter the 6-digit code from the email"
+        const val RESEND = "Send a new code"
+    }
+
+    object Notifications {
+        const val TITLE = "Notifications"
+        const val EMPTY = "Nothing yet. You'll see a note here when an edit or export is ready."
+        const val MARK_ALL_READ = "Mark all read"
+        const val LOAD_FAILED = "Couldn't load notifications."
+    }
+
+    object Help {
+        const val TITLE = "Help & FAQ"
+        const val CONTACT = "Still stuck? Email support@clipforge.app"
+        val FAQ = listOf(
+            "What does the AI actually do?" to "It listens to every word, measures loudness, motion and scene changes every half second, and scores each moment. Then it keeps the best parts for your edit type: highlights for Shorts and Gaming, everything worth keeping (tightened) for YouTube and podcasts. It cuts silences, \"umm\"s and long pauses, and adds zooms, captions, colour and music if you leave those on.",
+            "How do I tell it what I want?" to "Write it in the prompt on the AI settings screen, for example: \"30 second short of my best kills, no music, cinematic\". It understands lengths, pace, music, captions, zooms, colour looks, \"keep the intro\", \"remove the boring parts\", topics and game names, in English and Hinglish.",
+            "Why are my captions wrong?" to "Captions come from speech-to-text. Loud game sound, music or several people talking at once make it harder. Speak clearly over the gameplay, and on your own server set the language (CAPTION_LANGUAGE) and the voice-detection model.",
+            "Is the music safe to post on YouTube?" to "Yes. The music is composed by the app for each edit, so it's royalty-free and won't get a copyright claim.",
+            "How do I post to YouTube or Instagram?" to "Export the edit: it's saved to your gallery in Movies/Clipforge. Then tap Share to YouTube or Instagram. The AI's title and tags can be copied with one tap.",
+            "Can I change an edit?" to "Open it in the Editor and apply the AI's suggestions (music, captions, a vertical Short...), then tap Update edit. The new version is ready in a fraction of the time, because the footage is already analysed.",
+            "How long can my videos be?" to "Up to 2 GB per upload. A 10-minute video usually takes a few minutes to edit, depending on the server.",
+        )
+    }
+
+    object Legal {
+        const val PRIVACY_TITLE = "Privacy policy"
+        const val TERMS_TITLE = "Terms of use"
+        const val PRIVACY = "Clipforge stores your account (name, email and a scrambled form of your password), the videos you upload, the edits made from them, and their captions, so you can use them in the app. Your videos are processed on Clipforge's servers and are never shown to anyone else or used to train AI models. If the AI planner powered by Claude is turned on, the text of what's said in your video and your prompt (never the video) are sent to Anthropic to plan the edit. You can delete your account at any time from Profile > Account; that deletes your videos, edits and data for good. Contact: support@clipforge.app."
+        const val TERMS = "You may upload only videos you have the right to use. You keep all rights to your videos and edits. Don't use Clipforge to make content that is illegal or that harms others. The service is provided as it is; edits are made automatically and you should check them before publishing. We may change these terms, and will tell you in the app when we do. Contact: support@clipforge.app."
+    }
+
+    object Plans {
+        const val FREE = "Free plan"
+    }
+
     object Profile {
         const val TITLE = "Profile"
         const val AI_MINUTES = "AI edit minutes"
@@ -446,7 +534,10 @@ object Strings {
         const val LINK_EXPORT_QUALITY = "Default export quality"
         const val LINK_CAPTIONS = "Caption style & language"
         const val LINK_STORAGE = "Storage"
-        const val LINK_HELP = "Help & feedback"
+        const val LINK_HELP = "Help & FAQ"
+        const val LINK_ACCOUNT = "Account & password"
+        const val LINK_PRIVACY = "Privacy policy"
+        const val LINK_TERMS = "Terms of use"
         const val VALUE_CONNECTED_ACCOUNTS = "YouTube, Instagram"
         const val VALUE_EXPORT_QUALITY = "1080p 60"
         const val VALUE_CAPTIONS = "Bold · English"

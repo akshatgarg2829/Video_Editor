@@ -68,6 +68,9 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
@@ -433,29 +436,28 @@ private fun StorageCard(report: Report) {
 
 private val SettingsLink.icon: ImageVector
     get() = when (this) {
-        SettingsLink.ConnectedAccounts -> Icons.Rounded.Link
-        SettingsLink.ExportQuality -> Icons.Rounded.Movie
-        SettingsLink.Captions -> Icons.Rounded.ClosedCaption
-        SettingsLink.Storage -> Icons.Rounded.Storage
+        SettingsLink.Account -> Icons.Rounded.Person
         SettingsLink.Help -> Icons.AutoMirrored.Rounded.HelpOutline
+        SettingsLink.Privacy -> Icons.Rounded.Lock
+        SettingsLink.Terms -> Icons.Rounded.Description
     }
 
 private val SettingsLink.tint: Color
     get() = when (this) {
-        SettingsLink.ConnectedAccounts -> CfColors.AccentText
-        SettingsLink.ExportQuality -> CfColors.Amber
-        SettingsLink.Captions -> CfColors.Lime
-        SettingsLink.Storage -> CfColors.Cyan
-        SettingsLink.Help -> CfColors.PrimaryText
+        SettingsLink.Account -> CfColors.PrimaryText
+        SettingsLink.Help -> CfColors.Cyan
+        SettingsLink.Privacy -> CfColors.Lime
+        SettingsLink.Terms -> CfColors.Amber
     }
 
 @Composable
-fun ProfileRoute(viewModel: ProfileViewModel, onLoggedOut: () -> Unit) {
+fun ProfileRoute(viewModel: ProfileViewModel, onLoggedOut: () -> Unit, onOpen: (SettingsLink) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             ProfileEffect.LoggedOut -> onLoggedOut()
+            is ProfileEffect.Open -> onOpen(effect.link)
             is ProfileEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }

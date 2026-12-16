@@ -100,11 +100,12 @@ class LoginViewModelTest {
         assertNull(vm.state.value.loadingProvider)
     }
 
-    @Test fun forgotPasswordShowsMessage() = runTest {
+    @Test fun forgotPasswordOpensTheResetScreenWithTheEmail() = runTest {
         val vm = vm()
+        vm.onEvent(LoginEvent.EmailChanged(" me@test.dev "))
         vm.effects.test {
             vm.onEvent(LoginEvent.ForgotPassword)
-            assertIs<LoginEffect.ShowMessage>(awaitItem())
+            assertEquals(LoginEffect.NavigateToForgotPassword("me@test.dev"), awaitItem())
         }
     }
 

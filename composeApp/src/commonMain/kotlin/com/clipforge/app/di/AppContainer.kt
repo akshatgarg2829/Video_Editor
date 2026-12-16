@@ -1,8 +1,16 @@
 package com.clipforge.app.di
 
-import com.clipforge.app.data.fake.FakeExportRepository
-import com.clipforge.app.data.fake.FakeReportRepository
-import com.clipforge.app.data.fake.InMemorySettingsRepository
+import com.clipforge.app.data.remote.AccountApi
+import com.clipforge.app.data.remote.EngineApi
+import com.clipforge.app.data.remote.GallerySaver
+import com.clipforge.app.data.remote.RemoteAccountRepository
+import com.clipforge.app.data.remote.RemoteExportRepository
+import com.clipforge.app.data.remote.RemoteNotificationRepository
+import com.clipforge.app.data.remote.RemoteReportRepository
+import com.clipforge.app.data.remote.RemoteSettingsRepository
+import com.clipforge.app.domain.repository.AccountRepository
+import com.clipforge.app.domain.repository.NotificationRepository
+import com.clipforge.app.strings.Strings
 import com.clipforge.app.data.remote.ImageLoader
 import com.clipforge.app.data.remote.AuthApi
 import com.clipforge.app.data.remote.HttpClientFactory
@@ -34,8 +42,8 @@ import io.ktor.client.HttpClient
  * Manual dependency injection: one place that decides which implementation
  * backs each repository.
  *
- * Login now goes to the real API (`server/` module) at [apiBaseUrl]; the other
- * repositories are still fakes until their endpoints exist.
+ * Every repository talks to the real API (`server/` module) at [apiBaseUrl]. The fakes in
+ * `data/fake` are only used by tests and previews.
  *
  * Created once per app process (Android: [com.clipforge.app.ClipforgeApplication], iOS: MainViewController).
  */
@@ -50,6 +58,8 @@ class AppContainer(
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     /** Builds the platform's upload queue; null = [InAppUploadQueue] (uploads stop when the app closes). */
     private val uploadQueueFactory: ((AppContainer) -> UploadQueue)? = null,
+    /** Saves exported videos to the phone's gallery; the default says saving isn't available here. */
+    val gallerySaver: GallerySaver = GallerySaver { _, _, _, _ -> error(Strings.Errors.EXPORT_NOT_ON_THIS_PHONE) },
 ) {
     // Networking: every request carries the saved token, if there is one.
     val httpClient: HttpClient by lazy {
@@ -58,24 +68,37 @@ class AppContainer(
 
     /** Renews the 1-hour access token with the 30-day refresh token when the server says 401. */
     val tokenRefresher: TokenRefresher by lazy { TokenRefresher(httpClient, sessionStore) }
-    val authRepository: AuthRepository by lazy {
+    private val remoteAuth: RemoteAuthRepository by lazy {
         RemoteAuthRepository(AuthApi(httpClient, tokenRefresher), sessionStore, appScope)
     }
+    val authRepository: AuthRepository get() = remoteAuth
+
+    /** The AI edit's summary and suggestions, re-edits, exports and downloads. */
+    private val engineApi: EngineApi by lazy { EngineApi(httpClient, tokenRefresher, apiBaseUrl) }
+    private val accountApi: AccountApi by lazy { AccountApi(httpClient, tokenRefresher) }
+
     val projectRepository: ProjectRepository by lazy {
-        RemoteProjectRepository(ProjectsApi(httpClient, tokenRefresher), currentUserId = { authRepository.currentUser.value?.id })
+        RemoteProjectRepository(ProjectsApi(httpClient, tokenRefresher), currentUserId = { authRepository.currentUser.value?.id }, engine = engineApi)
     }
     val mediaRepository: MediaRepository by lazy {
         RemoteMediaRepository(MediaApi(httpClient, tokenRefresher, apiBaseUrl), videoFileReader)
     }
     val editJobRepository: EditJobRepository by lazy {
-        RemoteEditJobRepository(JobsApi(httpClient, tokenRefresher), projectRepository, appScope)
+        RemoteEditJobRepository(JobsApi(httpClient, tokenRefresher), projectRepository, appScope, engine = engineApi)
     }
     /** Runs uploads outside the screens. Android passes its WorkManager version (survives closing the app). */
     val uploadQueue: UploadQueue by lazy { uploadQueueFactory?.invoke(this) ?: InAppUploadQueue(mediaRepository, appScope) }
 
     /** Downloads and caches thumbnails (see ui/components/RemoteImage.kt). */
     val imageLoader: ImageLoader by lazy { ImageLoader(httpClient, apiBaseUrl) }
-    val exportRepository: ExportRepository by lazy { FakeExportRepository(projectRepository) }
-    val reportRepository: ReportRepository by lazy { FakeReportRepository() }
-    val settingsRepository: SettingsRepository by lazy { InMemorySettingsRepository() }
+    val exportRepository: ExportRepository by lazy {
+        RemoteExportRepository(engineApi, JobsApi(httpClient, tokenRefresher), httpClient, gallerySaver)
+    }
+    val reportRepository: ReportRepository by lazy { RemoteReportRepository(accountApi) }
+    val settingsRepository: SettingsRepository by lazy { RemoteSettingsRepository(accountApi) }
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    val notificationRepository: NotificationRepository by lazy {
+        RemoteNotificationRepository(accountApi, now = { kotlin.time.Clock.System.now().toEpochMilliseconds() })
+    }
+    val accountRepository: AccountRepository by lazy { RemoteAccountRepository(accountApi, remoteAuth) }
 }

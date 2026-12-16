@@ -46,7 +46,7 @@ class RemoteProjectRepositoryTest {
             engine = MockEngine { request -> requests += request; reply(request) },
             accessToken = { sessions.load()?.accessToken },
         )
-        return RemoteProjectRepository(ProjectsApi(client, TokenRefresher(client, sessions)), { userId }, { now })
+        return RemoteProjectRepository(ProjectsApi(client, TokenRefresher(client, sessions)), { userId }, now = { now })
     }
 
     private fun MockRequestHandleScope.json(status: HttpStatusCode, body: String) =

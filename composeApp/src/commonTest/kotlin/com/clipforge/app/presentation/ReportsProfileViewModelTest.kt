@@ -94,7 +94,7 @@ class ProfileViewModelTest {
             assertEquals("84 of 120 used", planUsage)
             assertEquals(0.7f, planFraction)
             assertTrue(preferences.notifyWhenReady)
-            assertEquals(Strings.Profile.VALUE_CONNECTED_ACCOUNTS, linkValue(SettingsLink.ConnectedAccounts))
+            assertEquals(user?.email, linkValue(SettingsLink.Account))
         }
     }
 
@@ -125,11 +125,13 @@ class ProfileViewModelTest {
         assertNull(auth.currentUser.value)
     }
 
-    @Test fun placeholderLinksExplainThemselves() = runTest {
+    @Test fun linksOpenTheirScreens() = runTest {
         val vm = ProfileViewModel(auth, settings)
         vm.effects.test {
-            vm.onEvent(ProfileEvent.LinkClicked(SettingsLink.Storage))
-            assertIs<ProfileEffect.ShowMessage>(awaitItem())
+            vm.onEvent(ProfileEvent.LinkClicked(SettingsLink.Help))
+            assertEquals(ProfileEffect.Open(SettingsLink.Help), awaitItem())
+            vm.onEvent(ProfileEvent.EditProfileClicked)
+            assertEquals(ProfileEffect.Open(SettingsLink.Account), awaitItem())
             vm.onEvent(ProfileEvent.UpgradeClicked)
             assertIs<ProfileEffect.ShowMessage>(awaitItem())
         }

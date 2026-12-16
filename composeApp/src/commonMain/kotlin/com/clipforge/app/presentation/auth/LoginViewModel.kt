@@ -23,7 +23,7 @@ class LoginViewModel(
             LoginEvent.TogglePasswordVisibility -> setState { copy(passwordVisible = !passwordVisible) }
             LoginEvent.Submit -> submit()
             is LoginEvent.ContinueWith -> continueWith(event)
-            LoginEvent.ForgotPassword -> sendEffect(LoginEffect.ShowMessage(Strings.Login.FORGOT_PASSWORD_SOON))
+            LoginEvent.ForgotPassword -> sendEffect(LoginEffect.NavigateToForgotPassword(currentState.email.trim()))
             LoginEvent.SignUp -> sendEffect(LoginEffect.NavigateToSignUp)
         }
     }

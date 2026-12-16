@@ -129,7 +129,7 @@ class DashboardViewModelTest {
             vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.NewEdit))
             assertEquals(DashboardEffect.OpenNewProject(null), awaitItem())
             vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Help))
-            assertEquals(DashboardEffect.ShowMessage(Strings.Profile.linkSoon(Strings.Drawer.HELP)), awaitItem())
+            assertEquals(DashboardEffect.OpenHelp, awaitItem())
             vm.onEvent(DashboardEvent.DrawerItemClicked(DrawerItem.Upgrade))
             assertEquals(DashboardEffect.ShowMessage(Strings.Profile.UPGRADE_SOON), awaitItem())
         }

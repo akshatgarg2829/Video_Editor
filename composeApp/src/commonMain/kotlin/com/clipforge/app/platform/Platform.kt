@@ -2,6 +2,7 @@ package com.clipforge.app.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.clipforge.app.domain.model.Destination
 import com.clipforge.app.domain.model.PickedVideo
 
 /** Local hour of the day, 0–23. */
@@ -68,3 +69,11 @@ expect fun VideoPlayer(
     modifier: Modifier = Modifier,
 )
 
+/** Shares a saved video (its [uri] on the phone) to an app, with [text] (title and tags) alongside. */
+fun interface VideoSharer {
+    /** [destination] null: let the user pick the app. */
+    fun share(uri: String, destination: Destination?, text: String)
+}
+
+@Composable
+expect fun rememberVideoSharer(): VideoSharer

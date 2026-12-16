@@ -65,6 +65,7 @@ internal suspend inline fun <reified T> authorizedCall(
 /** The message to show the user for an error answer. */
 internal fun apiErrorMessage(status: Int, error: ApiErrorDto?): String = when {
     error?.code == ApiErrorCodes.INVALID_CREDENTIALS -> Strings.Errors.WRONG_CREDENTIALS
+    error?.code == ApiErrorCodes.WRONG_PASSWORD -> Strings.Errors.WRONG_PASSWORD
     error?.code == ApiErrorCodes.INVALID_REFRESH_TOKEN || error?.code == ApiErrorCodes.UNAUTHORIZED ->
         Strings.Errors.SESSION_EXPIRED
     status == 401 -> Strings.Errors.WRONG_CREDENTIALS

@@ -2,7 +2,9 @@ package com.clipforge.app.domain.repository
 
 import com.clipforge.app.domain.model.Caption
 import com.clipforge.app.domain.model.VideoSource
-import com.clipforge.app.domain.model.AiSuggestion
+import com.clipforge.app.domain.model.AppNotification
+import com.clipforge.app.domain.model.EditReport
+import com.clipforge.app.domain.model.ExportProgress
 import com.clipforge.app.domain.model.AuthProvider
 import com.clipforge.app.domain.model.EditJob
 import com.clipforge.app.domain.model.EditSettings
@@ -43,7 +45,11 @@ interface ProjectRepository {
     suspend fun getProject(id: String): Project?
     suspend fun createProject(title: String, settings: EditSettings, sourceDurationSeconds: Int): Project
     suspend fun updateProject(project: Project)
-    suspend fun getSuggestions(projectId: String): List<AiSuggestion>
+    /** What the AI did in the project's latest edit, with suggestions; null when it has no finished edit. */
+    suspend fun getEditReport(projectId: String): EditReport?
+
+    /** Deletes the project (its videos and edits go with it). */
+    suspend fun deleteProject(id: String)
     suspend fun getPublishMetadata(projectId: String): PublishMetadata
 }
 
@@ -91,11 +97,35 @@ interface UploadQueue {
 interface EditJobRepository {
     /** Starts an AI edit of the uploaded video [mediaId] for [project] and returns the job id. */
     suspend fun startJob(project: Project, mediaId: String, settings: EditSettings): String
+
+    /** Edits [project] again with a suggestion's [changes] applied, and returns the new job id. */
+    suspend fun reEdit(project: Project, changes: Map<String, String>): String
+
     fun observeJob(jobId: String): Flow<EditJob>
 }
 
 interface ExportRepository {
-    suspend fun export(projectId: String, settings: ExportSettings): Result<ExportResult>
+    /**
+     * Renders the finished edit at the chosen quality and saves it on the phone. [onProgress]
+     * says how far it is. Fails with a message the screen can show.
+     */
+    suspend fun export(projectId: String, settings: ExportSettings, onProgress: (ExportProgress) -> Unit = {}): Result<ExportResult>
+}
+
+interface NotificationRepository {
+    /** The latest notifications, newest first. */
+    suspend fun list(): List<AppNotification>
+    suspend fun markAllRead()
+}
+
+/** The account screens and "forgot password". Failures carry a message the screen can show. */
+interface AccountRepository {
+    suspend fun updateName(name: String): Result<User>
+    suspend fun changePassword(current: String, new: String): Result<Unit>
+    /** Deletes the account for good; the user is logged out afterwards. */
+    suspend fun deleteAccount(password: String): Result<Unit>
+    suspend fun requestPasswordReset(email: String): Result<Unit>
+    suspend fun resetPassword(email: String, code: String, newPassword: String): Result<Unit>
 }
 
 interface ReportRepository {

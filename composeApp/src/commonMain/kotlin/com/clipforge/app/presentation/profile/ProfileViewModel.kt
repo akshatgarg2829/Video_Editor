@@ -13,11 +13,10 @@ import kotlinx.coroutines.launch
 enum class Preference { NotifyWhenReady, UploadOnWifiOnly, AutoPublish }
 
 enum class SettingsLink(val title: String) {
-    ConnectedAccounts(Strings.Profile.LINK_CONNECTED_ACCOUNTS),
-    ExportQuality(Strings.Profile.LINK_EXPORT_QUALITY),
-    Captions(Strings.Profile.LINK_CAPTIONS),
-    Storage(Strings.Profile.LINK_STORAGE),
+    Account(Strings.Profile.LINK_ACCOUNT),
     Help(Strings.Profile.LINK_HELP),
+    Privacy(Strings.Profile.LINK_PRIVACY),
+    Terms(Strings.Profile.LINK_TERMS),
 }
 
 data class ProfileUiState(
@@ -31,11 +30,8 @@ data class ProfileUiState(
     val planUsage: String get() = plan?.let { Strings.Profile.planUsage(it.minutesUsed, it.minutesTotal) }.orEmpty()
 
     fun linkValue(link: SettingsLink): String = when (link) {
-        SettingsLink.ConnectedAccounts -> Strings.Profile.VALUE_CONNECTED_ACCOUNTS
-        SettingsLink.ExportQuality -> Strings.Profile.VALUE_EXPORT_QUALITY
-        SettingsLink.Captions -> Strings.Profile.VALUE_CAPTIONS
-        SettingsLink.Storage -> Strings.Profile.VALUE_STORAGE
-        SettingsLink.Help -> ""
+        SettingsLink.Account -> user?.email.orEmpty()
+        else -> ""
     }
 }
 
@@ -51,6 +47,7 @@ sealed interface ProfileEvent {
 
 sealed interface ProfileEffect {
     data object LoggedOut : ProfileEffect
+    data class Open(val link: SettingsLink) : ProfileEffect
     data class ShowMessage(val message: String) : ProfileEffect
 }
 
@@ -60,6 +57,8 @@ class ProfileViewModel(
 ) : MviViewModel<ProfileUiState, ProfileEvent, ProfileEffect>(ProfileUiState(user = auth.currentUser.value)) {
 
     init {
+        // The name may have changed on the Account screen.
+        viewModelScope.launch { auth.currentUser.collect { setState { copy(user = it) } } }
         viewModelScope.launch {
             settings.preferences.collect { setState { copy(preferences = it) } }
         }
@@ -80,8 +79,8 @@ class ProfileViewModel(
                     }
                 }
             }
-            is ProfileEvent.LinkClicked -> sendEffect(ProfileEffect.ShowMessage(Strings.Profile.linkSoon(event.link.title)))
-            ProfileEvent.EditProfileClicked -> sendEffect(ProfileEffect.ShowMessage(Strings.Profile.EDIT_PROFILE_SOON))
+            is ProfileEvent.LinkClicked -> sendEffect(ProfileEffect.Open(event.link))
+            ProfileEvent.EditProfileClicked -> sendEffect(ProfileEffect.Open(SettingsLink.Account))
             ProfileEvent.UpgradeClicked -> sendEffect(ProfileEffect.ShowMessage(Strings.Profile.UPGRADE_SOON))
             ProfileEvent.LogoutClicked -> setState { copy(confirmLogout = true) }
             ProfileEvent.LogoutDismissed -> setState { copy(confirmLogout = false) }

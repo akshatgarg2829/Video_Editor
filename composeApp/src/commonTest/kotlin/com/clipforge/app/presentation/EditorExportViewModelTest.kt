@@ -282,8 +282,8 @@ class ExportViewModelTest {
         advanceUntilIdle()
         with(vm.state.value) {
             assertEquals("Minecraft", title)
-            assertEquals("1.2 GB", sizeLabel)
-            assertEquals("10:24 · 16:9 · 1080p · 1.2 GB", summary)
+            assertEquals("0.9 GB", sizeLabel) // 1080p at 30 fps
+            assertEquals("10:24 · 16:9 · 1080p · 0.9 GB", summary)
             assertNotNull(metadata)
         }
     }
@@ -292,52 +292,64 @@ class ExportViewModelTest {
         val vm = vm()
         advanceUntilIdle()
         vm.onEvent(ExportEvent.QualitySelected(VideoQuality.UltraHD))
-        assertEquals("4.1 GB", vm.state.value.sizeLabel)
-        vm.onEvent(ExportEvent.FrameRateSelected(FrameRate.Fps30))
         assertEquals("2.8 GB", vm.state.value.sizeLabel)
+        vm.onEvent(ExportEvent.FrameRateSelected(FrameRate.Fps60))
+        assertEquals("4.1 GB", vm.state.value.sizeLabel)
     }
 
-    @Test fun cannotExportWithoutDestinations() = runTest {
+    @Test fun savingToThePhoneAlwaysHappens() = runTest {
         val vm = vm()
         advanceUntilIdle()
-        vm.state.value.destinations.forEach { vm.onEvent(ExportEvent.DestinationToggled(it)) }
-        assertFalse(vm.state.value.canExport)
-        vm.onEvent(ExportEvent.ExportClicked)
-        advanceUntilIdle()
-        assertEquals(Strings.Export.ERROR_NO_DESTINATION, vm.state.value.error)
-        vm.onEvent(ExportEvent.DestinationToggled(Destination.Device))
-        assertNull(vm.state.value.error)
+        vm.onEvent(ExportEvent.DestinationToggled(Destination.Device)) // can't be turned off
+        assertTrue(Destination.Device in vm.state.value.destinations)
+        vm.onEvent(ExportEvent.DestinationToggled(Destination.YouTube)) // the only app picked by default
+        assertTrue(vm.state.value.canExport) // no app to share to is fine: it's still saved
     }
 
-    @Test fun exportShowsSuccess() = runTest {
+    @Test fun exportShowsProgressThenSuccessWithShareButtons() = runTest {
         val vm = vm()
         advanceUntilIdle()
+        vm.onEvent(ExportEvent.DestinationToggled(Destination.InstagramReels))
         vm.onEvent(ExportEvent.ExportClicked)
         runCurrent()
         assertTrue(vm.state.value.isExporting)
+        assertEquals(Strings.Export.RENDERING, vm.state.value.progressLabel)
+        assertEquals(0.4f, vm.state.value.progressFraction) // half of rendering = 40 %
         advanceUntilIdle()
         val success = assertNotNull(vm.state.value.success)
-        // Default destinations: YouTube + Shorts (platforms) + device.
-        assertEquals("Exported in 1080p · 1.2 GB and published to 2 platforms. We saved a copy in Projects.", success.message)
+        assertEquals(listOf(Destination.YouTube, Destination.InstagramReels), success.shareTargets)
         assertFalse(vm.state.value.isExporting)
+        assertNull(vm.state.value.progress)
     }
 
-    @Test fun deviceOnlyExportSaysSaved() = runTest {
-        val vm = vm()
+    @Test fun sharingSendsTheVideoWithTitleAndTags() = runTest {
+        val saved = object : ExportRepository {
+            override suspend fun export(projectId: String, settings: com.clipforge.app.domain.model.ExportSettings, onProgress: (com.clipforge.app.domain.model.ExportProgress) -> Unit) =
+                Result.success(com.clipforge.app.domain.model.ExportResult("1", settings.quality, 0.2, settings.destinations, savedUri = "content://video/1", fileName = "Minecraft_1080p.mp4"))
+        }
+        val vm = vm(saved)
         advanceUntilIdle()
-        vm.onEvent(ExportEvent.DestinationToggled(Destination.YouTube))
-        vm.onEvent(ExportEvent.DestinationToggled(Destination.YouTubeShorts))
         vm.onEvent(ExportEvent.ExportClicked)
         advanceUntilIdle()
-        assertTrue(vm.state.value.success!!.message.contains("saved to your device"))
+        assertTrue(vm.state.value.success!!.message.contains("Minecraft_1080p.mp4"))
+        vm.effects.test {
+            vm.onEvent(ExportEvent.ShareClicked(Destination.YouTube))
+            val share = assertIs<ExportEffect.Share>(awaitItem())
+            assertEquals("content://video/1", share.uri)
+            assertEquals(Destination.YouTube, share.destination)
+            assertTrue(share.text.startsWith(vm.state.value.metadata!!.title))
+            vm.onEvent(ExportEvent.CopyMetadataClicked)
+            assertIs<ExportEffect.CopyText>(awaitItem())
+            assertEquals(ExportEffect.ShowMessage(Strings.Export.COPIED), awaitItem())
+        }
     }
 
     @Test fun failureShowsError() = runTest {
-        val vm = vm(FailingExportRepository("YouTube is not connected"))
+        val vm = vm(FailingExportRepository("The edit failed. Please try again."))
         advanceUntilIdle()
         vm.onEvent(ExportEvent.ExportClicked)
         advanceUntilIdle()
-        assertEquals("YouTube is not connected", vm.state.value.error)
+        assertEquals("The edit failed. Please try again.", vm.state.value.error)
         assertNull(vm.state.value.success)
     }
 

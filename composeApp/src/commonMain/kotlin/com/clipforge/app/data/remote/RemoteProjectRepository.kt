@@ -1,7 +1,7 @@
 package com.clipforge.app.data.remote
 
 import com.clipforge.app.data.sample.SampleData
-import com.clipforge.app.domain.model.AiSuggestion
+import com.clipforge.app.domain.model.EditReport
 import com.clipforge.app.domain.model.EditSettings
 import com.clipforge.app.domain.model.Project
 import com.clipforge.app.domain.model.ProjectStatus
@@ -30,6 +30,8 @@ import kotlin.time.ExperimentalTime
 class RemoteProjectRepository(
     private val api: ProjectsApi,
     private val currentUserId: () -> String?,
+    /** The AI edit's summary and suggestions; null in tests that don't need them. */
+    private val engine: EngineApi? = null,
     /** The current time in milliseconds since 1970. Tests pass a fixed time. */
     @OptIn(ExperimentalTime::class)
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -124,14 +126,31 @@ class RemoteProjectRepository(
     }
 
     // Suggestions and publish text come from the AI pipeline, which isn't built yet.
-    override suspend fun getSuggestions(projectId: String): List<AiSuggestion> {
-        val project = getProject(projectId) ?: return emptyList()
-        return SampleData.suggestionsFor(project.type)
+    override suspend fun getEditReport(projectId: String): EditReport? {
+        val api = engine ?: return null
+        return try {
+            api.edit(projectId).toDomain()
+        } catch (e: ApiException.Http) {
+            // 404: no finished edit yet (a draft, or a sample project).
+            if (e.status == 404) null else throw e
+        }
     }
 
+    /** The AI's title and tags when there's an edit; otherwise a title from the project. */
     override suspend fun getPublishMetadata(projectId: String): PublishMetadata {
         val project = requireNotNull(getProject(projectId)) { "Unknown project $projectId" }
-        return SampleData.metadataFor(project)
+        val report = runCatching { getEditReport(projectId) }.getOrNull()
+        return if (report != null && report.title.isNotBlank()) {
+            PublishMetadata(title = report.title, tags = report.tags.map { "#" + it.replace(" ", "") }, thumbnailOptions = 3)
+        } else {
+            SampleData.metadataFor(project)
+        }
+    }
+
+    override suspend fun deleteProject(id: String) {
+        api.delete(id)
+        progress.remove(id)
+        cache.update { current -> current?.copy(projects = current.projects.filterNot { it.id == id }) }
     }
 
     private fun cached(id: String): Project? = cache.value?.projects?.firstOrNull { it.id == id }
