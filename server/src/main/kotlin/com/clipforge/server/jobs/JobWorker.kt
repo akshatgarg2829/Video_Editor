@@ -252,7 +252,7 @@ class JobWorker(
     private fun analysisKey(userId: String, mediaId: String, request: EditRequest): String {
         val language = PromptReader.read(request.brief).language ?: request.language.takeIf { it != "auto" } ?: "auto"
         // Storage keys are letters, digits, "_", "-" and "/" only (no dots).
-        return "analysis/$userId/${mediaId}_${language}_${if (request.removeFillers) "v" else "c"}"
+        return "analysis/$userId/${mediaId}_${language}_${if (request.removeFillers) "v" else "c"}$ANALYSIS_VERSION"
     }
 
     private suspend fun loadAnalysis(key: String, folder: Path): Analysis? = try {
@@ -327,6 +327,9 @@ class JobWorker(
     companion object {
         const val FILMSTRIP_FRAMES = 24
 
+        /** Bumped when the analysis measures something new, so older saved analyses are redone. */
+        private const val ANALYSIS_VERSION = "_a2"
+
         fun filmstripKey(userId: String, sourceId: String) = "filmstrip/$userId/$sourceId"
         fun joinedSourceKey(userId: String, sourceId: String) = "sources/$userId/$sourceId"
 
@@ -334,7 +337,7 @@ class JobWorker(
         fun analysisKey(userId: String, job: EditJob): String {
             val request = job.toEditRequest()
             val language = PromptReader.read(request.brief).language ?: request.language.takeIf { it != "auto" } ?: "auto"
-            return "analysis/$userId/${sourceIdOf(job)}_${language}_${if (request.removeFillers) "v" else "c"}"
+            return "analysis/$userId/${sourceIdOf(job)}_${language}_${if (request.removeFillers) "v" else "c"}$ANALYSIS_VERSION"
         }
 
         fun sourceIdOf(job: EditJob): String =

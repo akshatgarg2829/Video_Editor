@@ -26,6 +26,12 @@ data class EditStyle(
     /** Seconds kept before and after a highlight peak. */
     val preRoll: Double,
     val postRoll: Double,
+    /** How much sudden sounds (gunfire, explosions, kill sounds) count towards a highlight. */
+    val actionWeight: Double = 0.3,
+    /** Words Whisper is less sure of than this are left out of captions and planning. */
+    val minWordConfidence: Double = 0.25,
+    /** A reel keeps only moments that stand out, even if that's shorter than the target. */
+    val onlyStrongMoments: Boolean = false,
 ) {
     companion object {
         fun of(type: ProjectType, aspectRatio: AspectRatio): EditStyle = when (type) {
@@ -43,6 +49,8 @@ data class EditStyle(
                 highlightReel = true, maxPause = 0.4, captionStyle = CaptionStyle.Bold, color = ColorLook.Vivid,
                 music = MusicMood.Energetic, denoise = false, peakZoom = 1.2, talkingZoomEvery = 0, flashTransitions = true,
                 preRoll = 4.0, postRoll = 2.5,
+                // Fights are what matter; game sound (agent voice lines, gunfire) fools speech-to-text easily.
+                actionWeight = 1.0, minWordConfidence = 0.5, onlyStrongMoments = true,
             )
             ProjectType.Podcast -> EditStyle(
                 highlightReel = false, maxPause = 0.6, captionStyle = CaptionStyle.Classic, color = ColorLook.Natural,

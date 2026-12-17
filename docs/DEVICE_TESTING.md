@@ -227,6 +227,9 @@ Use a 1–5 minute video where you talk with some pauses and "umm"s, and a gamep
 - [ ] **Gaming**, vertical, with your gameplay, prompt "valorant best kills, 30 seconds" → about 30 s of the loudest,
   busiest moments (gunfire, shouts), the whole game picture over a blurred background (HUD not cropped), zooms
   on the biggest moments. Log: `Followed your prompt: length about 30s, highlights only, focus on kill…`.
+- [ ] **Gaming**, landscape, no prompt, a 3–5 minute match → a reel of the fights (gunfire, kills), well under
+  half the match, not the whole video. With no commentary there are **no captions** (game sound isn't words).
+  Log: `Plan (local): N clips, 240 s → 40 s`. AI settings' length shows **Auto** for Gaming now.
 - [ ] **Gaming**, landscape, prompt "remove the boring menu and loading parts" → the whole match without the menus
   and waiting (not a short reel).
 - [ ] **Prompt words override the switches**: "no music, black and white, 20 seconds" → no music, grey picture, ~20 s.

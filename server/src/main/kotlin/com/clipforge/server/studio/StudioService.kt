@@ -3,6 +3,7 @@ package com.clipforge.server.studio
 import com.clipforge.server.engine.Analysis
 import com.clipforge.server.engine.CaptionEdits
 import com.clipforge.server.engine.CaptionLine
+import com.clipforge.server.engine.EditPlanner
 import com.clipforge.server.engine.EditTimeline
 import com.clipforge.server.engine.TimelineClip
 import com.clipforge.server.jobs.CreateJobRequest
@@ -148,7 +149,7 @@ class StudioService(
                 editUrl = output?.let { storage.presignDownload(it.storageKey, it.contentType, expires) },
                 burnedCaptions = output?.burnedCaptions ?: false,
                 timeline = timeline,
-                captions = analysis?.let { CaptionEdits.lines(it.words, timeline.clips, timeline.captionEdits) } ?: emptyList(),
+                captions = analysis?.let { CaptionEdits.lines(EditPlanner().trusted(it, job.toEditRequest()).words, timeline.clips, timeline.captionEdits) } ?: emptyList(),
                 expiresAt = expires.toString(),
             ),
         )

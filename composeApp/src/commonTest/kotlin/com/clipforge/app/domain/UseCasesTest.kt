@@ -162,11 +162,18 @@ class EditSettingsUseCasesTest {
     }
 
     @Test fun longFormDefaultsToLandscapeTenMinutes() {
-        EditType.entries.filter { it != EditType.Shorts }.forEach {
+        listOf(EditType.YouTube, EditType.Podcast).forEach {
             val s = DefaultEditSettingsUseCase()(it)
             assertEquals(AspectRatio.Landscape, s.aspectRatio)
             assertEquals(TargetLength.TenMinutes, s.targetLength)
         }
+    }
+
+    @Test fun gamingLetsTheAiPickTheReelLength() {
+        val s = DefaultEditSettingsUseCase()(EditType.Gaming)
+        assertEquals(AspectRatio.Landscape, s.aspectRatio)
+        assertEquals(TargetLength.Auto, s.targetLength)
+        assertEquals(null, s.targetLength.seconds)
     }
 
     @Test fun estimateGrowsWithToolsAndIsAtLeastOneMinute() {
@@ -187,7 +194,8 @@ class EditSettingsUseCasesTest {
 }
 
 class StartAiEditUseCaseTest {
-    private val settings = DefaultEditSettingsUseCase()(EditType.Gaming)
+    // A 10-minute length is set on purpose (Gaming's default is Auto).
+    private val settings = DefaultEditSettingsUseCase()(EditType.Gaming).copy(targetLength = TargetLength.TenMinutes)
 
     @Test fun rejectsShortBrief() = runTest {
         val repo = InMemoryProjectRepository(emptyList(), latencyMs = 0)

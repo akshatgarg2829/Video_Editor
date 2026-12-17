@@ -346,6 +346,17 @@ Then the **edit type** decides how to use the scores (`EditStyle.kt`):
 | Gaming | a highlight reel (~30 %), or everything minus dead time if you ask to "remove the boring parts" | 0.4 s | bold | vivid | energetic, quieter | zooms on gunfire/peaks, flashes; vertical videos keep the **whole gameplay over a blurred copy** so the HUD isn't cropped |
 | Podcast | everything worth keeping | 0.6 s | classic | natural | calm | slow punch-ins |
 
+**Gameplay** (Valorant, The Division, Clash of Clans…) is never silent, so loudness alone can't
+find the fights. The analysis also listens every tenth of a second for **bursts**: sounds that jump
+9 dB above the second before them (gunshots, explosions, the kill sound). A dense run of bursts is a
+fight, and for Gaming it counts as much as everything else together. A gaming reel then keeps only
+moments that stand out from the rest of the match (at least 20 s), and never keeps more than 60 %
+of the footage unless the prompt names a length ("make it 3 minutes"), so picking "10 min" in the
+app for a 4-minute match still gives a reel. Captions for gameplay keep only words Whisper is sure
+of (≥ 0.5) that are part of real talking: a lone word between gunshots is game sound, and with
+fewer than 6 such words there's no commentary, so no captions. (Saved analyses from before this
+are measured again automatically: the cache key ends in `_a2`.)
+
 Inside what's kept it cuts **filler words** ("um", "uh", "hmm"), **stutters** ("I I think") and long
 pauses. If there's a target length, a reel takes the best moments until it's reached; a full edit
 drops its weakest sentences first.

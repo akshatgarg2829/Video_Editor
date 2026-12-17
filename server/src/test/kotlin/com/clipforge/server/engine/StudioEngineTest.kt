@@ -32,7 +32,8 @@ class StudioEngineTest {
             overlays = listOf(TextOverlay("Watch this", 1.0, 3.0, OverlayPreset.Title), TextOverlay("too late", 50.0, 60.0)),
             music = MusicChoice("calm", 0.5, 1.5),
         )
-        val request = EditRequest(type = ProjectType.Gaming, aspectRatio = AspectRatio.Landscape, manual = timeline, base = EditSummary(title = "Clutch"))
+        // A talking video: in gameplay, four words on their own would count as game sound, not commentary.
+        val request = EditRequest(type = ProjectType.YouTube, aspectRatio = AspectRatio.Landscape, manual = timeline, base = EditSummary(title = "Clutch"))
         val decision = EditPlanner().manual(analysis(), request, timeline)
         val plan = decision.plan
         assertEquals(listOf(2.0, 0.5), plan.clips.map { it.speed })

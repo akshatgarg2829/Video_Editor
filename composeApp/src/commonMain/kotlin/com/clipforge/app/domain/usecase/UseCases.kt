@@ -146,7 +146,12 @@ class DefaultEditSettingsUseCase {
             EditType.Podcast -> Strings.Briefs.PODCAST
         },
         aspectRatio = if (type == EditType.Shorts) AspectRatio.Portrait else AspectRatio.Landscape,
-        targetLength = if (type == EditType.Shorts) TargetLength.OneMinute else TargetLength.TenMinutes,
+        targetLength = when (type) {
+            EditType.Shorts -> TargetLength.OneMinute
+            // A gaming edit is a highlight reel: let the AI pick its length from the footage.
+            EditType.Gaming -> TargetLength.Auto
+            else -> TargetLength.TenMinutes
+        },
         tools = AiTool.defaults,
     )
 }

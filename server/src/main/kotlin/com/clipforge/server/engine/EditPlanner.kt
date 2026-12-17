@@ -28,7 +28,8 @@ import kotlin.math.roundToInt
  */
 class EditPlanner {
 
-    fun plan(analysis: Analysis, request: EditRequest, intent: PromptIntent = PromptReader.read(request.brief)): EditDecision {
+    fun plan(original: Analysis, request: EditRequest, intent: PromptIntent = PromptReader.read(request.brief)): EditDecision {
+        val analysis = trusted(original, request)
         val context = context(analysis, request, intent)
         val style = EditStyle.of(request.type, request.aspectRatio)
         // 3. Choose what to keep.
@@ -44,20 +45,51 @@ class EditPlanner {
     /** What the choosing step worked with, so another planner can choose and reuse the rest. */
     data class Context(val scores: Scores, val units: List<Unit>, val highlightMode: Boolean, val target: Int?)
 
-    fun context(analysis: Analysis, request: EditRequest, intent: PromptIntent): Context {
+    fun context(original: Analysis, request: EditRequest, intent: PromptIntent): Context {
+        val analysis = trusted(original, request)
         val style = EditStyle.of(request.type, request.aspectRatio)
-        val scores = score(analysis, intent)
+        val scores = score(analysis, intent, style.actionWeight)
         val units = units(analysis, scores, style, intent, request)
         // "Remove the boring parts" (and no length or "best moments") means: keep everything else.
         val justTrim = intent.cutDeadTime && !intent.highlights && intent.targetSeconds == null &&
             request.targetSeconds == null && request.type != ProjectType.Shorts
         val highlightMode = (style.highlightReel || intent.highlights) && !justTrim
-        val target = intent.targetSeconds ?: request.targetSeconds ?: defaultTarget(request.type, analysis.info.duration, highlightMode)
+        val duration = analysis.info.duration
+        val chosenLength = request.targetSeconds
+        val target = when {
+            // A length written in the prompt ("make it 3 minutes") is always followed.
+            intent.targetSeconds != null -> intent.targetSeconds
+            // A highlight reel as long as the video is no highlight reel: a length picked in the
+            // app that would keep most of the footage (10 minutes of a 4-minute match) falls back
+            // to the usual reel length, so the best moments really are chosen.
+            highlightMode && chosenLength != null && chosenLength >= duration * MAX_REEL_SHARE -> defaultTarget(request.type, duration, true)
+            else -> chosenLength ?: defaultTarget(request.type, duration, highlightMode)
+        }
         return Context(scores, units, highlightMode, target)
     }
 
+    /**
+     * The words safe to use. Gameplay audio is full of things speech-to-text mistakes for words
+     * (gunfire, agent voice lines, music), so for gaming only confident words that belong to real
+     * talking are kept: a lone word with nothing said around it is dropped, and if hardly
+     * anything is left there's no commentary at all, so no words (and no captions).
+     */
+    fun trusted(analysis: Analysis, request: EditRequest): Analysis {
+        val style = EditStyle.of(request.type, request.aspectRatio)
+        if (analysis.words.isEmpty() || style.minWordConfidence <= WhisperWordRecognizer.MIN_CONFIDENCE) return analysis
+        val sure = analysis.words.filter { it.confidence >= style.minWordConfidence }
+        val talking = sure.filterIndexed { i, w ->
+            val before = sure.getOrNull(i - 1)
+            val after = sure.getOrNull(i + 1)
+            (before != null && w.start - before.end <= LONE_WORD_GAP) || (after != null && after.start - w.end <= LONE_WORD_GAP)
+        }
+        val words = if (talking.size < MIN_COMMENTARY_WORDS) emptyList() else talking
+        return if (words.size == analysis.words.size) analysis else analysis.copy(words = words)
+    }
+
     /** Steps 4–6 for any choice of moments (ours, or the Claude planner's). */
-    fun finish(analysis: Analysis, request: EditRequest, intent: PromptIntent, chosen: List<Segment>, context: Context): EditDecision {
+    fun finish(original: Analysis, request: EditRequest, intent: PromptIntent, chosen: List<Segment>, context: Context): EditDecision {
+        val analysis = trusted(original, request)
         val info = analysis.info
         val style = EditStyle.of(request.type, request.aspectRatio)
         val scores = context.scores
@@ -126,7 +158,8 @@ class EditPlanner {
      * A hand-made edit from the Editor: the user's clips, speeds, caption changes, text and music,
      * rendered with the same look (size, framing, colour, clean sound) the AI edit had.
      */
-    fun manual(analysis: Analysis, request: EditRequest, timeline: EditTimeline): EditDecision {
+    fun manual(original: Analysis, request: EditRequest, timeline: EditTimeline): EditDecision {
+        val analysis = trusted(original, request)
         val info = analysis.info
         val style = EditStyle.of(request.type, request.aspectRatio)
         val clips = timeline.clips.mapNotNull { c ->
@@ -146,7 +179,7 @@ class EditPlanner {
             .map { it.copy(text = it.text.trim().take(120), start = it.start.coerceIn(0.0, outputSeconds), end = it.end.coerceIn(0.0, outputSeconds)) }
             .filter { it.text.isNotEmpty() && it.end > it.start }
         val music = timeline.music.musicMood
-        val scores = score(analysis, PromptReader.read(request.brief))
+        val scores = score(analysis, PromptReader.read(request.brief), EditStyle.of(request.type, request.aspectRatio).actionWeight)
         val plan = RenderPlan(
             clips = clips,
             width = width,
@@ -193,7 +226,7 @@ class EditPlanner {
     /** Score per half second, with the parts it's made of (for explanations and tests). */
     data class Scores(val step: Double, val total: List<Double>, val peaks: List<Int>, val hype: List<Double>)
 
-    fun score(analysis: Analysis, intent: PromptIntent): Scores {
+    fun score(analysis: Analysis, intent: PromptIntent, actionWeight: Double = 0.3): Scores {
         val step = analysis.loudness.step.takeIf { analysis.loudness.values.isNotEmpty() } ?: MediaAnalyzer.STEP_SECONDS
         val n = max(1, (analysis.info.duration / step).toInt() + 1)
         val loud = DoubleArray(n) { analysis.loudness.values.getOrElse(it) { -60.0 } }
@@ -220,6 +253,14 @@ class EditPlanner {
             if (bonus > 0) spread(hype, ((w.start - 2.0) / step).toInt(), ((w.end + 1.0) / step).toInt(), bonus)
         }
 
+        // Action: sudden sounds (gunshots, explosions, a kill sound) over the 2 s around each
+        // moment. A fight is a dense run of them; a lone footstep isn't.
+        val bursts = DoubleArray(n) { analysis.bursts.values.getOrElse(it) { 0.0 } }
+        val window = (2.0 / step).toInt()
+        val density = DoubleArray(n) { i -> (max(0, i - window)..min(n - 1, i + window)).sumOf { bursts[it] } }
+        val busy = density.filter { it > 0 }.sorted()
+        val p90Density = if (busy.isEmpty()) 1.0 else max(2.0, busy[(busy.size * 0.9).toInt().coerceAtMost(busy.size - 1)])
+
         val total = DoubleArray(n)
         val peaks = mutableListOf<Int>()
         for (i in 0 until n) {
@@ -230,7 +271,8 @@ class EditPlanner {
             val localMedian = around[around.size / 2]
             val isPeak = loud[i] > -45 && loud[i] - localMedian >= 6.0
             if (isPeak) peaks += i
-            total[i] = 0.45 * l + 0.35 * m + 0.3 * speech[i] + (if (isPeak) 1.0 else 0.0) + hype[i]
+            val action = (density[i] / p90Density).coerceIn(0.0, 1.5)
+            total[i] = 0.45 * l + 0.35 * m + 0.3 * speech[i] + (if (isPeak) 1.0 else 0.0) + hype[i] + actionWeight * action
         }
         // Smooth over ±1 s so one loud frame doesn't beat a whole exciting stretch.
         val smooth = total.indices.map { i -> (max(0, i - 2)..min(n - 1, i + 2)).map { total[it] }.average() }
@@ -344,8 +386,17 @@ class EditPlanner {
         var total = chosen.sumOf { it.length }
         val pre = if (intent.fastPace == true) style.preRoll * 0.7 else style.preRoll
         val post = if (intent.fastPace == true) style.postRoll * 0.7 else style.postRoll
+        // Gameplay: a moment must stand out from the rest of the match (a fight, a shout), or
+        // the reel fills up with walking around. Below the minimum length anything goes.
+        val sorted = scores.total.sorted()
+        val median = sorted[sorted.size / 2]
+        val high = sorted[(sorted.size * 0.95).toInt().coerceAtMost(sorted.size - 1)]
+        val strong = median + STRONG_MOMENT_SHARE * (high - median)
+        val minimum = min(target.toDouble(), MIN_REEL_SECONDS)
         for (i in order) {
             if (total >= target) break
+            // ("make it 3 minutes" in the prompt fills the 3 minutes.)
+            if (style.onlyStrongMoments && intent.targetSeconds == null && total >= minimum && scores.total[i] < strong) break
             val t = i * scores.step
             if (chosen.any { t >= it.start - 0.5 && t <= it.end + 0.5 }) continue
             if (deadUnits.any { t >= it.span.start && t < it.span.end }) continue
@@ -532,6 +583,21 @@ class EditPlanner {
             }
             return result
         }
+
+        /** A highlight reel keeps at most this share of the footage unless the prompt asks for more. */
+        const val MAX_REEL_SHARE = 0.6
+
+        /** In gameplay a moment counts as a highlight when it's this far from typical towards the best. */
+        const val STRONG_MOMENT_SHARE = 0.4
+
+        /** A gameplay reel is at least this long (or the target, if shorter), even in a quiet match. */
+        const val MIN_REEL_SECONDS = 20.0
+
+        /** A word with nothing else said within this many seconds of it is probably game sound. */
+        const val LONE_WORD_GAP = 1.5
+
+        /** Fewer trusted words than this in gameplay: nobody's talking, so no captions. */
+        const val MIN_COMMENTARY_WORDS = 6
 
         val FILLERS = setOf("um", "umm", "ummm", "uh", "uhh", "uhm", "erm", "er", "ah", "ahh", "hmm", "hm", "mm", "mhm", "eh")
 

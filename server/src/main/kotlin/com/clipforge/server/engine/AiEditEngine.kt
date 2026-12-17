@@ -65,7 +65,8 @@ class AiEditEngine(
         onProgress(ProcessingStep.Rendering, 1.0)
 
         val info = analyzer.probe(output)
-        val captions = if (analysis.words.isEmpty()) null else CaptionBuilder.transcript(decision.plan.captions, analysis.words, decision.plan.clips, analysis.language)
+        val words = planner.trusted(analysis, request).words
+        val captions = if (words.isEmpty()) null else CaptionBuilder.transcript(decision.plan.captions, words, decision.plan.clips, analysis.language)
         val summary = if (decision.plan.captions.isNotEmpty() && !rendered.burnedCaptions) {
             decision.summary.copy(actions = decision.summary.actions.filterNot { it.startsWith("Burned in") } + "Captions are shown in the app (this FFmpeg can't draw them into the video).")
         } else {

@@ -112,7 +112,13 @@ class StudioApiTest {
                 ),
                 analysis = Analysis(
                     VideoInfo(60.0, 1920, 1080, true), Timeline(0.5, List(120) { -30.0 + (it % 10) }), Timeline.Empty, emptyList(), emptyList(),
-                    listOf(Word(3.0, 3.4, "what"), Word(3.4, 3.9, "a"), Word(3.9, 4.6, "shot.")), "en",
+                    // Real commentary (gameplay with only a word or two counts as game sound); the
+                    // second sentence is outside every clip, so only "what a shot." shows in the edits.
+                    listOf(
+                        Word(3.0, 3.4, "what"), Word(3.4, 3.9, "a"), Word(3.9, 4.6, "shot."),
+                        Word(40.0, 40.4, "no"), Word(40.4, 40.8, "way"), Word(40.8, 41.3, "bro."),
+                    ),
+                    "en",
                 ),
             )
         }

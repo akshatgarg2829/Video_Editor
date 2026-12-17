@@ -56,6 +56,7 @@ class MediaAnalyzer(
             sceneCuts = signals.sceneCuts,
             words = transcript.words,
             language = transcript.language,
+            bursts = signals.bursts,
         )
     }
 
@@ -70,12 +71,12 @@ class MediaAnalyzer(
         return parseProbe(output.toString())
     }
 
-    private data class Signals(val loudness: Timeline, val motion: Timeline, val silences: List<Segment>, val sceneCuts: List<Double>)
+    private data class Signals(val loudness: Timeline, val motion: Timeline, val silences: List<Segment>, val sceneCuts: List<Double>, val bursts: Timeline)
 
     private suspend fun measureSignals(input: Path, info: VideoInfo, onProgress: suspend (Double) -> Unit): Signals {
         val step = STEP_SECONDS
         val audio = "[0:a]silencedetect=noise=${EditPlan.SILENCE_THRESHOLD_DB}dB:d=${EditPlan.MIN_SILENCE_SECONDS}," +
-            "aresample=16000,asetnsamples=n=${(16000 * step).toInt()}:p=0," +
+            "aresample=16000,asetnsamples=n=${(16000 * AUDIO_STEP_SECONDS).toInt()}:p=0," +
             "astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level[a]"
         val video = "[0:v]fps=${(1 / step).toInt()},scale=96:-2,select='gte(scene\\,0)',metadata=mode=print:key=lavfi.scene_score[v]"
         val graph = if (info.hasAudio) "$audio;$video" else video
@@ -92,12 +93,19 @@ class MediaAnalyzer(
                 lines += line
             }
         }
-        val parsed = parseSignals(lines, info.duration, step)
-        return Signals(parsed.first, parsed.second, EditPlan.parseSilences(lines.joinToString("\n"), info.duration), sceneCutsFrom(parsed.second))
+        val parsed = parseSignals(lines, info.duration, step, AUDIO_STEP_SECONDS)
+        return Signals(parsed.first, parsed.second, EditPlan.parseSilences(lines.joinToString("\n"), info.duration), sceneCutsFrom(parsed.second), parsed.third)
     }
 
     companion object {
         const val STEP_SECONDS = 0.5
+
+        /** Sound is measured every tenth of a second, fine enough to hear single gunshots. */
+        const val AUDIO_STEP_SECONDS = 0.1
+
+        /** A burst: this many dB louder than the second before it, and not quiet itself. */
+        private const val BURST_JUMP_DB = 9.0
+        private const val BURST_MIN_DB = -40.0
         const val MISSING_FFMPEG = "The video tools (FFmpeg) aren't installed on the server."
 
         /** A picture change bigger than this between half-second frames is a new scene. */
@@ -127,11 +135,15 @@ class MediaAnalyzer(
         /**
          * Reads the printed measurements. Audio and video lines come from two different filters
          * (`ametadata` and `metadata`), each value following its own "pts_time" line.
-         * Returns (loudness in dB, motion 0–1), one value per [step].
+         * Sound comes every [audioStep] seconds; it's combined into one loudness per [step] (the
+         * same as measuring the whole step) and also counted for bursts.
+         * Returns (loudness in dB, motion 0–1, bursts), one value per [step].
          */
-        fun parseSignals(lines: List<String>, duration: Double, step: Double): Pair<Timeline, Timeline> {
+        fun parseSignals(lines: List<String>, duration: Double, step: Double, audioStep: Double = step): Triple<Timeline, Timeline, Timeline> {
             val count = (duration / step).toInt() + 1
-            val loud = DoubleArray(count) { -60.0 }
+            val fineCount = (duration / audioStep).toInt() + 1
+            val fine = DoubleArray(fineCount) { -90.0 }
+            val heard = BooleanArray(fineCount)
             val motion = DoubleArray(count)
             var audioTime = 0.0
             var videoTime = 0.0
@@ -145,15 +157,38 @@ class MediaAnalyzer(
                 if ("RMS_level=" in line) {
                     val value = line.substringAfter("RMS_level=").trim()
                     val db = if (value.startsWith("-inf")) -90.0 else value.toDoubleOrNull() ?: continue
-                    val i = (audioTime / step).toInt()
-                    if (i in 0 until count) loud[i] = db.coerceIn(-90.0, 0.0)
+                    val i = ((audioTime + audioStep / 10) / audioStep).toInt()
+                    if (i in 0 until fineCount) { fine[i] = db.coerceIn(-90.0, 0.0); heard[i] = true }
                 } else if ("scene_score=" in line) {
                     val i = (videoTime / step).toInt()
                     val v = line.substringAfter("scene_score=").trim().toDoubleOrNull() ?: continue
                     if (i in 0 until count) motion[i] = v.coerceIn(0.0, 1.0)
                 }
             }
-            return Timeline(step, loud.toList()) to Timeline(step, motion.toList())
+            // Loudness per step: the energy average of the fine values inside it.
+            val loud = DoubleArray(count) { -60.0 }
+            val bursts = DoubleArray(count)
+            val per = maxOf(1, Math.round(step / audioStep).toInt())
+            for (i in 0 until count) {
+                val inside = (i * per until minOf(fineCount, (i + 1) * per)).filter { heard[it] }
+                if (inside.isEmpty()) continue
+                if (inside.size == 1) { loud[i] = fine[inside[0]]; continue }
+                val energy = inside.map { Math.pow(10.0, fine[it] / 10) }.average()
+                loud[i] = if (energy <= 1e-9) -90.0 else (10 * kotlin.math.log10(energy)).coerceIn(-90.0, 0.0)
+            }
+            if (per > 1) {
+                val window = (1.0 / audioStep).toInt()
+                for (j in 1 until fineCount) {
+                    if (!heard[j] || fine[j] < BURST_MIN_DB) continue
+                    val before = (maxOf(0, j - window) until j).filter { heard[it] }.map { fine[it] }.sorted()
+                    if (before.isEmpty()) continue
+                    if (fine[j] - before[before.size / 2] >= BURST_JUMP_DB) {
+                        val i = j / per
+                        if (i in 0 until count) bursts[i] += 1.0
+                    }
+                }
+            }
+            return Triple(Timeline(step, loud.toList()), Timeline(step, motion.toList()), Timeline(step, bursts.toList()))
         }
 
         fun sceneCutsFrom(motion: Timeline): List<Double> =

@@ -312,7 +312,7 @@ class ProcessingViewModelTest {
     @Test fun followsJobUntilDoneThenOpensEditor() = runTest {
         val projects = InMemoryProjectRepository(emptyList(), latencyMs = 0)
         val jobs = FakeEditJobRepository(projects, backgroundScope, tickMs = 100, step = 0.25f)
-        val result = StartAiEditUseCase(projects, jobs)(sampleMedia, DefaultEditSettingsUseCase()(EditType.Gaming))
+        val result = StartAiEditUseCase(projects, jobs)(sampleMedia, DefaultEditSettingsUseCase()(EditType.Gaming).copy(targetLength = TargetLength.TenMinutes))
         val started = assertIs<StartEditResult.Started>(result)
 
         val vm = ProcessingViewModel(started.jobId, jobs)

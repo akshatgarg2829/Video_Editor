@@ -125,6 +125,11 @@ data class Analysis(
     /** What's said, word by word. Empty when there is no speech or no speech-to-text. */
     val words: List<Word>,
     val language: String,
+    /**
+     * Sudden sounds every half second: how many tenth-of-a-second bursts jump well above the
+     * sound just before them (gunshots, explosions, a kill sound). Busy stretches are fights.
+     */
+    val bursts: Timeline = Timeline.Empty,
 )
 
 // =====================================================================================
