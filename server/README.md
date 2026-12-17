@@ -445,7 +445,63 @@ models and come in later steps. Only one job runs at a time.
 
 **Emails** go through any SMTP server when `SMTP_HOST` is set (Gmail with an app password, Brevo,
 Mailgun, Amazon SES…). Without it, the email is written to the server log, so on your computer you
-can read the reset code there.
+can read the codes there. Three kinds go out:
+
+- **Codes:** "forgot password" and "confirm your email" (sent after sign-up).
+- **Notifications:** every "Your edit is ready", "Export ready" and "Your edit didn't finish" also goes
+  by email (plain text plus a dark HTML version), unless the user turned **Email me when edits are
+  ready** off in Profile. They're sent in the background (`notifications/Notifier.kt`), so a slow mail
+  server never holds up an edit.
+
+Gmail example (use an **app password**, not your normal one: Google Account → Security → App passwords):
+`SMTP_HOST=smtp.gmail.com SMTP_PORT=587 SMTP_USER=you@gmail.com SMTP_PASSWORD=<app password> MAIL_FROM=you@gmail.com`
+
+## The Editor's tools, versions and project extras (`routes/StudioRoutes.kt`)
+
+| Method and path | Does |
+|---|---|
+| `GET /api/v1/projects/{id}/timeline` | the current version's clips (footage times, speed, zoom), caption style/look/corrections, text items, music; the footage's sound wave, a filmstrip picture, the caption lines, and links to the original footage ("before") and the edit ("after") |
+| `POST /api/v1/projects/{id}/manual` (body: the timeline) | render a hand-made version: trim/split/delete/reorder clips, 0.25–4× speed, caption text, font, colour, size and position, text items (title, Subscribe button, name strip, arrow, label), music mood, volume and start. Reuses the analysis, so it's quick |
+| `GET /api/v1/projects/{id}/versions`, `POST …/versions/{job}/restore` | every finished version; make an older one current (shown, played and exported) |
+| `POST /api/v1/projects/{id}/duplicate` | a copy of the project with its current version |
+| `POST /api/v1/projects/delete` `{"ids":[…]}` | delete several projects |
+| `POST /api/v1/projects/{id}/variants` `{"type":"shorts"}` | the same footage edited for another format, as a new project (a Short is vertical, 60 s, with captions) |
+| `POST /api/v1/projects/{id}/cover` `{"atSeconds":12,"text":"INSANE CLUTCH","look":"gaming"}` | a 1280×720 (or 1080×1920) cover picture with big text, as a download link |
+| `PATCH /api/v1/projects/{id}` | now also `folder`, `publishTitle`, `publishDescription`, `publishTags` |
+| `GET /api/v1/jobs/estimate?mediaIds=a,b&captions=true` | AI minutes it will use, minutes left, rough processing time |
+| `POST /api/v1/jobs/{id}/cancel` | stop a queued or running edit (FFmpeg and Whisper are stopped too) |
+| `POST /api/v1/jobs` | now also `extraMediaIds` (up to 8 more clips, joined in order before the AI edits) and `language` |
+
+## Account extras and purchases (`routes/MeRoutes.kt`)
+
+| Method and path | Does |
+|---|---|
+| `GET /api/v1/me/profile` | name, email, confirmed or not, photo link, plan, AI minutes, storage, Google linked, settings |
+| `GET`/`PUT /api/v1/me/settings` | email notifications, Wi-Fi-only uploads, default export quality and frame rate, caption style and language, first-use tips |
+| `PUT /api/v1/me/avatar` (the image bytes, `Content-Type: image/jpeg`) · `DELETE` | profile photo (JPEG/PNG/WebP, up to 5 MB) |
+| `POST /api/v1/me/verify-email/send`, `POST /api/v1/me/verify-email` `{"code":"123456"}` | confirm the email address |
+| `GET /api/v1/auth/config` | the Google client id for the app's sign-in sheet, and whether purchases are on |
+| `POST /api/v1/auth/google` `{"idToken":"…"}` | sign in with Google. The ID token is checked against Google's public keys, issuer, audience (`GOOGLE_CLIENT_IDS`) and expiry; the same Google account always finds the same user, and an existing account with the same email is linked |
+| `POST /api/v1/billing/google` `{"productId","purchaseToken"}` | a Google Play subscription becomes **Pro** after the server checks it with the Google Play Developer API |
+
+**Plans:** Free has 120 AI minutes a month (minutes of footage edited; re-editing a video already
+counted is free), 1080p export and 10 GB; Pro has 1,500 minutes, 4K and 200 GB. Over the limit, starting
+an edit answers **402** (`QUOTA_EXCEEDED`), and 4K on Free answers 402 (`PLAN_REQUIRED`).
+
+### Setting up Google sign-in (once)
+1. In Google Cloud Console → APIs & Services → Credentials, create an **OAuth client ID** of type
+   **Web application** (its id is what the app asks Google for), and one of type **Android** with the
+   app's package name `com.clipforge.app` and your signing key's SHA-1.
+2. Start the server with `GOOGLE_CLIENT_IDS=<the web client id>`.
+
+### Setting up Google Play purchases (once)
+1. In Play Console, create subscriptions `clipforge_pro_monthly` and `clipforge_pro_yearly` (or set
+   `PLAY_PRODUCT_IDS`).
+2. Create a Google Cloud **service account**, give it access in Play Console (Users and permissions →
+   "View financial data, orders"), download its JSON key, and start the server with
+   `GOOGLE_PLAY_SERVICE_ACCOUNT=/path/to/key.json` (and `GOOGLE_PLAY_PACKAGE` if the package differs).
+3. To try the flow before that, `BILLING_TEST_MODE=true` accepts purchase tokens starting with `test-`.
+   Never turn it on for real users.
 
 ## Watching a video (playback)
 
@@ -630,7 +686,11 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | `WHISPER_VAD_MODEL` | none | Voice-detection model (ggml-silero-….bin): Whisper only hears the parts with a voice |
 | `ANTHROPIC_API_KEY` | none | Turns on the Claude planner (text only is sent to Anthropic; costs per edit) |
 | `EDIT_PLANNER` / `CLAUDE_MODEL` | Claude when a key is set / `claude-opus-5-5` | `local` turns Claude off; the model Claude plans with |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `MAIL_FROM` | none (log) / `587` | Where "forgot password" emails go out |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `MAIL_FROM` | none (log) / `587` | Where emails go out: codes and "your edit is ready" |
+| `GOOGLE_CLIENT_IDS` | none (Google sign-in off) | OAuth client ids whose Google ID tokens are accepted, comma-separated; the first is given to the app |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT` / `GOOGLE_PLAY_PACKAGE` | none / `com.clipforge.app` | Service account key file for checking Play purchases; the app's package |
+| `PLAY_PRODUCT_IDS` | `clipforge_pro_monthly,clipforge_pro_yearly` | The Pro subscriptions in Play Console |
+| `BILLING_TEST_MODE` | `false` | `true`: purchase tokens starting with `test-` make an account Pro (testing only) |
 
 In Android Studio, set these in the run configuration: **Run → Edit Configurations → ApplicationKt →
 Environment variables**.
@@ -651,6 +711,11 @@ with a fresh empty database for each test.
   and send real HTTP requests, checking status codes and JSON for every case above.
 - `RefreshTokenServiceTest`, `DatabaseRefreshTokenRepositoryTest`: rotation, expiry, reuse and logout.
 - `ProjectServiceTest`, `ProjectsApiTest`: the project rules, owner checks and all five endpoints.
+- `StudioApiTest`: email notifications, the timeline and hand-made edits, versions, several clips, cancelling,
+  folders/copies/deleting several, Shorts from the same footage, covers, profile, settings, photo,
+  email confirmation, Google sign-in, purchases and plan limits.
+- `engine/StudioEngineTest`: hand-made plans, caption corrections, speed and text in the render recipe,
+  and, with the real FFmpeg, joining clips, the filmstrip, a cover and a hand-made render.
 
 ## Calling it from the Android emulator
 

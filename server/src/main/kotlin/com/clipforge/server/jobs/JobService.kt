@@ -163,8 +163,10 @@ class JobService(
      */
     suspend fun manual(userId: String, projectId: String, timeline: EditTimeline): CreateJobResult {
         val base = jobs.currentEdit(projects, userId, projectId) ?: return CreateJobResult.ProjectNotFound
-        val sourceSeconds = (listOf(base.mediaId) + base.options.extraMediaIds).sumOf { media.find(userId, it)?.durationSeconds ?: 0 }
-        val problems = timeline.problems(sourceSeconds.toDouble())
+        // The engine's measured length is exact; the upload's length is what the phone reported.
+        val reported = (listOf(base.mediaId) + base.options.extraMediaIds).sumOf { media.find(userId, it)?.durationSeconds ?: 0 }.toDouble()
+        val sourceSeconds = base.summary?.sourceSeconds?.takeIf { it > 0 } ?: reported
+        val problems = timeline.problems(sourceSeconds)
         if (problems.isNotEmpty()) return CreateJobResult.InvalidInput(mapOf("timeline" to problems.first()))
         val project = projects.find(userId, projectId) ?: return CreateJobResult.ProjectNotFound
         val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)

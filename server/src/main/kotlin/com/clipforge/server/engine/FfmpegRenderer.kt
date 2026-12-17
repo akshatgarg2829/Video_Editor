@@ -114,7 +114,8 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
             addAll(listOf(ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-y"))
             inputs.forEach { addAll(listOf("-i", it.toAbsolutePath().toString())) }
             addAll(listOf("-filter_complex", parts.joinToString(";"), "-map", "[vout]", "-map", "[aout]"))
-            addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output.toAbsolutePath().toString()))
+            // "-f mp4": the worker's file is called just "input", so FFmpeg can't guess the format from its name.
+            addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", output.toAbsolutePath().toString()))
         }
         runProgram(command, missingMessage = MediaAnalyzer.MISSING_FFMPEG, failedMessage = "Couldn't join the clips. Is each one a video?")
     }

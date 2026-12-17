@@ -131,7 +131,7 @@ class StudioEngineTest {
         val b = makeVideo(dir, "b.mp4", 2, "360x640", audio = false) // other shape, no sound
         val analyzer = MediaAnalyzer()
         val renderer = FfmpegRenderer()
-        val joined = dir.resolve("joined.mp4")
+        val joined = dir.resolve("input") // no extension, like the worker's file
         renderer.join(listOf(a, b), listOf(analyzer.probe(a), analyzer.probe(b)), joined)
         val info = analyzer.probe(joined)
         assertEquals(5.0, info.duration, 0.3)
