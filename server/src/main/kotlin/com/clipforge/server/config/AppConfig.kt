@@ -70,6 +70,7 @@ data class AppConfig(
                     playServiceAccountFile = env["GOOGLE_PLAY_SERVICE_ACCOUNT"]?.takeIf { it.isNotBlank() },
                     billingTestMode = env["BILLING_TEST_MODE"].equals("true", ignoreCase = true),
                     productIds = env["PLAY_PRODUCT_IDS"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: listOf("clipforge_pro_monthly", "clipforge_pro_yearly"),
+                    trainingEmails = env["TRAINING_COLLECT_EMAILS"].orEmpty().split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet(),
                 ),
                 jobs = JobConfig(
                     ffmpegPath = env["FFMPEG_PATH"] ?: "ffmpeg",
@@ -203,4 +204,6 @@ data class AccountConfig(
     val playServiceAccountFile: String? = null,
     val billingTestMode: Boolean = false,
     val productIds: List<String> = listOf("clipforge_pro_monthly", "clipforge_pro_yearly"),
+    /** Accounts whose caption fixes are kept as speech-to-text training data (TRAINING_COLLECT_EMAILS). */
+    val trainingEmails: Set<String> = emptySet(),
 )

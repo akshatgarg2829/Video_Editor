@@ -29,6 +29,8 @@ Every screen works against the real server in `server/` (start it first: `./grad
 - **Account:** Google sign-in, profile photo, confirm your email, Plan & billing (Pro with Google Play), default export quality,
   caption style and language, storage, first-use tips, and emails when an edit is ready (`SMTP_HOST` on the server).
 - **Reports, plan and notifications** come from your real edits.
+- **Training better captions:** caption lines you correct or confirm in the hand editor can be kept (for your
+  account only) and used to fine-tune Whisper on your own voice: see `training/whisper-hinglish/README.md`.
 
 The fakes in `data/fake` are only used by tests and previews.
 

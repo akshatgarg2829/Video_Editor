@@ -354,6 +354,10 @@ private fun CaptionsPanel(state: StudioUiState, timeline: EditTimeline, onEvent:
         }
         FieldLabel(Strings.Studio.CAPTION_LINES)
         val lines = state.captionLines
+        if (state.trainingEnabled && lines.isNotEmpty()) {
+            SecondaryButton(Strings.Studio.CONFIRM_CAPTIONS, { onEvent(StudioEvent.ConfirmCaptions) }, Modifier.fillMaxWidth(), loading = state.isConfirming)
+            Text(Strings.Studio.CONFIRM_NOTE, style = MaterialTheme.typography.bodySmall, color = CfColors.TextTertiary)
+        }
         if (lines.isEmpty()) {
             Text(Strings.Studio.NO_SPEECH, style = MaterialTheme.typography.bodySmall, color = CfColors.TextTertiary)
         }

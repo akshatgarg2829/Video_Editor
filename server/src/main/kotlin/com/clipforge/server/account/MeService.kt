@@ -33,6 +33,8 @@ data class ProfileDto(
     val storageLimitGb: Int,
     val googleLinked: Boolean,
     val settings: UserSettings,
+    /** Caption fixes are kept as training data for this account (TRAINING_COLLECT_EMAILS). */
+    val trainingEnabled: Boolean = false,
 )
 
 /**
@@ -83,6 +85,7 @@ class MeService(
     private val usage: UsageMeter,
     private val clock: Clock,
     private val linkTtlSeconds: Long,
+    private val trainingEnabled: suspend (userId: String) -> Boolean = { false },
 ) {
     suspend fun profile(userId: String): ProfileDto? {
         val user = users.findById(userId) ?: return null
@@ -103,6 +106,7 @@ class MeService(
             storageLimitGb = plan.storageGb,
             googleLinked = extras.googleSub != null,
             settings = extras.settings,
+            trainingEnabled = trainingEnabled(userId),
         )
     }
 

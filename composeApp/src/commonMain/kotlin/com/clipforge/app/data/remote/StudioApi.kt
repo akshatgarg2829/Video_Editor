@@ -88,7 +88,10 @@ import kotlinx.serialization.Serializable
     val storageLimitGb: Int,
     val googleLinked: Boolean,
     val settings: UserSettingsDto,
+    val trainingEnabled: Boolean = false,
 )
+@Serializable data class TrainingStatsDto(val enabled: Boolean = false, val samples: Int = 0, val corrected: Int = 0, val confirmed: Int = 0, val seconds: Double = 0.0)
+@Serializable data class ConfirmedDto(val added: Int, val stats: TrainingStatsDto)
 @Serializable data class VerifyEmailRequestDto(val code: String)
 @Serializable data class AuthConfigDto(val googleClientId: String? = null, val billingEnabled: Boolean = false, val productIds: List<String> = emptyList())
 @Serializable data class VerifyPurchaseRequestDto(val productId: String, val purchaseToken: String)
@@ -141,6 +144,8 @@ class StudioApi(
         authorizedCall<Unit>(refresher) { client.post("$api/jobs/$jobId/cancel") }
     }
 
+    suspend fun confirmCaptions(projectId: String): ConfirmedDto = authorizedCall(refresher) { client.post("$projects/$projectId/captions/confirm") }
+
     private fun abs(url: String) = absoluteUrl(baseUrl, url)
 }
 
@@ -176,6 +181,8 @@ class ProfileApi(
     }
 
     suspend fun config(): AuthConfigDto = apiCall { client.get("$api/auth/config") }
+
+    suspend fun trainingStats(): TrainingStatsDto = authorizedCall(refresher) { client.get("$api/training/captions") }
 
     suspend fun verifyPurchase(productId: String, token: String): ProfileDto = authorizedCall<ProfileDto>(refresher) {
         client.post("$api/billing/google") { setBody(VerifyPurchaseRequestDto(productId, token)) }

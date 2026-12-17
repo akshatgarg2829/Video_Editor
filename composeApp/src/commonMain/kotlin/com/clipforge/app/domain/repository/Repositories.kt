@@ -153,6 +153,9 @@ interface StudioRepository {
     ): Project
     /** Re-reads the project list from the server (pull to refresh). Throws when offline. */
     suspend fun refreshProjects()
+
+    /** "These captions are correct": keeps every caption line of the current version as training data. */
+    suspend fun confirmCaptions(projectId: String): TrainingStats = throw UnsupportedOperationException()
 }
 
 /** What this server offers: Google sign-in (with the client id to ask Google for) and purchases. */
@@ -171,4 +174,7 @@ interface ProfileRepository {
     suspend fun features(): ServerFeatures
     /** After a Google Play purchase: the server checks it with Google and makes the account Pro. */
     suspend fun verifyPurchase(productId: String, purchaseToken: String): Profile
+
+    /** Caption training data kept so far (only for accounts collecting it). */
+    suspend fun trainingStats(): TrainingStats? = null
 }

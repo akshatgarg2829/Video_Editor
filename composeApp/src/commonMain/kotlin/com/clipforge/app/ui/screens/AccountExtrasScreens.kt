@@ -213,6 +213,10 @@ fun EditingSettingsRoute(viewModel: EditingSettingsViewModel, onBack: () -> Unit
             onEvent(EditingSettingsEvent.Language(it))
         }
 
+        state.training?.let { t ->
+            Text(Strings.EditingSettings.trainingData(t.samples, t.corrected, (t.seconds / 60).toInt()), style = MaterialTheme.typography.bodySmall, color = CfColors.PrimaryText)
+        }
+
         Text(Strings.EditingSettings.STORAGE, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
         state.profile?.let { p ->
             Text(Strings.EditingSettings.storageUsed(formatBytes(p.storageBytes), p.storageFiles, p.storageLimitGb), style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)

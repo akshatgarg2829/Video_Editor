@@ -201,7 +201,11 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
         )
 
         is Screen.Studio -> com.clipforge.app.ui.screens.StudioRoute(
-            viewModel = viewModel(entry) { com.clipforge.app.presentation.studio.StudioViewModel(screen.projectId, c.studioRepository) },
+            viewModel = viewModel(entry) {
+                com.clipforge.app.presentation.studio.StudioViewModel(
+                    screen.projectId, c.studioRepository, trainingEnabled = c.profileRepository.profile.value?.trainingEnabled == true,
+                )
+            },
             onBack = { nav.back() },
             // The hand-made version renders like any edit; the Editor opens fresh when it's done.
             onOpenProcessing = { nav.back(); nav.replace(Screen.Processing(it)) },

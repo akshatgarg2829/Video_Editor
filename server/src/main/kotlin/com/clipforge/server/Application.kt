@@ -27,6 +27,7 @@ import com.clipforge.server.reports.ReportService
 import com.clipforge.server.routes.appRoutes
 import com.clipforge.server.routes.meRoutes
 import com.clipforge.server.routes.studioRoutes
+import com.clipforge.server.routes.trainingRoutes
 import kotlinx.coroutines.cancel
 import com.clipforge.server.video.VideoProcessor
 import com.clipforge.server.media.MediaService
@@ -176,11 +177,14 @@ fun Application.module(
     // Stop the worker *before* the database closes (ApplicationStopPreparing comes first).
     monitor.subscribe(ApplicationStopPreparing) { worker.stop() }
     val usageMeter = com.clipforge.server.account.UsageMeter(jobRepository, mediaRepository, profiles, clock)
+    // Speech-to-text training data from caption fixes (made below, once the Studio exists).
+    var training: com.clipforge.server.training.CaptionTrainingService? = null
     val jobService = JobService(
         jobRepository, projectRepository, mediaRepository, clock, onQueued = worker::wakeUp,
         usage = usageMeter,
         settings = { profiles.get(it)?.settings },
         stopRunning = worker::cancel,
+        onManualEdit = { userId, base, timeline -> training?.recordCorrections(userId, base, timeline) },
     )
 
     val playbackService = PlaybackService(
@@ -198,6 +202,7 @@ fun Application.module(
     val reportService = ReportService(jobRepository, mediaRepository, clock, usageMeter)
     val meService = com.clipforge.server.account.MeService(
         userRepository, profiles, mediaRepository, storage, usageMeter, clock, config.uploads.linkTtlSeconds,
+        trainingEnabled = { training?.enabled(it) ?: false },
     )
     // Google sign-in: only with GOOGLE_CLIENT_IDS. Purchases: a Play service account, or test mode.
     val google = googleVerifier ?: config.account.googleClientIds.takeIf { it.isNotEmpty() }?.let { com.clipforge.server.account.JwksGoogleTokenVerifier(it) }
@@ -219,12 +224,18 @@ fun Application.module(
         thumbnailLink = { key -> storage.presignDownload(key, "image/jpeg", clock.instant().plusSeconds(config.uploads.linkTtlSeconds)) },
         workDir = Path.of(config.jobs.workDir),
     )
+    training = com.clipforge.server.training.CaptionTrainingService(
+        config.account.trainingEmails, userRepository, jobRepository, projectRepository, mediaRepository, storage, studioService,
+        database, clock, Path.of(config.jobs.workDir), engine,
+    )
+    if (config.account.trainingEmails.isNotEmpty()) log.info("Caption training data: collected for {} account(s)", config.account.trainingEmails.size)
     configureRouting(
         authService, projectService, mediaService, playbackService, captionService, storage as? LocalFileStorage, jobService,
         afterSignUp = { userId -> accountService.sendVerification(userId) },
     ) {
         appRoutes(jobService, playbackService, notificationRepository, reportService, accountService, clock)
         studioRoutes(studioService, jobService)
+        trainingRoutes(training!!)
         meRoutes(authService, accountService, meService, profiles, billingService, google, config.account.googleClientIds.firstOrNull())
     }
 }

@@ -65,6 +65,8 @@ class JobService(
     private val settings: (suspend (String) -> UserSettings?) = { null },
     /** Stops a job the worker is running right now; true if it was. */
     private val stopRunning: (String) -> Boolean = { false },
+    /** Told about each hand-made edit (its caption fixes become training data). */
+    private val onManualEdit: suspend (userId: String, base: EditJob, timeline: EditTimeline) -> Unit = { _, _, _ -> },
 ) {
     suspend fun create(userId: String, request: CreateJobRequest): CreateJobResult {
         val errors = buildMap {
@@ -190,6 +192,7 @@ class JobService(
         )
         projects.update(project.copy(status = ProjectStatus.Editing, updatedAt = now))
         onQueued()
+        runCatching { onManualEdit(userId, base, timeline) }
         return CreateJobResult.Success(job.toDto())
     }
 

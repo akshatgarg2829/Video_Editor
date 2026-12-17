@@ -701,6 +701,10 @@ object Strings {
         fun volumePercent(p: Int) = "Volume $p%"
         fun overlayTime(from: String, to: String) = "$from – $to"
         fun musicStarts(at: String) = "Music starts at $at"
+        const val CONFIRM_CAPTIONS = "These captions are correct"
+        const val CONFIRM_NOTE = "Keeps these lines (with your voice) to train better captions. Lines you corrected are kept automatically when you render."
+        const val RENDER_BEFORE_CONFIRM = "Render your changes first, then confirm the captions."
+        fun confirmed(total: Int, minutes: Int) = "Saved for training. You've given $total lines (${minutes} min) so far."
     }
 
     object Templates {
@@ -778,6 +782,7 @@ object Strings {
         const val FOUR_K_PRO = "4K export is part of Pro."
         fun storageUsed(used: String, files: Int, limit: Int) = "$used of $limit GB on the server · $files files"
         fun cacheOnPhone(size: String) = "On this phone: $size"
+        fun trainingData(lines: Int, corrected: Int, minutes: Int) = "Caption training data: $lines lines ($corrected corrected), $minutes min of speech"
     }
 
     object Tips {

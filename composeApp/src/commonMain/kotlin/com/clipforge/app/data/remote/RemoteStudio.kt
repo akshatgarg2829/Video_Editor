@@ -108,7 +108,10 @@ fun ProfileDto.toDomain() = Profile(
     storageLimitGb = storageLimitGb,
     googleLinked = googleLinked,
     settings = settings.toDomain(),
+    trainingEnabled = trainingEnabled,
 )
+
+fun TrainingStatsDto.toDomain() = com.clipforge.app.domain.model.TrainingStats(samples, corrected, confirmed, seconds)
 
 // ---------------------------------------------------------------- repositories
 
@@ -172,6 +175,8 @@ class RemoteStudioRepository(
     }
 
     override suspend fun refreshProjects() = projects.reload()
+
+    override suspend fun confirmCaptions(projectId: String) = api.confirmCaptions(projectId).stats.toDomain()
 }
 
 class RemoteProfileRepository(private val api: ProfileApi) : ProfileRepository {
@@ -209,6 +214,8 @@ class RemoteProfileRepository(private val api: ProfileApi) : ProfileRepository {
     override suspend fun features(): ServerFeatures = features ?: api.config().let {
         ServerFeatures(it.googleClientId, it.billingEnabled, it.productIds)
     }.also { features = it }
+
+    override suspend fun trainingStats() = api.trainingStats().takeIf { it.enabled }?.toDomain()
 
     override suspend fun verifyPurchase(productId: String, purchaseToken: String): Profile =
         api.verifyPurchase(productId, purchaseToken).toDomain().also { state.value = it }

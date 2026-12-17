@@ -162,6 +162,18 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
         if (!Files.exists(output)) throw VideoProcessingException("Couldn't make the cover picture.")
     }
 
+    /** [video]'s sound from [start] to [end] seconds, 16 kHz mono 16-bit WAV. */
+    suspend fun audioClip(video: Path, start: Double, end: Double, output: Path) {
+        runProgram(
+            listOf(
+                ffmpeg, "-hide_banner", "-nostdin", "-y", "-ss", fmt(start), "-to", fmt(end), "-i", video.toAbsolutePath().toString(),
+                "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav", output.toAbsolutePath().toString(),
+            ),
+            missingMessage = MediaAnalyzer.MISSING_FFMPEG,
+            failedMessage = "Couldn't cut the audio.",
+        )
+    }
+
     data class RenderResult(val burnedCaptions: Boolean)
 
     companion object {

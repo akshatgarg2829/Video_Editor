@@ -1,0 +1,11 @@
+# Fine-tuning Whisper on your own caption fixes. Python 3.10+.
+# On a machine with an NVIDIA GPU, install PyTorch first from https://pytorch.org (pick your CUDA),
+# then: pip install -r requirements.txt
+torch>=2.2
+transformers>=4.44,<5
+datasets>=2.20
+peft>=0.12,<1.0
+accelerate>=0.33
+soundfile>=0.12
+jiwer>=3.0
+requests>=2.31

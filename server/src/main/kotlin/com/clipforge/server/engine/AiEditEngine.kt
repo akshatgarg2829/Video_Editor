@@ -102,6 +102,9 @@ class AiEditEngine(
     override suspend fun filmstrip(video: Path, durationSeconds: Double, frames: Int, output: Path): Boolean =
         renderer.filmstrip(video, durationSeconds, frames, output)
 
+    override suspend fun audioClip(video: Path, startSeconds: Double, endSeconds: Double, output: Path) =
+        renderer.audioClip(video, startSeconds, endSeconds, output)
+
     override suspend fun cover(video: Path, atSeconds: Double, text: String, look: String, width: Int, height: Int, workDir: Path, output: Path) =
         renderer.cover(video, atSeconds, text, look, width, height, workDir, output)
 }

@@ -125,7 +125,12 @@ data class Profile(
     val storageLimitGb: Int,
     val googleLinked: Boolean,
     val settings: AccountSettings,
+    /** Caption fixes are kept to train better captions (turned on for this account on the server). */
+    val trainingEnabled: Boolean = false,
 )
+
+/** How much caption training data this account has given. */
+data class TrainingStats(val samples: Int, val corrected: Int, val confirmed: Int, val seconds: Double)
 
 /** A picture chosen on the phone (profile photo). */
 data class PickedImage(val bytes: ByteArray, val mimeType: String)

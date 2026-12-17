@@ -55,6 +55,11 @@ interface VideoProcessor {
     /** A strip of [frames] small pictures across [video] (the Editor's timeline), as one JPEG. False if not supported. */
     suspend fun filmstrip(video: Path, durationSeconds: Double, frames: Int, output: Path): Boolean = false
 
+    /** The sound of [video] from [startSeconds] to [endSeconds] as a 16 kHz mono WAV (what speech-to-text hears). */
+    suspend fun audioClip(video: Path, startSeconds: Double, endSeconds: Double, output: Path) {
+        throw VideoProcessingException("Cutting audio isn't supported here.")
+    }
+
     /**
      * A cover picture for YouTube/Instagram: the frame at [atSeconds] with [text] on it, [width]×[height].
      * [look] is "bold", "clean" or "gaming".

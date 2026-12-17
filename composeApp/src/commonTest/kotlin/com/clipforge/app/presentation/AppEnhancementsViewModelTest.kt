@@ -129,6 +129,26 @@ class StudioViewModelTest {
         assertFalse(vm.state.value.showVersions)
     }
 
+    @Test fun confirmedCaptionsAreSentForTrainingOnlyWhenUnchanged() = runTest {
+        val studio = FakeStudioRepository()
+        val vm = StudioViewModel("p1", studio, trainingEnabled = true)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.trainingEnabled)
+        vm.onEvent(StudioEvent.Speed(2.0)) // unsaved change: render first
+        vm.effects.test {
+            vm.onEvent(StudioEvent.ConfirmCaptions)
+            assertIs<StudioEffect.ShowMessage>(awaitItem())
+        }
+        assertTrue(studio.confirmedProjects.isEmpty())
+        vm.onEvent(StudioEvent.Undo)
+        vm.effects.test {
+            vm.onEvent(StudioEvent.ConfirmCaptions)
+            advanceUntilIdle()
+            assertTrue((awaitItem() as StudioEffect.ShowMessage).message.contains("12 lines"))
+        }
+        assertEquals(listOf("p1"), studio.confirmedProjects)
+    }
+
     @Test fun aServerErrorShowsRetry() = runTest {
         val studio = FakeStudioRepository().apply { failWith = "offline" }
         val vm = StudioViewModel("p1", studio)

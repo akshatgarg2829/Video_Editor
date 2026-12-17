@@ -43,6 +43,9 @@ data class StudioUiState(
     val versions: List<EditVersion> = emptyList(),
     val showVersions: Boolean = false,
     val isLoadingVersions: Boolean = false,
+    /** This account collects caption training data: show "These captions are correct". */
+    val trainingEnabled: Boolean = false,
+    val isConfirming: Boolean = false,
 ) {
     /** Changed since it was loaded (or last rendered). */
     val isDirty: Boolean get() = studio != null && timeline != null && timeline != studio.timeline
@@ -89,6 +92,8 @@ sealed interface StudioEvent {
     data object OpenVersions : StudioEvent
     data object CloseVersions : StudioEvent
     data class RestoreVersion(val id: String) : StudioEvent
+    /** Keep every caption line of this version as training data. */
+    data object ConfirmCaptions : StudioEvent
 }
 
 sealed interface StudioEffect {
@@ -106,7 +111,8 @@ sealed interface StudioEffect {
 class StudioViewModel(
     private val projectId: String,
     private val studio: StudioRepository,
-) : MviViewModel<StudioUiState, StudioEvent, StudioEffect>(StudioUiState()) {
+    trainingEnabled: Boolean = false,
+) : MviViewModel<StudioUiState, StudioEvent, StudioEffect>(StudioUiState(trainingEnabled = trainingEnabled)) {
 
     private var history: History<EditTimeline>? = null
 
@@ -161,6 +167,7 @@ class StudioViewModel(
             StudioEvent.OpenVersions -> openVersions()
             StudioEvent.CloseVersions -> setState { copy(showVersions = false) }
             is StudioEvent.RestoreVersion -> restore(event.id)
+            StudioEvent.ConfirmCaptions -> confirmCaptions()
         }
     }
 
@@ -259,6 +266,27 @@ class StudioViewModel(
             } catch (e: Exception) {
                 setState { copy(isLoadingVersions = false, showVersions = false) }
                 sendEffect(StudioEffect.ShowMessage(e.message ?: Strings.Errors.REQUEST_FAILED))
+            }
+        }
+    }
+
+    private fun confirmCaptions() {
+        if (currentState.isConfirming) return
+        if (currentState.isDirty) {
+            sendEffect(StudioEffect.ShowMessage(Strings.Studio.RENDER_BEFORE_CONFIRM))
+            return
+        }
+        setState { copy(isConfirming = true) }
+        viewModelScope.launch {
+            try {
+                val stats = studio.confirmCaptions(projectId)
+                sendEffect(StudioEffect.ShowMessage(Strings.Studio.confirmed(stats.samples, (stats.seconds / 60).toInt())))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                sendEffect(StudioEffect.ShowMessage(e.message ?: Strings.Errors.REQUEST_FAILED))
+            } finally {
+                setState { copy(isConfirming = false) }
             }
         }
     }

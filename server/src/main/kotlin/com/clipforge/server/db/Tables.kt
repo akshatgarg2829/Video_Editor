@@ -166,3 +166,18 @@ object PurchasesTable : Table("purchases") {
 
     override val primaryKey = PrimaryKey(purchaseToken)
 }
+
+/** Caption lines kept as speech-to-text training examples (V10). */
+object CaptionSamplesTable : Table("caption_samples") {
+    val id = varchar("id", 40)
+    val userId = varchar("user_id", 40)
+    val sourceKey = varchar("source_key", 200)
+    val startMs = integer("start_ms")
+    val endMs = integer("end_ms")
+    val text = varchar("text", 500)
+    val language = varchar("language", 10)
+    val origin = varchar("origin", 20)
+    val createdAt = timestampWithTimeZone("created_at")
+
+    override val primaryKey = PrimaryKey(id)
+}

@@ -131,6 +131,10 @@ class StudioApiTest {
             return true
         }
 
+        override suspend fun audioClip(video: Path, startSeconds: Double, endSeconds: Double, output: Path) {
+            Files.write(output, "RIFF $startSeconds-$endSeconds".toByteArray())
+        }
+
         override suspend fun cover(video: Path, atSeconds: Double, text: String, look: String, width: Int, height: Int, workDir: Path, output: Path) {
             Files.write(output, "$text|$look|${width}x$height".toByteArray())
         }
@@ -156,7 +160,7 @@ class StudioApiTest {
                     database = TestDatabase.config(),
                     uploads = UploadConfig(10_000, 600, StorageConfig.Local(dir.resolve("uploads").toString(), "secret")),
                     jobs = JobConfig(workDir = dir.resolve("work").toString()),
-                    account = AccountConfig(googleClientIds = listOf("web-client"), billingTestMode = true),
+                    account = AccountConfig(googleClientIds = listOf("web-client"), billingTestMode = true, trainingEmails = setOf("trainer@test.dev")),
                 ),
                 videoProcessor = fake,
                 mailer = mailer,
@@ -448,5 +452,51 @@ class StudioApiTest {
         val link = cover.body<DownloadDto>()
         assertEquals("Ranked game_cover.jpg", link.fileName)
         assertEquals("INSANE CLUTCH|gaming|1280x720", client.get(link.url).body<ByteArray>().decodeToString())
+    }
+
+    // ------------------------------------------------------------------ training data
+
+    @Test
+    fun `caption fixes become training data, only for listed accounts`() = apiTest { client ->
+        val token = client.signUp("trainer@test.dev")
+        assertTrue(client.get("/api/v1/me/profile") { bearerAuth(token) }.body<ProfileDto>().trainingEnabled)
+        val (projectId, _) = client.edited(token)
+        val tl = client.get("/api/v1/projects/$projectId/timeline") { bearerAuth(token) }.body<TimelineDto>()
+        val line = tl.captions.single()
+        // A correction in a hand-made version is kept.
+        client.waitFor(token, client.post("/api/v1/projects/$projectId/manual") {
+            bearerAuth(token); contentType(ContentType.Application.Json)
+            setBody(tl.timeline.copy(captionEdits = listOf(line.copy(text = "kya shot hai bhai"))))
+        }.body<JobDto>().id)
+        var stats = client.get("/api/v1/training/captions") { bearerAuth(token) }.body<com.clipforge.server.training.TrainingStatsDto>()
+        assertEquals(1, stats.corrected)
+
+        // "These captions are correct" on another project keeps its lines too.
+        val (other, _) = client.edited(token)
+        val confirmed = client.post("/api/v1/projects/$other/captions/confirm") { bearerAuth(token) }
+        assertEquals(HttpStatusCode.OK, confirmed.status)
+        stats = confirmed.body<com.clipforge.server.training.ConfirmedDto>().stats
+        assertEquals(2, stats.samples)
+        assertEquals(1, stats.confirmed)
+
+        // The export is a zip of audio clips and their text.
+        val zipBytes = client.get("/api/v1/training/captions/export") { bearerAuth(token) }.body<ByteArray>()
+        val entries = mutableMapOf<String, String>()
+        java.util.zip.ZipInputStream(zipBytes.inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }.forEach { entries[it.name] = zip.readBytes().decodeToString() }
+        }
+        assertEquals(2, entries.keys.count { it.startsWith("audio/") && it.endsWith(".wav") })
+        val metadata = entries.getValue("metadata.jsonl").lines().filter { it.isNotBlank() }
+        assertEquals(2, metadata.size)
+        assertTrue(metadata.any { "kya shot hai bhai" in it && "corrected" in it })
+
+        assertEquals(HttpStatusCode.NoContent, client.delete("/api/v1/training/captions") { bearerAuth(token) }.status)
+        assertEquals(0, client.get("/api/v1/training/captions") { bearerAuth(token) }.body<com.clipforge.server.training.TrainingStatsDto>().samples)
+
+        // Anyone else: nothing kept, no export.
+        val other2 = client.signUp("someone@test.dev")
+        val (p3, _) = client.edited(other2)
+        assertEquals(HttpStatusCode.BadRequest, client.post("/api/v1/projects/$p3/captions/confirm") { bearerAuth(other2) }.status)
+        assertEquals(HttpStatusCode.Forbidden, client.get("/api/v1/training/captions/export") { bearerAuth(other2) }.status)
     }
 }

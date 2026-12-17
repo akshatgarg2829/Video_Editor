@@ -102,6 +102,13 @@ class FakeStudioRepository(
     override suspend fun refreshProjects() {
         if (refreshFails) throw IllegalStateException("offline")
     }
+
+    val confirmedProjects = mutableListOf<String>()
+    override suspend fun confirmCaptions(projectId: String): com.clipforge.app.domain.model.TrainingStats {
+        check()
+        confirmedProjects += projectId
+        return com.clipforge.app.domain.model.TrainingStats(samples = 12, corrected = 2, confirmed = 10, seconds = 95.0)
+    }
 }
 
 /** An in-memory profile for tests and previews. */

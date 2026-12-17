@@ -149,6 +149,8 @@ data class EditingSettingsUiState(
     val profile: Profile? = null,
     val cacheBytes: Long = 0,
     val confirmClear: Boolean = false,
+    /** Caption training data kept (only when this account collects it). */
+    val training: com.clipforge.app.domain.model.TrainingStats? = null,
 )
 
 sealed interface EditingSettingsEvent {
@@ -176,7 +178,10 @@ class EditingSettingsViewModel(
         viewModelScope.launch {
             profiles.profile.collect { p -> if (p != null) setState { copy(profile = p, settings = p.settings) } }
         }
-        viewModelScope.launch { runCatching { profiles.refresh() } }
+        viewModelScope.launch {
+            runCatching { profiles.refresh() }
+            runCatching { profiles.trainingStats() }.getOrNull()?.let { t -> setState { copy(training = t) } }
+        }
         setState { copy(cacheBytes = cacheBytes()) }
     }
 

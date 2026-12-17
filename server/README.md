@@ -488,6 +488,20 @@ Gmail example (use an **app password**, not your normal one: Google Account → 
 counted is free), 1080p export and 10 GB; Pro has 1,500 minutes, 4K and 200 GB. Over the limit, starting
 an edit answers **402** (`QUOTA_EXCEEDED`), and 4K on Free answers 402 (`PLAN_REQUIRED`).
 
+## Caption training data (`training/CaptionTraining.kt`, `routes/TrainingRoutes.kt`)
+
+For training better (e.g. Hinglish) captions on your own voice: see `training/whisper-hinglish/README.md`.
+With `TRAINING_COLLECT_EMAILS=you@example.com`, the server keeps every caption line you **correct** in
+the hand editor (when you render), and every line of a version where you tap **These captions are
+correct**. Only the listed accounts are collected; nobody else's speech is kept.
+
+| Method and path | Does |
+|---|---|
+| `GET /api/v1/training/captions` | how many examples, how many corrected/confirmed, seconds of speech |
+| `GET /api/v1/training/captions/export` | a zip: `audio/<id>.wav` (16 kHz mono) and `metadata.jsonl` (file, text, language) |
+| `DELETE /api/v1/training/captions` | forget them all |
+| `POST /api/v1/projects/{id}/captions/confirm` | keep every caption line of the current version |
+
 ### Setting up Google sign-in (once)
 1. In Google Cloud Console → APIs & Services → Credentials, create an **OAuth client ID** of type
    **Web application** (its id is what the app asks Google for), and one of type **Android** with the
@@ -690,6 +704,7 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | `GOOGLE_CLIENT_IDS` | none (Google sign-in off) | OAuth client ids whose Google ID tokens are accepted, comma-separated; the first is given to the app |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT` / `GOOGLE_PLAY_PACKAGE` | none / `com.clipforge.app` | Service account key file for checking Play purchases; the app's package |
 | `PLAY_PRODUCT_IDS` | `clipforge_pro_monthly,clipforge_pro_yearly` | The Pro subscriptions in Play Console |
+| `TRAINING_COLLECT_EMAILS` | none | Accounts whose caption fixes are kept as training data, comma-separated |
 | `BILLING_TEST_MODE` | `false` | `true`: purchase tokens starting with `test-` make an account Pro (testing only) |
 
 In Android Studio, set these in the run configuration: **Run → Edit Configurations → ApplicationKt →

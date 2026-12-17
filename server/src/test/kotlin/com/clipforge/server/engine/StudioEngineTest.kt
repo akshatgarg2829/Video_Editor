@@ -142,6 +142,12 @@ class StudioEngineTest {
         assertTrue(renderer.filmstrip(joined, info.duration, 8, strip))
         assertEquals(1280 to 90, analyzer.probe(strip).let { it.width to it.height })
 
+        val clip = dir.resolve("clip")
+        renderer.audioClip(joined, 0.5, 2.0, clip)
+        assertEquals("RIFF", String(Files.readAllBytes(clip), 0, 4)) // a WAV file
+        // 16,000 samples a second × 2 bytes × 1.5 s, plus the header.
+        assertEquals(48_000.0, (Files.size(clip) - 44).toDouble(), 1_600.0)
+
         val cover = dir.resolve("cover.jpg")
         renderer.cover(joined, 1.0, "BIG MOMENT", "gaming", 1280, 720, dir, cover)
         assertEquals(1280 to 720, analyzer.probe(cover).let { it.width to it.height })
