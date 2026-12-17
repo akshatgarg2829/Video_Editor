@@ -1,5 +1,9 @@
 package com.clipforge.app.presentation.aisettings
 
+import com.clipforge.app.domain.model.EditEstimate
+import com.clipforge.app.domain.repository.StudioRepository
+import com.clipforge.app.domain.usecase.EditTemplate
+
 import androidx.lifecycle.viewModelScope
 import com.clipforge.app.domain.model.AiTool
 import com.clipforge.app.domain.model.AspectRatio
@@ -25,7 +29,18 @@ data class AiSettingsUiState(
     val briefError: String? = null,
     val toolsError: String? = null,
     val isStarting: Boolean = false,
+    /** What the server says this edit costs (AI minutes, time); null until it answers. */
+    val estimate: EditEstimate? = null,
+    /** How many clips are joined (1 = a single video). */
+    val clipCount: Int = 1,
+    val selectedTemplate: EditTemplate? = null,
 ) {
+    val estimateLine: String?
+        get() = estimate?.let {
+            if (!it.fits) Strings.AiSettings.notEnoughMinutes(it.minutes, it.minutesLeft)
+            else Strings.AiSettings.estimateLine(it.minutes, it.minutesLeft, ((it.estimatedSeconds + 59) / 60).coerceAtLeast(1))
+        }
+    val outOfMinutes: Boolean get() = estimate?.fits == false
     val type: EditType get() = settings.type
     val summary: String
         get() = Strings.AiSettings.summary(
@@ -38,12 +53,15 @@ sealed interface AiSettingsEvent {
     data class AspectRatioSelected(val value: AspectRatio) : AiSettingsEvent
     data class TargetLengthSelected(val value: TargetLength) : AiSettingsEvent
     data class ToolToggled(val tool: AiTool, val enabled: Boolean) : AiSettingsEvent
+    data class TemplateSelected(val template: EditTemplate) : AiSettingsEvent
+    data object SeePlans : AiSettingsEvent
     data object Generate : AiSettingsEvent
 }
 
 sealed interface AiSettingsEffect {
     data class OpenProcessing(val jobId: String) : AiSettingsEffect
     data class ShowMessage(val message: String) : AiSettingsEffect
+    data object OpenPlans : AiSettingsEffect
 }
 
 class AiSettingsViewModel(
@@ -53,9 +71,16 @@ class AiSettingsViewModel(
     private val startAiEdit: StartAiEditUseCase,
     private val estimate: EstimateRenderMinutesUseCase = EstimateRenderMinutesUseCase(),
     defaults: DefaultEditSettingsUseCase = DefaultEditSettingsUseCase(),
-) : MviViewModel<AiSettingsUiState, AiSettingsEvent, AiSettingsEffect>(AiSettingsUiState(defaults(type))) {
+    /** More clips joined after [mediaId]. */
+    private val extraMediaIds: List<String> = emptyList(),
+    /** Asks the server for the AI-minutes estimate; null (tests) skips it. */
+    private val studio: StudioRepository? = null,
+) : MviViewModel<AiSettingsUiState, AiSettingsEvent, AiSettingsEffect>(
+    AiSettingsUiState(defaults(type).copy(extraMediaIds = extraMediaIds), clipCount = 1 + extraMediaIds.size),
+) {
 
     init {
+        refreshEstimate()
         viewModelScope.launch {
             val file = media.getMedia(mediaId)
             setState { copy(media = file).withEstimate() }
@@ -74,8 +99,27 @@ class AiSettingsViewModel(
             is AiSettingsEvent.ToolToggled -> {
                 update { copy(tools = if (event.enabled) tools + event.tool else tools - event.tool) }
                 setState { copy(toolsError = null) }
+                if (event.tool == AiTool.Captions) refreshEstimate()
             }
+            is AiSettingsEvent.TemplateSelected -> {
+                val t = event.template
+                update { copy(brief = t.brief, aspectRatio = t.aspectRatio, targetLength = t.targetLength, tools = t.tools) }
+                setState { copy(selectedTemplate = t, briefError = null, toolsError = null) }
+                refreshEstimate()
+            }
+            AiSettingsEvent.SeePlans -> sendEffect(AiSettingsEffect.OpenPlans)
             AiSettingsEvent.Generate -> generate()
+        }
+    }
+
+    private var estimateJob: kotlinx.coroutines.Job? = null
+
+    private fun refreshEstimate() {
+        val repo = studio ?: return
+        estimateJob?.cancel()
+        estimateJob = viewModelScope.launch {
+            val result = runCatching { repo.estimate(listOf(mediaId) + extraMediaIds, AiTool.Captions in currentState.settings.tools) }
+            result.getOrNull()?.let { e -> setState { copy(estimate = e) } }
         }
     }
 

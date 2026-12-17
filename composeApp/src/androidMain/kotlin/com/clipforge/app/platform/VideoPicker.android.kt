@@ -71,7 +71,7 @@ actual fun rememberVideoPicker(onResult: (PickedVideo?) -> Unit, onUnavailable: 
 }
 
 /** Name, size, type and length of the video at [uri], or null if it can't be read. */
-private fun readVideoInfo(context: Context, uri: Uri): PickedVideo? = try {
+internal fun readVideoInfo(context: Context, uri: Uri): PickedVideo? = try {
     val resolver = context.contentResolver
     var name: String? = null
     var size: Long? = null

@@ -3,4 +3,8 @@
 <paths>
     <external-files-path name="movies" path="Movies/" />
     <files-path name="files" path="." />
+    <!-- Camera recordings (New project → Record) before they're uploaded. -->
+    <cache-path name="recordings" path="recordings/" />
+    <!-- Cover pictures on Android 9 and older. -->
+    <external-files-path name="pictures" path="Pictures/" />
 </paths>

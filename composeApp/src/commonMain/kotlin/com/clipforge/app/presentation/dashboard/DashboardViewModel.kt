@@ -49,6 +49,11 @@ data class DashboardUiState(
     val isDrawerOpen: Boolean = false,
     val confirmLogout: Boolean = false,
     val isLoggingOut: Boolean = false,
+    /** "Confirm your email" banner (only once the server says it isn't confirmed). */
+    val showVerifyBanner: Boolean = false,
+    /** First-use tips, until dismissed. */
+    val showTips: Boolean = false,
+    val avatarUrl: String? = null,
 ) {
     val userInitials: String get() = user?.initials.orEmpty()
     val planUsage: String get() = plan?.let { Strings.Drawer.planUsage(it.minutesUsed, it.minutesTotal) }.orEmpty()
@@ -70,6 +75,8 @@ sealed interface DashboardEvent {
     data object LogoutClicked : DashboardEvent
     data object LogoutConfirmed : DashboardEvent
     data object LogoutDismissed : DashboardEvent
+    data object VerifyEmailClicked : DashboardEvent
+    data object TipsDismissed : DashboardEvent
 }
 
 sealed interface DashboardEffect {
@@ -83,6 +90,9 @@ sealed interface DashboardEffect {
     data object OpenHelp : DashboardEffect
     data object LoggedOut : DashboardEffect
     data class ShowMessage(val message: String) : DashboardEffect
+    data object OpenVerifyEmail : DashboardEffect
+    data object OpenPlans : DashboardEffect
+    data object OpenEditingSettings : DashboardEffect
 }
 
 class DashboardViewModel(
@@ -93,6 +103,8 @@ class DashboardViewModel(
     hourOfDay: () -> Int,
     /** For the dot on the bell; null in tests that don't need it. */
     private val notifications: NotificationRepository? = null,
+    /** Email confirmation, tips and plan; null in tests that don't need it. */
+    private val profiles: com.clipforge.app.domain.repository.ProfileRepository? = null,
 ) : MviViewModel<DashboardUiState, DashboardEvent, DashboardEffect>(
     DashboardUiState(greeting = greetingFor(hourOfDay()), user = auth.currentUser.value),
 ) {
@@ -114,6 +126,14 @@ class DashboardViewModel(
             setState { copy(plan = plan) }
         }
         refreshUnread()
+        profiles?.let { repo ->
+            viewModelScope.launch {
+                repo.profile.collect { p ->
+                    if (p != null) setState { copy(showVerifyBanner = !p.emailVerified, showTips = !p.settings.onboardingDone, avatarUrl = p.avatarUrl) }
+                }
+            }
+            viewModelScope.launch { runCatching { repo.refresh() } }
+        }
     }
 
     /** Asks the server whether anything new happened (an edit finished while you were away). */
@@ -138,6 +158,11 @@ class DashboardViewModel(
             DashboardEvent.DrawerDismissed -> setState { copy(isDrawerOpen = false) }
             is DashboardEvent.DrawerItemClicked -> onDrawerItem(event.item)
             DashboardEvent.LogoutClicked -> setState { copy(isDrawerOpen = false, confirmLogout = true) }
+            DashboardEvent.VerifyEmailClicked -> sendEffect(DashboardEffect.OpenVerifyEmail)
+            DashboardEvent.TipsDismissed -> {
+                setState { copy(showTips = false) }
+                profiles?.let { repo -> viewModelScope.launch { runCatching { repo.updateSettings { it.copy(onboardingDone = true) } } } }
+            }
             DashboardEvent.LogoutDismissed -> setState { copy(confirmLogout = false) }
             DashboardEvent.LogoutConfirmed -> logout()
         }
@@ -153,9 +178,10 @@ class DashboardViewModel(
             DrawerItem.Help -> sendEffect(DashboardEffect.OpenHelp)
             DrawerItem.NewEdit -> sendEffect(DashboardEffect.OpenNewProject(null))
             DrawerItem.Profile -> sendEffect(DashboardEffect.OpenProfile)
-            DrawerItem.ConnectedAccounts ->
-                sendEffect(DashboardEffect.ShowMessage(Strings.Profile.linkSoon(item.title)))
-            DrawerItem.Upgrade -> sendEffect(DashboardEffect.ShowMessage(Strings.Profile.UPGRADE_SOON))
+            DrawerItem.ConnectedAccounts -> sendEffect(
+                if (profiles != null) DashboardEffect.OpenEditingSettings else DashboardEffect.ShowMessage(Strings.Profile.linkSoon(item.title)),
+            )
+            DrawerItem.Upgrade -> sendEffect(if (profiles != null) DashboardEffect.OpenPlans else DashboardEffect.ShowMessage(Strings.Profile.UPGRADE_SOON))
         }
     }
 

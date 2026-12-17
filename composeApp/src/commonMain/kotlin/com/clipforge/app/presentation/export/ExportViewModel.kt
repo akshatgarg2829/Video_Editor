@@ -34,6 +34,12 @@ data class ExportUiState(
     val error: String? = null,
     /** Set once the export finished; the screen switches to the success view. */
     val success: ExportSuccess? = null,
+    /** What to post with: starts as the AI's, the user can change it (saved with the project). */
+    val publishTitle: String = "",
+    val publishDescription: String = "",
+    /** Tags as typed: words or #words separated by spaces or commas. */
+    val publishTags: String = "",
+    val isMakingShort: Boolean = false,
 ) {
     val sizeLabel: String get() = Strings.Units.gigabytes(oneDecimal(sizeGigabytes))
     val summary: String get() = Strings.Export.summary(formatDuration(durationSeconds), aspectLabel, quality.label, sizeLabel)
@@ -67,6 +73,12 @@ sealed interface ExportEvent {
     /** Share the saved video to [destination] (null: let the user pick an app). */
     data class ShareClicked(val destination: Destination?) : ExportEvent
     data object CopyMetadataClicked : ExportEvent
+    data class PublishTitleChanged(val value: String) : ExportEvent
+    data class PublishDescriptionChanged(val value: String) : ExportEvent
+    data class PublishTagsChanged(val value: String) : ExportEvent
+    /** Make a vertical Short from the same footage (a new project). */
+    data object MakeShortClicked : ExportEvent
+    data object MakeCoverClicked : ExportEvent
     data object BackToHomeClicked : ExportEvent
     data object OpenProjectsClicked : ExportEvent
 }
@@ -78,6 +90,8 @@ sealed interface ExportEffect {
     data class Share(val uri: String, val destination: Destination?, val text: String) : ExportEffect
     data class CopyText(val text: String) : ExportEffect
     data class ShowMessage(val message: String) : ExportEffect
+    data class OpenProcessing(val jobId: String) : ExportEffect
+    data class OpenCover(val projectId: String) : ExportEffect
 }
 
 /**
@@ -90,7 +104,17 @@ class ExportViewModel(
     private val projects: ProjectRepository,
     private val exportAndPublish: ExportAndPublishUseCase,
     private val estimateSize: EstimateExportSizeUseCase = EstimateExportSizeUseCase(),
-) : MviViewModel<ExportUiState, ExportEvent, ExportEffect>(ExportUiState()) {
+    /** Saves the publish text, makes Shorts; null (tests) turns those off. */
+    private val studio: com.clipforge.app.domain.repository.StudioRepository? = null,
+    /** The user's default quality and frame rate. */
+    defaults: com.clipforge.app.domain.model.AccountSettings? = null,
+) : MviViewModel<ExportUiState, ExportEvent, ExportEffect>(
+    ExportUiState(
+        quality = defaults?.defaultQuality ?: VideoQuality.FullHD,
+        frameRate = defaults?.defaultFrameRate ?: FrameRate.Fps30,
+    ),
+) {
+    private var savedText: Triple<String, String, String>? = null
 
     init {
         viewModelScope.launch {
@@ -100,7 +124,12 @@ class ExportViewModel(
                     .withSize()
             }
             val metadata = runCatching { projects.getPublishMetadata(projectId) }.getOrNull()
-            setState { copy(metadata = metadata) }
+            val description = runCatching { projects.getEditReport(projectId)?.description }.getOrNull().orEmpty()
+            val title = project.publishTitle ?: metadata?.title ?: project.title
+            val desc = project.publishDescription ?: description
+            val tags = (project.publishTags?.map { "#$it" } ?: metadata?.tags.orEmpty()).joinToString(" ")
+            savedText = Triple(title, desc, tags)
+            setState { copy(metadata = metadata, publishTitle = title, publishDescription = desc, publishTags = tags) }
         }
     }
 
@@ -121,20 +150,63 @@ class ExportViewModel(
                 sendEffect(ExportEffect.CopyText(metadataText()))
                 sendEffect(ExportEffect.ShowMessage(Strings.Export.COPIED))
             }
+            is ExportEvent.PublishTitleChanged -> setState { copy(publishTitle = event.value.take(100)) }
+            is ExportEvent.PublishDescriptionChanged -> setState { copy(publishDescription = event.value.take(5000)) }
+            is ExportEvent.PublishTagsChanged -> setState { copy(publishTags = event.value.take(500)) }
+            ExportEvent.MakeShortClicked -> makeShort()
+            ExportEvent.MakeCoverClicked -> {
+                savePublishText()
+                sendEffect(ExportEffect.OpenCover(projectId))
+            }
             ExportEvent.BackToHomeClicked -> sendEffect(ExportEffect.GoHome)
             ExportEvent.OpenProjectsClicked -> sendEffect(ExportEffect.OpenProjects)
         }
     }
 
     private fun metadataText(): String {
-        val m = currentState.metadata ?: return currentState.title
-        return (listOf(m.title) + listOf(m.tags.joinToString(" "))).filter { it.isNotBlank() }.joinToString("\n\n")
+        val s = currentState
+        val tags = tagList(s.publishTags).joinToString(" ") { "#$it" }
+        return listOf(s.publishTitle.ifBlank { s.title }, s.publishDescription, tags).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+
+    /** "#valorant, clutch  ace" → [valorant, clutch, ace] */
+    private fun tagList(text: String) = text.split(Regex("[\\s,]+")).map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct()
+
+    /** Saves the title, description and tags with the project if they changed (quietly: it's a nice-to-have). */
+    private fun savePublishText() {
+        val repo = studio ?: return
+        val s = currentState
+        val now = Triple(s.publishTitle, s.publishDescription, s.publishTags)
+        if (now == savedText) return
+        savedText = now
+        viewModelScope.launch {
+            runCatching { repo.updateDetails(projectId, publishTitle = s.publishTitle, publishDescription = s.publishDescription, publishTags = tagList(s.publishTags)) }
+        }
+    }
+
+    private fun makeShort() {
+        val repo = studio ?: return
+        if (currentState.isMakingShort) return
+        setState { copy(isMakingShort = true) }
+        viewModelScope.launch {
+            try {
+                val jobId = repo.makeVariant(projectId, com.clipforge.app.domain.model.EditType.Shorts)
+                setState { copy(isMakingShort = false) }
+                sendEffect(ExportEffect.OpenProcessing(jobId))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setState { copy(isMakingShort = false) }
+                sendEffect(ExportEffect.ShowMessage(e.message ?: Strings.Errors.REQUEST_FAILED))
+            }
+        }
     }
 
     private fun ExportUiState.withSize() = copy(sizeGigabytes = estimateSize(durationSeconds, quality, frameRate))
 
     private fun export() {
         if (currentState.isExporting) return
+        savePublishText()
         val settings = ExportSettings(currentState.quality, currentState.frameRate, currentState.destinations + Destination.Device)
         setState { copy(isExporting = true, error = null, progress = ExportProgress.Rendering(0f)) }
         viewModelScope.launch {

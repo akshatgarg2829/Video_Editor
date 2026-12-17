@@ -15,9 +15,19 @@ Every screen works against the real server in `server/` (start it first: `./grad
   edits for the type you chose (YouTube, Shorts, Gaming, Podcast) and what you wrote in the prompt: it cuts dead time, filler words and
   pauses, picks highlights, adds zooms, transitions, colour, cleaned and levelled sound, original music and burned-in captions
   (see "The AI edit engine" in `server/README.md`). The Processing screen shows its real stages.
-- **Editor:** plays the edit, shows what the AI did, its best moments and captions; applying its suggestions makes a new version.
+- **Create:** several clips in one project (joined in order), the camera ("Record"), the Files/Google Drive browser, or
+  "Share → Clipforge" from the gallery or another app. Templates ("Montage", "Viral Short", "Podcast clip"…), and the AI-minutes
+  cost and processing time before you start. A running edit can be cancelled.
+- **Editor:** plays the edit (Shorts upright), shows what the AI did, its best moments and captions; applying its suggestions makes a
+  new version. **Edit by hand** opens the hand editor: the footage overview (filmstrip, sound wave, what's kept), trim, split, delete,
+  reorder, add back cut footage, speed 0.25–4×, zoom; caption corrections and style (font, colour, size, position); text items (title,
+  Subscribe button, name strip, arrow, label); music mood, volume and start; undo/redo; before/after; versions.
+- **Projects:** pull to refresh, offline banner, sort, search, filter, folders, rename, make a copy, select several to move or delete.
 - **Export:** renders 720p/1080p/4K at 30/60 fps on the server, saves it to the phone's gallery, and shares it to YouTube or Instagram
-  with the AI's title and tags.
+  with a title, description and tags you can edit (the AI's to start with). Also makes a vertical Short from the same footage, and
+  cover pictures with big text.
+- **Account:** Google sign-in, profile photo, confirm your email, Plan & billing (Pro with Google Play), default export quality,
+  caption style and language, storage, first-use tips, and emails when an edit is ready (`SMTP_HOST` on the server).
 - **Reports, plan and notifications** come from your real edits.
 
 The fakes in `data/fake` are only used by tests and previews.
@@ -39,6 +49,11 @@ The fakes in `data/fake` are only used by tests and previews.
 | 13 | Account (name, password, delete) | `presentation/account` | `ui/screens/AccountScreens.kt` |
 | 14 | Forgot password | `presentation/account` | `ui/screens/AccountScreens.kt` |
 | 15 | Help & FAQ, Privacy policy, Terms of use | – (static) | `ui/screens/AccountScreens.kt` |
+| 16 | Edit by hand (timeline, captions, text, music, versions) | `presentation/studio` | `ui/screens/StudioScreen.kt` |
+| 17 | Cover picture | `presentation/cover` | `ui/screens/CoverScreen.kt` |
+| 18 | Plan & billing | `presentation/account` (PlansViewModel) | `ui/screens/AccountExtrasScreens.kt` |
+| 19 | Confirm your email | `presentation/account` (VerifyEmailViewModel) | `ui/screens/AccountExtrasScreens.kt` |
+| 20 | Export, captions & storage | `presentation/account` (EditingSettingsViewModel) | `ui/screens/AccountExtrasScreens.kt` |
 
 ## Architecture
 
@@ -209,9 +224,9 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 ## Next steps
 
 1. **Upload, part 2:** resume after a lost connection (instead of starting over).
-2. **AI, part 2:** face tracking for reframing, a trained highlight model per game (kill feed, round results), B-roll,
-   editing caption text in the app.
+2. **AI, part 2:** face tracking for reframing, a trained highlight model per game (kill feed, round results), B-roll.
 3. **Publishing, part 2:** post straight to YouTube with the YouTube Data API (needs a Google Cloud project and OAuth).
-4. **Payments:** Google Play Billing for a Pro plan.
-5. **iPhone:** the Xcode project, picker (PHPicker), player (AVPlayer), saving to Photos (needs a Mac).
-6. **Launch:** put the server online (a cloud machine with FFmpeg and Whisper, managed PostgreSQL, HTTPS), signing key, store listing.
+4. **Live preview in the hand editor:** today changes show after Render (the player plays the last rendered version).
+5. **Push notifications** (Firebase Cloud Messaging) when the app is closed; today it's the in-app list and email.
+6. **iPhone:** the Xcode project, picker (PHPicker), player (AVPlayer), saving to Photos (needs a Mac).
+7. **Launch:** put the server online (a cloud machine with FFmpeg and Whisper, managed PostgreSQL, HTTPS), signing key, store listing.

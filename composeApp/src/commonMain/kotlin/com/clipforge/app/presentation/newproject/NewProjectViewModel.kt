@@ -1,5 +1,8 @@
 package com.clipforge.app.presentation.newproject
 
+import com.clipforge.app.domain.repository.MediaRepository
+import kotlinx.coroutines.Job
+
 import androidx.lifecycle.viewModelScope
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.PickedVideo
@@ -28,17 +31,24 @@ data class UploadUi(
 data class NewProjectUiState(
     val selectedType: EditType = EditType.Gaming,
     val upload: UploadUi? = null,
+    /** More clips, joined after the first one in this order (several clips in one project). */
+    val extraClips: List<UploadUi> = emptyList(),
     /** True while the system picker is open. */
     val isPicking: Boolean = false,
 ) {
-    val canContinue: Boolean get() = upload?.isDone == true
+    val canContinue: Boolean get() = upload?.isDone == true && extraClips.all { it.isDone }
+    val canAddMore: Boolean get() = upload != null && 1 + extraClips.size < MAX_CLIPS
     val continueHint: String
         get() = when {
             upload == null -> Strings.NewProject.HINT_UPLOAD_FIRST
-            upload.isFailed -> Strings.NewProject.UPLOAD_FAILED
-            !upload.isDone -> Strings.NewProject.HINT_UPLOADING
+            upload.isFailed || extraClips.any { it.isFailed } -> Strings.NewProject.UPLOAD_FAILED
+            !upload.isDone || extraClips.any { !it.isDone } -> Strings.NewProject.HINT_UPLOADING
             else -> ""
         }
+
+    companion object {
+        const val MAX_CLIPS = 9
+    }
 }
 
 sealed interface NewProjectEvent {
@@ -46,6 +56,12 @@ sealed interface NewProjectEvent {
     data class PickVideo(val source: UploadSource = UploadSource.Gallery) : NewProjectEvent
     /** The system picker closed: [video] is what the user chose, or null if they backed out. */
     data class VideoPicked(val video: PickedVideo?) : NewProjectEvent
+    /** Several videos chosen (gallery multi-select, camera, Files/Drive): the first is the main clip if there's none yet. */
+    data class VideosPicked(val videos: List<PickedVideo>) : NewProjectEvent
+    /** "Add another clip": pick more videos to join after the first. */
+    data object AddClips : NewProjectEvent
+    data class RemoveClip(val index: Int) : NewProjectEvent
+    data class RetryClip(val index: Int) : NewProjectEvent
     data class TypeSelected(val type: EditType) : NewProjectEvent
     data object CancelUpload : NewProjectEvent
     data object RetryUpload : NewProjectEvent
@@ -53,9 +69,11 @@ sealed interface NewProjectEvent {
 }
 
 sealed interface NewProjectEffect {
-    /** Open the platform's video picker; the screen answers with [NewProjectEvent.VideoPicked]. */
+    /** Open the platform's video picker; the screen answers with [NewProjectEvent.VideoPicked] or [NewProjectEvent.VideosPicked]. */
     data class LaunchPicker(val source: UploadSource) : NewProjectEffect
-    data class OpenAiSettings(val type: EditType, val mediaId: String) : NewProjectEffect
+    /** The gallery, choosing several videos ([NewProjectEvent.VideosPicked]). */
+    data object LaunchMultiPicker : NewProjectEffect
+    data class OpenAiSettings(val type: EditType, val mediaId: String, val extraMediaIds: List<String> = emptyList()) : NewProjectEffect
     data class ShowMessage(val message: String) : NewProjectEffect
 }
 
@@ -68,10 +86,16 @@ sealed interface NewProjectEffect {
 class NewProjectViewModel(
     private val uploads: UploadQueue,
     preset: EditType? = null,
+    /** Uploads the extra clips (the first goes through [uploads], so it survives leaving the screen). */
+    private val media: MediaRepository? = null,
+    /** Videos shared into the app ("Share → Clipforge"). */
+    shared: List<PickedVideo> = emptyList(),
 ) : MviViewModel<NewProjectUiState, NewProjectEvent, NewProjectEffect>(
     NewProjectUiState(selectedType = preset ?: EditType.Gaming),
 ) {
     private var lastVideo: PickedVideo? = null
+    private val extraVideos = mutableListOf<PickedVideo>()
+    private val extraJobs = mutableListOf<Job?>()
 
     init {
         // The upload runs in the UploadQueue, outside this screen: coming back to the screen
@@ -87,9 +111,29 @@ class NewProjectViewModel(
         }
     }
 
+    init {
+        if (shared.isNotEmpty()) addVideos(shared)
+    }
+
     override fun onEvent(event: NewProjectEvent) {
         when (event) {
             is NewProjectEvent.PickVideo -> pick(event.source)
+            is NewProjectEvent.VideosPicked -> {
+                setState { copy(isPicking = false) }
+                addVideos(event.videos)
+            }
+            NewProjectEvent.AddClips -> {
+                if (!currentState.canAddMore) {
+                    sendEffect(NewProjectEffect.ShowMessage(Strings.NewProject.maxClips(NewProjectUiState.MAX_CLIPS)))
+                } else if (media == null) {
+                    sendEffect(NewProjectEffect.ShowMessage(Strings.NewProject.sourceSoon(Strings.NewProject.ADD_CLIP)))
+                } else {
+                    setState { copy(isPicking = true) }
+                    sendEffect(NewProjectEffect.LaunchMultiPicker)
+                }
+            }
+            is NewProjectEvent.RemoveClip -> removeExtra(event.index)
+            is NewProjectEvent.RetryClip -> extraVideos.getOrNull(event.index)?.let { uploadExtra(event.index, it) }
             is NewProjectEvent.VideoPicked -> {
                 setState { copy(isPicking = false) }
                 event.video?.let(::startUpload)
@@ -104,11 +148,12 @@ class NewProjectViewModel(
             NewProjectEvent.Continue -> {
                 val upload = currentState.upload
                 val mediaId = upload?.mediaId
-                if (upload == null || !upload.isDone || mediaId == null) {
+                val extras = currentState.extraClips.mapNotNull { it.mediaId }
+                if (upload == null || !currentState.canContinue || mediaId == null || extras.size != currentState.extraClips.size) {
                     sendEffect(NewProjectEffect.ShowMessage(currentState.continueHint))
                 } else {
                     uploads.clear() // used now: the next New Project starts empty
-                    sendEffect(NewProjectEffect.OpenAiSettings(currentState.selectedType, mediaId))
+                    sendEffect(NewProjectEffect.OpenAiSettings(currentState.selectedType, mediaId, extras))
                 }
             }
         }
@@ -117,10 +162,6 @@ class NewProjectViewModel(
     private fun pick(source: UploadSource) {
         val upload = currentState.upload
         if (currentState.isPicking || (upload != null && !upload.isDone && !upload.isFailed)) return
-        if (source == UploadSource.Drive || source == UploadSource.Record) {
-            sendEffect(NewProjectEffect.ShowMessage(Strings.NewProject.sourceSoon(source.label)))
-            return
-        }
         setState { copy(isPicking = true) }
         sendEffect(NewProjectEffect.LaunchPicker(source))
     }
@@ -128,6 +169,49 @@ class NewProjectViewModel(
     private fun startUpload(video: PickedVideo) {
         lastVideo = video
         uploads.start(video)
+    }
+
+    /** The first video becomes the main clip (if there's none yet); the rest are joined after it. */
+    private fun addVideos(videos: List<PickedVideo>) {
+        if (videos.isEmpty()) return
+        var rest = videos
+        if (currentState.upload == null) {
+            startUpload(videos.first())
+            rest = videos.drop(1)
+        }
+        val room = NewProjectUiState.MAX_CLIPS - 1 - extraVideos.size
+        if (rest.size > room) sendEffect(NewProjectEffect.ShowMessage(Strings.NewProject.maxClips(NewProjectUiState.MAX_CLIPS)))
+        rest.take(room.coerceAtLeast(0)).forEach { video ->
+            if (media == null) return@forEach
+            extraVideos += video
+            extraJobs += null
+            setState { copy(extraClips = extraClips + UploadUi(null, video.fileName, 0f, Strings.NewProject.WAITING, isDone = false)) }
+            uploadExtra(extraVideos.lastIndex, video)
+        }
+    }
+
+    /** Extra clips upload one after another, while this screen is open. */
+    private fun uploadExtra(index: Int, video: PickedVideo) {
+        val repo = media ?: return
+        extraJobs.getOrNull(index)?.cancel()
+        val job = viewModelScope.launch {
+            // Wait for the clips before this one, so they don't compete for the connection.
+            extraJobs.take(index).filterNotNull().forEach { it.join() }
+            repo.upload(video).collect { s ->
+                val ui = s.toUi()
+                setState { copy(extraClips = extraClips.mapIndexed { i, c -> if (i == index) ui else c }) }
+                if (s is UploadState.Failed) sendEffect(NewProjectEffect.ShowMessage(s.message))
+            }
+        }
+        if (index < extraJobs.size) extraJobs[index] = job
+    }
+
+    private fun removeExtra(index: Int) {
+        if (index !in extraVideos.indices) return
+        extraJobs[index]?.cancel()
+        extraJobs.removeAt(index)
+        extraVideos.removeAt(index)
+        setState { copy(extraClips = extraClips.filterIndexed { i, _ -> i != index }) }
     }
 
     private val UploadState.video: PickedVideo?

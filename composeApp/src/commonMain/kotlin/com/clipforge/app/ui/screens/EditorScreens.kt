@@ -102,6 +102,7 @@ import com.clipforge.app.presentation.editor.EditorEffect
 import com.clipforge.app.presentation.editor.EditorEvent
 import com.clipforge.app.presentation.editor.EditorTool
 import com.clipforge.app.ui.components.LinkText
+import com.clipforge.app.ui.components.CfTextField
 import com.clipforge.app.ui.components.Meter
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -162,7 +163,7 @@ private val EditorTool.icon: ImageVector
     }
 
 @Composable
-fun EditorRoute(viewModel: EditorViewModel, onBack: () -> Unit, onExport: (String) -> Unit, onOpenProcessing: (String) -> Unit = {}) {
+fun EditorRoute(viewModel: EditorViewModel, onBack: () -> Unit, onExport: (String) -> Unit, onOpenProcessing: (String) -> Unit = {}, onOpenStudio: (String) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
@@ -171,6 +172,7 @@ fun EditorRoute(viewModel: EditorViewModel, onBack: () -> Unit, onExport: (Strin
             is EditorEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
             is EditorEffect.OpenProcessing -> onOpenProcessing(effect.jobId)
             EditorEffect.Closed -> onBack()
+            is EditorEffect.OpenStudio -> onOpenStudio(effect.projectId)
         }
     }
     if (state.confirmDelete) {
@@ -239,8 +241,16 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
         Box(
             Modifier
                 .padding(horizontal = 20.dp)
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                // Shorts are shown upright (limited in height so the tools stay on screen).
+                .then(
+                    when (state.aspectRatio) {
+                        com.clipforge.app.domain.model.AspectRatio.Landscape -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        com.clipforge.app.domain.model.AspectRatio.Portrait ->
+                            Modifier.align(Alignment.CenterHorizontally).height(340.dp).aspectRatio(9f / 16f, matchHeightConstraintsFirst = true)
+                        com.clipforge.app.domain.model.AspectRatio.Square ->
+                            Modifier.align(Alignment.CenterHorizontally).height(300.dp).aspectRatio(1f, matchHeightConstraintsFirst = true)
+                    },
+                )
                 .clip(RoundedCornerShape(18.dp))
                 .then(
                     if (video != null) Modifier.background(Color.Black)
@@ -392,6 +402,12 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                     loading = state.isUpdating,
                 )
             }
+            SecondaryButton(
+                Strings.Editor.HAND_EDIT,
+                { onEvent(EditorEvent.HandEditClicked) },
+                modifier = Modifier.fillMaxWidth(),
+                leading = { Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = CfColors.TextPrimary, modifier = Modifier.size(18.dp)) },
+            )
             state.report?.let { WhatTheAiDid(it) }
             state.suggestions.forEach { item ->
                 Row(
@@ -635,7 +651,14 @@ private fun RowScope.Gap(weight: Float) {
 // ---------------------------------------------------------------- Export
 
 @Composable
-fun ExportRoute(viewModel: ExportViewModel, onBack: () -> Unit, onHome: () -> Unit, onProjects: () -> Unit) {
+fun ExportRoute(
+    viewModel: ExportViewModel,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    onProjects: () -> Unit,
+    onOpenProcessing: (String) -> Unit = {},
+    onOpenCover: (String) -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     val sharer = rememberVideoSharer()
@@ -647,6 +670,8 @@ fun ExportRoute(viewModel: ExportViewModel, onBack: () -> Unit, onHome: () -> Un
             is ExportEffect.Share -> sharer.share(effect.uri, effect.destination, effect.text)
             is ExportEffect.CopyText -> clipboard.setText(AnnotatedString(effect.text))
             is ExportEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+            is ExportEffect.OpenProcessing -> onOpenProcessing(effect.jobId)
+            is ExportEffect.OpenCover -> onOpenCover(effect.projectId)
         }
     }
     ExportScreen(state, viewModel::onEvent, onBack)
@@ -791,13 +816,19 @@ private fun ExportForm(state: ExportUiState, onEvent: (ExportEvent) -> Unit, onB
                     SkeletonLine(160.dp, 10.dp)
                 }
             } else {
-                Text(metadata.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = CfColors.TextPrimary)
-                Text(
-                    Strings.Export.metadataDetails(metadata.tags.joinToString(" "), metadata.thumbnailOptions),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CfColors.TextSecondary,
-                )
+                FieldLabel(Strings.Export.POST_TITLE)
+                CfTextField(state.publishTitle, { onEvent(ExportEvent.PublishTitleChanged(it)) }, supportingText = Strings.Export.titleCount(state.publishTitle.length))
+                FieldLabel(Strings.Export.POST_DESCRIPTION)
+                CfTextField(state.publishDescription, { onEvent(ExportEvent.PublishDescriptionChanged(it)) }, singleLine = false, minLines = 3)
+                FieldLabel(Strings.Export.POST_TAGS)
+                CfTextField(state.publishTags, { onEvent(ExportEvent.PublishTagsChanged(it)) }, singleLine = false, placeholder = Strings.Export.TAGS_HINT)
+                LinkText(Strings.Export.COPY_TITLE, { onEvent(ExportEvent.CopyMetadataClicked) })
             }
+        }
+        FieldLabel(Strings.Export.MORE_FROM_THIS)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton(Strings.Export.MAKE_SHORT, { onEvent(ExportEvent.MakeShortClicked) }, Modifier.weight(1f), loading = state.isMakingShort)
+            SecondaryButton(Strings.Export.MAKE_COVER, { onEvent(ExportEvent.MakeCoverClicked) }, Modifier.weight(1f))
         }
     }
 }

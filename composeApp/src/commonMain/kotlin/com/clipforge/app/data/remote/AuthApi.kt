@@ -23,6 +23,11 @@ class AuthApi(
     }
 
     /** `POST /api/v1/auth/register` */
+    /** `POST /auth/google`: sign in with an ID token from Google's sign-in sheet. */
+    suspend fun google(idToken: String): LoginResponseDto = apiCall {
+        client.post("${ApiConfig.API_PREFIX}/auth/google") { setBody(GoogleSignInRequestDto(idToken)) }
+    }
+
     suspend fun register(name: String, email: String, password: String): LoginResponseDto = apiCall {
         client.post("${ApiConfig.API_PREFIX}/auth/register") {
             setBody(RegisterRequestDto(name = name, email = email, password = password))

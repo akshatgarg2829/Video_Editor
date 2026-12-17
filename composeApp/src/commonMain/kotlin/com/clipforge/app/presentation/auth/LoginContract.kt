@@ -25,6 +25,10 @@ sealed interface LoginEvent {
     data class ContinueWith(val provider: AuthProvider) : LoginEvent
     data object ForgotPassword : LoginEvent
     data object SignUp : LoginEvent
+    /** Google's sign-in sheet gave an ID token. */
+    data class GoogleToken(val idToken: String) : LoginEvent
+    /** Google's sheet failed ([message]) or was closed (null). */
+    data class GoogleFailed(val message: String?) : LoginEvent
 }
 
 sealed interface LoginEffect {
@@ -33,4 +37,6 @@ sealed interface LoginEffect {
     /** "Forgot password?", with the email typed so far. */
     data class NavigateToForgotPassword(val email: String) : LoginEffect
     data class ShowMessage(val message: String) : LoginEffect
+    /** Show Google's sign-in sheet for this server's OAuth client. */
+    data class LaunchGoogle(val serverClientId: String) : LoginEffect
 }

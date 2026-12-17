@@ -38,6 +38,14 @@ data class Project(
     val thumbnailIndex: Int = 0,
     /** A frame of the video, once the server has made one. Null: the gradient only. */
     val thumbnailUrl: String? = null,
+    /** The folder it's filed in on the Projects screen, or null. */
+    val folder: String? = null,
+    /** What to post with, as the user set it on the Export screen (null: use the AI's). */
+    val publishTitle: String? = null,
+    val publishDescription: String? = null,
+    val publishTags: List<String>? = null,
+    /** When it last changed, for sorting (epoch milliseconds; 0 when unknown). */
+    val updatedAtMillis: Long = 0,
 )
 
 data class User(
@@ -158,6 +166,8 @@ data class EditSettings(
     val aspectRatio: AspectRatio,
     val targetLength: TargetLength,
     val tools: Set<AiTool>,
+    /** More uploaded clips to join after the main one (several clips in one project). */
+    val extraMediaIds: List<String> = emptyList(),
 )
 
 // ----------------------------------------------------------------- AI edit job

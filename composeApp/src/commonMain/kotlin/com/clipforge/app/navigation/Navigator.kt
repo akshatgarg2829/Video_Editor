@@ -13,11 +13,22 @@ sealed interface Screen {
     data object Login : Screen
     data object SignUp : Screen
     data object Dashboard : Screen
-    data class NewProject(val preset: EditType? = null) : Screen
-    data class AiSettings(val type: EditType, val mediaId: String) : Screen
+    /** [shared]: videos were shared into the app ("Share → Clipforge"); the screen takes them from IncomingShares. */
+    data class NewProject(val preset: EditType? = null, val shared: Boolean = false) : Screen
+    data class AiSettings(val type: EditType, val mediaId: String, val extraMediaIds: List<String> = emptyList()) : Screen
     data class Processing(val jobId: String) : Screen
     data class Editor(val projectId: String) : Screen
     data class Export(val projectId: String) : Screen
+    /** The hand editor (timeline, captions, text, music, versions). */
+    data class Studio(val projectId: String) : Screen
+    /** Makes a cover picture for YouTube or Instagram. */
+    data class Cover(val projectId: String) : Screen
+    /** Free vs Pro, and upgrading with Google Play. */
+    data object Plans : Screen
+    /** Confirm your email with the 6-digit code. */
+    data object VerifyEmail : Screen
+    /** Default export quality, caption style and language, storage, connected accounts. */
+    data object EditingSettings : Screen
     data object Projects : Screen
     data object Reports : Screen
     data object Profile : Screen

@@ -78,6 +78,14 @@ fun App(container: AppContainer) {
         LaunchedEffect(appViewModel) {
             appViewModel.messages.collect { snackbar.showSnackbar(it) }
         }
+        // "Share → Clipforge" from another app: open New project with the shared videos.
+        LaunchedEffect(navigator) {
+            com.clipforge.app.platform.IncomingShares.videos.collect { videos ->
+                if (videos.isNotEmpty() && container.authRepository.currentUser.value != null) {
+                    navigator.push(Screen.NewProject(shared = true))
+                }
+            }
+        }
 
         CompositionLocalProvider(LocalSnackbarHostState provides snackbar, LocalImageLoader provides container.imageLoader) {
             Box(Modifier.fillMaxSize()) {
@@ -114,7 +122,7 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
         )
 
         Screen.Login -> LoginRoute(
-            viewModel = viewModel(entry) { LoginViewModel(LoginUseCase(c.authRepository), c.authRepository) },
+            viewModel = viewModel(entry) { LoginViewModel(LoginUseCase(c.authRepository), c.authRepository, c.profileRepository) },
             onLoggedIn = { nav.reset(Screen.Dashboard) },
             // replace (not push): Login and Sign-up swap places, so Back returns to the welcome screen.
             onSignUp = { nav.replace(Screen.SignUp) },
@@ -150,9 +158,14 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
         )
 
         is Screen.NewProject -> NewProjectRoute(
-            viewModel = viewModel(entry) { NewProjectViewModel(c.uploadQueue, screen.preset) },
+            viewModel = viewModel(entry) {
+                NewProjectViewModel(
+                    c.uploadQueue, screen.preset, c.mediaRepository,
+                    shared = if (screen.shared) com.clipforge.app.platform.IncomingShares.take() else emptyList(),
+                )
+            },
             onBack = { nav.back() },
-            onContinue = { type, mediaId -> nav.push(Screen.AiSettings(type, mediaId)) },
+            onContinue = { type, mediaId, extras -> nav.push(Screen.AiSettings(type, mediaId, extras)) },
         )
 
         is Screen.AiSettings -> AiSettingsRoute(
@@ -162,15 +175,18 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
                     mediaId = screen.mediaId,
                     media = c.mediaRepository,
                     startAiEdit = StartAiEditUseCase(c.projectRepository, c.editJobRepository),
+                    extraMediaIds = screen.extraMediaIds,
+                    studio = c.studioRepository,
                 )
             },
             onBack = { nav.back() },
+            onOpenPlans = { nav.push(Screen.Plans) },
             // The create flow is finished: Back from Processing returns home, not to the settings.
             onStarted = { jobId -> nav.selectTab(Tab.Home); nav.push(Screen.Processing(jobId)) },
         )
 
         is Screen.Processing -> ProcessingRoute(
-            viewModel = viewModel(entry) { ProcessingViewModel(screen.jobId, c.editJobRepository) },
+            viewModel = viewModel(entry) { ProcessingViewModel(screen.jobId, c.editJobRepository, c.studioRepository) },
             onOpenEditor = { nav.replace(Screen.Editor(it)) },
             onHome = { nav.selectTab(Tab.Home) },
         )
@@ -181,13 +197,53 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
             onExport = { nav.push(Screen.Export(it)) },
             // A new version of the edit: follow it, and come back to a fresh Editor when it's done.
             onOpenProcessing = { nav.replace(Screen.Processing(it)) },
+            onOpenStudio = { nav.push(Screen.Studio(it)) },
+        )
+
+        is Screen.Studio -> com.clipforge.app.ui.screens.StudioRoute(
+            viewModel = viewModel(entry) { com.clipforge.app.presentation.studio.StudioViewModel(screen.projectId, c.studioRepository) },
+            onBack = { nav.back() },
+            // The hand-made version renders like any edit; the Editor opens fresh when it's done.
+            onOpenProcessing = { nav.back(); nav.replace(Screen.Processing(it)) },
+        )
+
+        is Screen.Cover -> com.clipforge.app.ui.screens.CoverRoute(
+            viewModel = viewModel(entry) {
+                com.clipforge.app.presentation.cover.CoverViewModel(screen.projectId, c.projectRepository, c.studioRepository) { url, name ->
+                    c.gallerySaver.saveImage(name, c.downloadBytes(url))
+                }
+            },
+            onBack = { nav.back() },
+        )
+
+        Screen.Plans -> com.clipforge.app.ui.screens.PlansRoute(
+            viewModel = viewModel(entry) { com.clipforge.app.presentation.account.PlansViewModel(c.profileRepository) },
+            onBack = { nav.back() },
+        )
+
+        Screen.VerifyEmail -> com.clipforge.app.ui.screens.VerifyEmailRoute(
+            viewModel = viewModel(entry) { com.clipforge.app.presentation.account.VerifyEmailViewModel(c.profileRepository) },
+            onBack = { nav.back() },
+        )
+
+        Screen.EditingSettings -> com.clipforge.app.ui.screens.EditingSettingsRoute(
+            viewModel = viewModel(entry) {
+                com.clipforge.app.presentation.account.EditingSettingsViewModel(c.profileRepository, c.gallerySaver::cacheBytes, c.gallerySaver::clearCache)
+            },
+            onBack = { nav.back() },
+            onOpenPlans = { nav.push(Screen.Plans) },
         )
 
         is Screen.Export -> ExportRoute(
             viewModel = viewModel(entry) {
-                ExportViewModel(screen.projectId, c.projectRepository, ExportAndPublishUseCase(c.exportRepository))
+                ExportViewModel(
+                    screen.projectId, c.projectRepository, ExportAndPublishUseCase(c.exportRepository),
+                    studio = c.studioRepository, defaults = c.profileRepository.profile.value?.settings,
+                )
             },
             onBack = { nav.back() },
+            onOpenProcessing = { nav.selectTab(Tab.Home); nav.push(Screen.Processing(it)) },
+            onOpenCover = { nav.push(Screen.Cover(it)) },
             onHome = { nav.selectTab(Tab.Home) },
             onProjects = { nav.selectTab(Tab.Projects) },
         )
@@ -202,9 +258,12 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
                     viewModel = viewModel(entry) {
                         DashboardViewModel(
                             c.authRepository, c.projectRepository, c.reportRepository, c.settingsRepository, ::currentHourOfDay,
-                            c.notificationRepository,
+                            c.notificationRepository, c.profileRepository,
                         )
                     },
+                    onOpenVerifyEmail = { nav.push(Screen.VerifyEmail) },
+                    onOpenPlans = { nav.push(Screen.Plans) },
+                    onOpenEditingSettings = { nav.push(Screen.EditingSettings) },
                     onOpenNotifications = { nav.push(Screen.Notifications) },
                     onOpenHelp = { nav.push(Screen.Help) },
                     onNewProject = { nav.push(Screen.NewProject(it)) },
@@ -217,19 +276,22 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
                 )
                 Tab.Projects -> frame {
                     ProjectsRoute(
-                        viewModel = viewModel(entry) { ProjectsViewModel(c.projectRepository) },
+                        viewModel = viewModel(entry) { ProjectsViewModel(c.projectRepository, studio = c.studioRepository) },
                         onOpenEditor = openEditor,
                     )
                 }
                 Tab.Reports -> frame { ReportsRoute(viewModel(entry) { ReportsViewModel(c.reportRepository) }) }
                 Tab.Profile -> frame {
                     ProfileRoute(
-                        viewModel = viewModel(entry) { ProfileViewModel(c.authRepository, c.settingsRepository) },
+                        viewModel = viewModel(entry) { ProfileViewModel(c.authRepository, c.settingsRepository, c.profileRepository) },
                         onLoggedOut = { nav.reset(Screen.Onboarding) },
                         onOpen = { link ->
                             nav.push(
                                 when (link) {
                                     SettingsLink.Account -> Screen.Account
+                                    SettingsLink.VerifyEmail -> Screen.VerifyEmail
+                                    SettingsLink.Plans -> Screen.Plans
+                                    SettingsLink.Editing -> Screen.EditingSettings
                                     SettingsLink.Help -> Screen.Help
                                     SettingsLink.Privacy -> Screen.Legal(privacy = true)
                                     SettingsLink.Terms -> Screen.Legal(privacy = false)

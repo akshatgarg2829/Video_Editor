@@ -4,8 +4,9 @@ Everything built since the sign-up API, as a checklist to try on a real Android 
 what to do, what you should see on the phone, and what the server log (the Run panel in Android Studio)
 should show. Tick the box when it works. If something doesn't, see "If something fails" at the end.
 
-Use the branch **`feature/ai-edit-engine`**: it contains everything below (the AI edit engine, and all
-earlier work).
+Use the branch **`feature/app-enhancements`**: it contains everything below (email notifications,
+the hand editor, the create-flow and project tools, publishing extras, account extras, and all earlier
+work). Restart the server once: the log should show migration **v9**.
 
 ---
 
@@ -268,6 +269,44 @@ Use a 1–5 minute video where you talk with some pauses and "umm"s, and a gamep
 - [ ] Profile → **Help & FAQ** (questions open and close), **Privacy policy**, **Terms of use**.
 - [ ] Account → **Delete my account** → wrong password → "That password isn't right."; right password → the welcome
   screen; logging in with that account no longer works. (Use a test account for this one.)
+
+### 19. Emails when an edit is ready
+- [ ] Without `SMTP_HOST`: finish an edit; the server log shows "No SMTP_HOST set, so this email is only logged" with the email.
+- [ ] With SMTP (see "Emails" in `server/README.md`): the email arrives, with a dark HTML design.
+- [ ] Profile → turn off **Notify when edit is ready**, finish another edit: no email (the in-app notification still appears).
+
+### 20. Create flow extras
+- [ ] **New project → Gallery**, then **Add another clip** twice: three upload cards; Continue → AI settings says "3 clips will be joined".
+- [ ] **Record**: the camera app opens; the recording uploads. **Drive**: the system file browser opens (Google Drive is in its menu).
+- [ ] From the phone's Gallery app: **Share → Clipforge** on a video: the app opens New project and the video uploads.
+- [ ] AI settings: tap a **template**: the prompt, shape and length change. The line above Generate shows AI minutes and time.
+- [ ] Processing: **Cancel this edit** → confirm → back home; the project goes back to Draft (or its last edit).
+
+### 21. Edit by hand
+- [ ] Editor → **Edit by hand**: the footage strip (pictures, sound wave, bright = kept) and the clip chips.
+- [ ] Select a clip, trim its start/end, **Split**, **Delete**, **Earlier/Later**, **2×**: the chips change; **Undo/Redo** work.
+- [ ] Captions tab: change style, font, colour, size, position; correct a line's text. Text tab: add a **Subscribe** item, move it with "Start here". Music tab: Chill, 40%, "start here".
+- [ ] **Before/After** switches the player between the original footage and the edit. A Short shows upright.
+- [ ] **Render this version** → Processing → the Editor shows the new version with your changes burned in.
+- [ ] **Versions** (clock icon): both versions; **Use this** on the AI edit makes it current again.
+
+### 22. Projects tools
+- [ ] Pull down on Projects: it refreshes. Stop the server and pull: "You're offline" banner; start it, Try again.
+- [ ] ⋮ on a project: **Rename**, **Make a copy**, **Move to folder** ("Valorant"): a folder filter appears.
+- [ ] ⋮ → **Select several**, tick two, **Delete** → confirm. Sort menu: Name, Oldest, Longest.
+
+### 23. Publishing extras
+- [ ] Export: edit the **Title, Description, Tags**; leave and come back: your text is kept. Copy copies all three.
+- [ ] **A vertical Short**: Processing for a new project "… · Short".
+- [ ] **A cover picture**: pick a moment, type big text, choose Gaming, **Make preview**, **Save to gallery** (Pictures/Clipforge).
+
+### 24. Account extras
+- [ ] Sign up: the Dashboard shows "Confirm your email"; the code is in the email (or the server log); entering it hides the banner.
+- [ ] First-use **tips** on the Dashboard; **Got it** hides them (Profile → Export, captions & storage → show them again).
+- [ ] Profile: tap the round photo → pick a picture → it shows on Profile and the Dashboard.
+- [ ] Profile → **Export, captions & storage**: default quality (4K says Pro), frame rate, caption style, language (Hindi), storage, **Clear temporary files**.
+- [ ] **Google** on Login (needs `GOOGLE_CLIENT_IDS`, see `server/README.md`): Google's sheet, then the Dashboard. Without it: "isn't set up on this server yet".
+- [ ] Profile → **Plan & billing**: Free/Pro cards. Buying needs the subscriptions in Play Console and a Play-installed build; without them: a clear message.
 
 ### 13. Moving around the app (quick check)
 

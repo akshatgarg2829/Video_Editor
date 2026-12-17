@@ -243,3 +243,37 @@ class ExportAndPublishUseCase(private val exports: ExportRepository) {
 fun ExportResult.platformCount(): Int = publishedTo.count { it.isPlatform }
 
 fun Set<Destination>.platformCount(): Int = count { it.isPlatform }
+
+/** A ready-made starting point on the AI settings screen ("Valorant montage", "Podcast clip"...). */
+data class EditTemplate(
+    val name: String,
+    val brief: String,
+    val aspectRatio: AspectRatio,
+    val targetLength: TargetLength,
+    val tools: Set<AiTool>,
+) {
+    companion object {
+        private val all = AiTool.entries.toSet()
+
+        fun forType(type: EditType): List<EditTemplate> = when (type) {
+            EditType.Gaming -> listOf(
+                EditTemplate(Strings.Templates.MONTAGE, Strings.Templates.MONTAGE_BRIEF, AspectRatio.Landscape, TargetLength.OneMinute, all - AiTool.RemoveFillers),
+                EditTemplate(Strings.Templates.GAMING_SHORT, Strings.Templates.GAMING_SHORT_BRIEF, AspectRatio.Portrait, TargetLength.OneMinute, all),
+                EditTemplate(Strings.Templates.FULL_GAME, Strings.Templates.FULL_GAME_BRIEF, AspectRatio.Landscape, TargetLength.Full, all - AiTool.Music),
+            )
+            EditType.Shorts -> listOf(
+                EditTemplate(Strings.Templates.VIRAL_SHORT, Strings.Templates.VIRAL_SHORT_BRIEF, AspectRatio.Portrait, TargetLength.OneMinute, all),
+                EditTemplate(Strings.Templates.TALKING_SHORT, Strings.Templates.TALKING_SHORT_BRIEF, AspectRatio.Portrait, TargetLength.OneMinute, all - AiTool.HypeFx),
+            )
+            EditType.YouTube -> listOf(
+                EditTemplate(Strings.Templates.VLOG, Strings.Templates.VLOG_BRIEF, AspectRatio.Landscape, TargetLength.TenMinutes, all - AiTool.HypeFx),
+                EditTemplate(Strings.Templates.TUTORIAL, Strings.Templates.TUTORIAL_BRIEF, AspectRatio.Landscape, TargetLength.Auto, all - AiTool.Music - AiTool.HypeFx),
+                EditTemplate(Strings.Templates.SHORT_FROM_LONG, Strings.Templates.SHORT_FROM_LONG_BRIEF, AspectRatio.Portrait, TargetLength.OneMinute, all),
+            )
+            EditType.Podcast -> listOf(
+                EditTemplate(Strings.Templates.PODCAST_CLIP, Strings.Templates.PODCAST_CLIP_BRIEF, AspectRatio.Portrait, TargetLength.OneMinute, all - AiTool.Music),
+                EditTemplate(Strings.Templates.FULL_EPISODE, Strings.Templates.FULL_EPISODE_BRIEF, AspectRatio.Landscape, TargetLength.Full, all - AiTool.Music - AiTool.HypeFx),
+            )
+        }
+    }
+}

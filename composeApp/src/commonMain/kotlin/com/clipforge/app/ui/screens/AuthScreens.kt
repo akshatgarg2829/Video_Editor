@@ -1,5 +1,9 @@
 package com.clipforge.app.ui.screens
 
+import com.clipforge.app.platform.UserCancelledException
+
+import com.clipforge.app.platform.rememberGoogleSignIn
+
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
@@ -171,12 +175,28 @@ private fun FeatureChip(text: String, icon: ImageVector, color: Color, modifier:
 fun LoginRoute(viewModel: LoginViewModel, onLoggedIn: () -> Unit, onSignUp: () -> Unit, onForgotPassword: (String) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
+    val google = rememberGoogleSignIn()
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             LoginEffect.NavigateToDashboard -> onLoggedIn()
             LoginEffect.NavigateToSignUp -> onSignUp()
             is LoginEffect.NavigateToForgotPassword -> onForgotPassword(effect.email)
             is LoginEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+            is LoginEffect.LaunchGoogle -> launch {
+                if (google == null) {
+                    viewModel.onEvent(LoginEvent.GoogleFailed(Strings.Errors.providerNotAvailable(Strings.AuthProviders.GOOGLE)))
+                } else {
+                    try {
+                        viewModel.onEvent(LoginEvent.GoogleToken(google.idToken(effect.serverClientId)))
+                    } catch (e: UserCancelledException) {
+                        viewModel.onEvent(LoginEvent.GoogleFailed(null))
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        viewModel.onEvent(LoginEvent.GoogleFailed(e.message ?: Strings.Errors.SIGN_IN_FAILED))
+                    }
+                }
+            }
         }
     }
     LoginScreen(state, viewModel::onEvent)

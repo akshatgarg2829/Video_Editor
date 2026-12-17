@@ -34,6 +34,10 @@ kotlin {
             implementation(libs.media3.exoplayer)     // the Editor's video player (ExoPlayer)
             implementation(libs.media3.ui)            // PlayerView: the surface the video is drawn on
             implementation(libs.work.runtime.ktx)     // WorkManager: uploads that survive closing the app
+            implementation(libs.androidx.credentials)  // Google sign-in sheet (Credential Manager)
+            implementation(libs.androidx.credentials.play.services)
+            implementation(libs.googleid)              // Google ID tokens
+            implementation(libs.billing.ktx)           // Google Play subscriptions (Pro)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)   // HTTP engine for iOS (NSURLSession)

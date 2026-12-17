@@ -1,5 +1,11 @@
 package com.clipforge.app.ui.components
 
+import androidx.compose.material.icons.rounded.MoreVert
+
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+
+import androidx.compose.material.icons.rounded.CheckCircle
+
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -373,13 +379,21 @@ fun Project.subtitle(): String = when (status) {
 }
 
 @Composable
-fun ProjectRow(project: Project, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ProjectRow(
+    project: Project,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** null: not selecting; true/false: selection mode, with a tick when selected. */
+    selected: Boolean? = null,
+    /** Shows a "more" button (rename, copy, folder, delete). */
+    onMore: (() -> Unit)? = null,
+) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .pressable(RoundedCornerShape(18.dp), pressedScale = 0.98f, onClick = onClick)
-            .background(CfColors.Surface)
-            .border(1.dp, CfColors.Border, RoundedCornerShape(18.dp))
+            .background(if (selected == true) CfColors.PrimaryStrong.copy(alpha = 0.22f) else CfColors.Surface)
+            .border(1.dp, if (selected == true) CfColors.PrimaryText else CfColors.Border, RoundedCornerShape(18.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -394,9 +408,28 @@ fun ProjectRow(project: Project, onClick: () -> Unit, modifier: Modifier = Modif
                 overflow = TextOverflow.Ellipsis,
             )
             Text(project.subtitle(), style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary, maxLines = 1)
-            StatusBadge(project.status.label, project.status.color)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusBadge(project.status.label, project.status.color)
+                project.folder?.let {
+                    Spacer(Modifier.width(6.dp))
+                    StatusBadge(it, CfColors.Cyan)
+                }
+            }
         }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CfColors.TextTertiary)
+        when {
+            selected != null -> Icon(
+                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = if (selected) Strings.Common.SELECTED else null,
+                tint = if (selected) CfColors.PrimaryText else CfColors.TextTertiary,
+            )
+            onMore != null -> Icon(
+                Icons.Rounded.MoreVert,
+                contentDescription = Strings.Projects.MORE,
+                tint = CfColors.TextSecondary,
+                modifier = Modifier.size(40.dp).pressable(CircleShape, onClick = onMore).padding(8.dp),
+            )
+            else -> Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CfColors.TextTertiary)
+        }
     }
 }
 

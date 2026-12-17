@@ -13,4 +13,13 @@ fun interface GallerySaver {
      * Throws if saving isn't possible.
      */
     suspend fun saveVideo(fileName: String, sizeBytes: Long, source: ByteReadChannel, onProgress: (Long) -> Unit): String
+
+    /** Saves a picture (a cover) as [fileName] in the gallery and returns its address. */
+    suspend fun saveImage(fileName: String, bytes: ByteArray): String = throw UnsupportedOperationException("Saving pictures isn't available on this phone yet.")
+
+    /** How much space the app's temporary files take, in bytes. */
+    fun cacheBytes(): Long = 0
+
+    /** Deletes the app's temporary files (downloaded pictures, leftovers). */
+    fun clearCache() {}
 }

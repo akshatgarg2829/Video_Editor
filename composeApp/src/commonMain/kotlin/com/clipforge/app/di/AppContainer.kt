@@ -101,4 +101,21 @@ class AppContainer(
         RemoteNotificationRepository(accountApi, now = { kotlin.time.Clock.System.now().toEpochMilliseconds() })
     }
     val accountRepository: AccountRepository by lazy { RemoteAccountRepository(accountApi, remoteAuth) }
+
+    /** The hand editor, versions, and project tools (copy, delete several, other formats, covers). */
+    val studioRepository: com.clipforge.app.domain.repository.StudioRepository by lazy {
+        com.clipforge.app.data.remote.RemoteStudioRepository(
+            com.clipforge.app.data.remote.StudioApi(httpClient, tokenRefresher, apiBaseUrl),
+            projectRepository as RemoteProjectRepository,
+            editJobRepository,
+        )
+    }
+
+    /** Profile photo, plan, settings, email confirmation, Google and Play features. */
+    val profileRepository: com.clipforge.app.domain.repository.ProfileRepository by lazy {
+        com.clipforge.app.data.remote.RemoteProfileRepository(com.clipforge.app.data.remote.ProfileApi(httpClient, tokenRefresher, apiBaseUrl))
+    }
+
+    /** Downloads a file's bytes (a cover picture to save). */
+    suspend fun downloadBytes(url: String): ByteArray = imageLoader.load(url) ?: error(Strings.Errors.SERVER_UNREACHABLE)
 }

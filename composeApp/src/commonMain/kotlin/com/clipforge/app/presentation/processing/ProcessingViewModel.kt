@@ -23,6 +23,8 @@ data class ProcessingUiState(
     val minutesLeft: Int = 0,
     val steps: List<StepUi> = JobStage.entries.map { StepUi(it.label, StepStatus.Pending, 0) },
     val error: String? = null,
+    val isCancelling: Boolean = false,
+    val confirmCancel: Boolean = false,
 ) {
     val percent: Int get() = (progress * 100).toInt()
     val isDone: Boolean get() = progress >= 1f
@@ -31,16 +33,22 @@ data class ProcessingUiState(
 sealed interface ProcessingEvent {
     data object PreviewClicked : ProcessingEvent
     data object KeepInBackgroundClicked : ProcessingEvent
+    data object CancelClicked : ProcessingEvent
+    data object CancelConfirmed : ProcessingEvent
+    data object CancelDismissed : ProcessingEvent
 }
 
 sealed interface ProcessingEffect {
     data class OpenEditor(val projectId: String) : ProcessingEffect
     data object GoHome : ProcessingEffect
+    data class ShowMessage(val message: String) : ProcessingEffect
 }
 
 class ProcessingViewModel(
-    jobId: String,
+    private val jobId: String,
     jobs: EditJobRepository,
+    /** Cancels the edit on the server; null (tests) hides nothing but does nothing. */
+    private val studio: com.clipforge.app.domain.repository.StudioRepository? = null,
 ) : MviViewModel<ProcessingUiState, ProcessingEvent, ProcessingEffect>(ProcessingUiState()) {
 
     init {
@@ -57,6 +65,26 @@ class ProcessingViewModel(
                 ?.takeIf { currentState.isDone }
                 ?.let { sendEffect(ProcessingEffect.OpenEditor(it)) }
             ProcessingEvent.KeepInBackgroundClicked -> sendEffect(ProcessingEffect.GoHome)
+            ProcessingEvent.CancelClicked -> if (!currentState.isDone) setState { copy(confirmCancel = true) }
+            ProcessingEvent.CancelDismissed -> setState { copy(confirmCancel = false) }
+            ProcessingEvent.CancelConfirmed -> cancel()
+        }
+    }
+
+    private fun cancel() {
+        val repo = studio ?: return
+        setState { copy(confirmCancel = false, isCancelling = true) }
+        viewModelScope.launch {
+            try {
+                repo.cancelJob(jobId)
+                sendEffect(ProcessingEffect.ShowMessage(Strings.Processing.CANCELLED))
+                sendEffect(ProcessingEffect.GoHome)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setState { copy(isCancelling = false) }
+                sendEffect(ProcessingEffect.ShowMessage(e.message ?: Strings.Errors.REQUEST_FAILED))
+            }
         }
     }
 

@@ -82,5 +82,10 @@ fun ProjectDto.toDomain(nowMillis: Long, progressPercent: Int = 0): Project {
         // Same project, same colour, every time.
         thumbnailIndex = id.hashCode().mod(THUMBNAIL_COUNT),
         thumbnailUrl = thumbnailUrl,
+        folder = folder,
+        publishTitle = publishTitle,
+        publishDescription = publishDescription,
+        publishTags = publishTags,
+        updatedAtMillis = updatedMillis ?: 0,
     )
 }

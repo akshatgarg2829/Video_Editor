@@ -1,26 +1,6 @@
 package com.clipforge.app.domain.repository
 
-import com.clipforge.app.domain.model.Caption
-import com.clipforge.app.domain.model.VideoSource
-import com.clipforge.app.domain.model.AppNotification
-import com.clipforge.app.domain.model.EditReport
-import com.clipforge.app.domain.model.ExportProgress
-import com.clipforge.app.domain.model.AuthProvider
-import com.clipforge.app.domain.model.EditJob
-import com.clipforge.app.domain.model.EditSettings
-import com.clipforge.app.domain.model.ExportResult
-import com.clipforge.app.domain.model.ExportSettings
-import com.clipforge.app.domain.model.MediaFile
-import com.clipforge.app.domain.model.PickedVideo
-import com.clipforge.app.domain.model.Plan
-import com.clipforge.app.domain.model.Preferences
-import com.clipforge.app.domain.model.Project
-import com.clipforge.app.domain.model.PublishMetadata
-import com.clipforge.app.domain.model.Report
-import com.clipforge.app.domain.model.ReportPeriod
-import com.clipforge.app.domain.model.UploadState
-import com.clipforge.app.domain.model.SessionCheck
-import com.clipforge.app.domain.model.User
+import com.clipforge.app.domain.model.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -38,6 +18,9 @@ interface AuthRepository {
     suspend fun logout()
     /** Asks the server whether the saved login is still valid (called when the app starts). */
     suspend fun checkSession(): SessionCheck
+
+    /** Signs in with a Google ID token from the phone's Google sign-in sheet. */
+    suspend fun loginWithGoogle(idToken: String): Result<User> = Result.failure(UnsupportedOperationException("Google sign-in isn't available."))
 }
 
 interface ProjectRepository {
@@ -102,6 +85,9 @@ interface EditJobRepository {
     suspend fun reEdit(project: Project, changes: Map<String, String>): String
 
     fun observeJob(jobId: String): Flow<EditJob>
+
+    /** Follows a job started elsewhere (a hand-made edit, another format), so [observeJob] works for it. */
+    fun follow(jobId: String, project: Project) {}
 }
 
 interface ExportRepository {
@@ -136,4 +122,53 @@ interface SettingsRepository {
     val preferences: StateFlow<Preferences>
     suspend fun updatePreferences(transform: (Preferences) -> Preferences)
     suspend fun getPlan(): Plan
+}
+
+/**
+ * The Editor's timeline and hand-made edits, versions, and project tools (duplicate, delete
+ * several, other formats, cover pictures). Failures throw with a message the screen can show.
+ */
+interface StudioRepository {
+    suspend fun timeline(projectId: String): StudioTimeline
+    /** Renders a hand-made edit; returns the job id to follow on the Processing screen. */
+    suspend fun renderManual(projectId: String, timeline: EditTimeline): String
+    suspend fun versions(projectId: String): List<EditVersion>
+    suspend fun restoreVersion(projectId: String, versionId: String)
+    suspend fun duplicate(projectId: String): Project
+    /** Returns how many were deleted. */
+    suspend fun deleteMany(ids: List<String>): Int
+    /** Edits the same footage for [type] (e.g. a vertical Short) as a new project; returns the job id. */
+    suspend fun makeVariant(projectId: String, type: EditType): String
+    suspend fun cover(projectId: String, atSeconds: Double, text: String, look: String): CoverPicture
+    suspend fun estimate(mediaIds: List<String>, captions: Boolean): EditEstimate
+    suspend fun cancelJob(jobId: String)
+    /** Changes only what's given (null keeps it). [folder] "" takes the project out of its folder. */
+    suspend fun updateDetails(
+        projectId: String,
+        title: String? = null,
+        folder: String? = null,
+        publishTitle: String? = null,
+        publishDescription: String? = null,
+        publishTags: List<String>? = null,
+    ): Project
+    /** Re-reads the project list from the server (pull to refresh). Throws when offline. */
+    suspend fun refreshProjects()
+}
+
+/** What this server offers: Google sign-in (with the client id to ask Google for) and purchases. */
+data class ServerFeatures(val googleClientId: String?, val billingEnabled: Boolean, val productIds: List<String>)
+
+/** The signed-in user's profile: photo, plan, storage, settings, email verification and Pro. */
+interface ProfileRepository {
+    /** The last loaded profile (null until [refresh] has worked once). */
+    val profile: StateFlow<Profile?>
+    suspend fun refresh(): Profile
+    suspend fun updateSettings(transform: (AccountSettings) -> AccountSettings): AccountSettings
+    suspend fun uploadAvatar(image: PickedImage): Profile
+    suspend fun removeAvatar(): Profile
+    suspend fun sendVerification()
+    suspend fun verifyEmail(code: String)
+    suspend fun features(): ServerFeatures
+    /** After a Google Play purchase: the server checks it with Google and makes the account Pro. */
+    suspend fun verifyPurchase(productId: String, purchaseToken: String): Profile
 }

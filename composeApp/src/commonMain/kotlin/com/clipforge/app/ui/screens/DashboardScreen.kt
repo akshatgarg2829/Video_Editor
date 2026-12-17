@@ -1,5 +1,15 @@
 package com.clipforge.app.ui.screens
 
+import androidx.compose.foundation.border
+
+import com.clipforge.app.ui.components.RemoteImage
+
+import com.clipforge.app.ui.components.LinkText
+
+import androidx.compose.material.icons.rounded.MarkEmailUnread
+
+import androidx.compose.animation.AnimatedVisibility
+
 import com.clipforge.app.ui.components.pressable
 import com.clipforge.app.ui.components.SkeletonStatRow
 import com.clipforge.app.ui.components.SkeletonProjectList
@@ -77,6 +87,9 @@ fun DashboardRoute(
     frame: @Composable (content: @Composable () -> Unit) -> Unit = { it() },
     onOpenNotifications: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
+    onOpenVerifyEmail: () -> Unit = {},
+    onOpenPlans: () -> Unit = {},
+    onOpenEditingSettings: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
@@ -91,6 +104,9 @@ fun DashboardRoute(
             DashboardEffect.OpenHelp -> onOpenHelp()
             DashboardEffect.LoggedOut -> onLoggedOut()
             is DashboardEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+            DashboardEffect.OpenVerifyEmail -> onOpenVerifyEmail()
+            DashboardEffect.OpenPlans -> onOpenPlans()
+            DashboardEffect.OpenEditingSettings -> onOpenEditingSettings()
         }
     }
     HomeDrawer(state, viewModel::onEvent) {
@@ -110,7 +126,10 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
                     .background(CfBrush.BrandDiagonal)
                     .semantics { contentDescription = Strings.Drawer.OPEN_MENU },
                 contentAlignment = Alignment.Center,
-            ) { Text(state.userInitials, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White) }
+            ) {
+                Text(state.userInitials, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
+                state.avatarUrl?.let { RemoteImage(it, contentDescription = null, modifier = Modifier.matchParentSize().clip(CircleShape)) }
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.greeting, style = MaterialTheme.typography.bodyMedium, color = CfColors.TextSecondary)
@@ -122,6 +141,32 @@ fun DashboardScreen(state: DashboardUiState, onEvent: (DashboardEvent) -> Unit) 
                 { onEvent(DashboardEvent.NotificationsClicked) },
                 badge = state.hasUnreadNotifications,
             )
+        }
+
+        AnimatedVisibility(state.showVerifyBanner) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CfColors.Amber.copy(alpha = 0.14f)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.MarkEmailUnread, contentDescription = null, tint = CfColors.Amber, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(Strings.VerifyEmail.BANNER, style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                LinkText(Strings.VerifyEmail.BANNER_ACTION, { onEvent(DashboardEvent.VerifyEmailClicked) })
+            }
+        }
+        AnimatedVisibility(state.showTips) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CfColors.Surface)
+                    .border(1.dp, CfColors.Primary.copy(alpha = 0.5f), RoundedCornerShape(18.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(Strings.Tips.TITLE, style = MaterialTheme.typography.titleSmall, color = CfColors.PrimaryText)
+                listOf(Strings.Tips.ONE, Strings.Tips.TWO, Strings.Tips.THREE).forEachIndexed { i, tip ->
+                    Text("${i + 1}. $tip", style = MaterialTheme.typography.bodySmall, color = CfColors.TextSecondary)
+                }
+                LinkText(Strings.Tips.DISMISS, { onEvent(DashboardEvent.TipsDismissed) }, Modifier.align(Alignment.End))
+            }
         }
 
         // Create CTA

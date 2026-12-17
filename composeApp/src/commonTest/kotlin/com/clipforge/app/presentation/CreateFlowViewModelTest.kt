@@ -116,14 +116,16 @@ class NewProjectViewModelTest {
         assertNull(vm.state.value.upload)
     }
 
-    @Test fun unsupportedSourceExplainsAndDoesNotOpenPicker() = runTest {
+    @Test fun driveAndRecordOpenTheirPickers() = runTest {
         val vm = NewProjectViewModel(uploads)
         vm.effects.test {
             vm.onEvent(NewProjectEvent.PickVideo(UploadSource.Drive))
-            assertIs<NewProjectEffect.ShowMessage>(awaitItem())
-            expectNoEvents()
+            assertEquals(NewProjectEffect.LaunchPicker(UploadSource.Drive), awaitItem())
+            vm.onEvent(NewProjectEvent.VideoPicked(null)) // closed without choosing
+            vm.onEvent(NewProjectEvent.PickVideo(UploadSource.Record))
+            assertEquals(NewProjectEffect.LaunchPicker(UploadSource.Record), awaitItem())
         }
-        assertFalse(vm.state.value.isPicking)
+        assertTrue(vm.state.value.isPicking)
     }
 
     @Test fun filesSourceOpensFilesPicker() = runTest {

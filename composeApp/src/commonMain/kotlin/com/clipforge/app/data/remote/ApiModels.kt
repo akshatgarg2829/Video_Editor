@@ -61,6 +61,10 @@ data class ProjectDto(
     val createdAt: String,
     val updatedAt: String,
     val thumbnailUrl: String? = null,
+    val folder: String? = null,
+    val publishTitle: String? = null,
+    val publishDescription: String? = null,
+    val publishTags: List<String>? = null,
 )
 
 @Serializable
@@ -84,6 +88,10 @@ data class UpdateProjectRequestDto(
     val title: String? = null,
     val status: String? = null,
     val durationSeconds: Int? = null,
+    val folder: String? = null,
+    val publishTitle: String? = null,
+    val publishDescription: String? = null,
+    val publishTags: List<String>? = null,
 )
 
 /** Body of `POST /api/v1/uploads`: the file the app is about to upload. */
@@ -142,6 +150,11 @@ data class CreateJobRequestDto(
     val music: Boolean = false,
     val colorGrade: Boolean = true,
     val cleanAudio: Boolean = true,
+    /** More uploaded clips joined after [mediaId], in order. */
+    val extraMediaIds: List<String> = emptyList(),
+    /** Speech-to-text language; null: the user's setting. */
+    val language: String? = null,
+    val captionStyle: String? = null,
 )
 
 /**

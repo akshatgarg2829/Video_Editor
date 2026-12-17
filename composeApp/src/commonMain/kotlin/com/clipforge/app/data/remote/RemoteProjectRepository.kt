@@ -153,6 +153,33 @@ class RemoteProjectRepository(
         cache.update { current -> current?.copy(projects = current.projects.filterNot { it.id == id }) }
     }
 
+    /** Pull to refresh: re-reads the list, and throws when the server can't be reached. */
+    suspend fun reload() {
+        val owner = currentUserId()
+        val fresh = api.list().map { it.toDomain(now(), progress[it.id] ?: 0) }
+        cache.value = Cache(owner, fresh)
+    }
+
+    /** A project made elsewhere (a copy, another format) or changed by the server: show it now. */
+    fun putInCache(project: Project) {
+        cache.update { current ->
+            val list = current?.projects.orEmpty()
+            val replaced = if (list.any { it.id == project.id }) list.map { if (it.id == project.id) project else it } else listOf(project) + list
+            Cache(current?.ownerId ?: currentUserId(), replaced)
+        }
+    }
+
+    fun removeFromCache(ids: Collection<String>) {
+        ids.forEach { progress.remove(it) }
+        cache.update { current -> current?.copy(projects = current.projects.filterNot { it.id in ids }) }
+    }
+
+    /** Sends a change straight to the server (no copy kept on failure) and returns the saved project. */
+    suspend fun updateRemote(id: String, change: UpdateProjectRequestDto): Project = fromServer(api.update(id, change))
+
+    /** The server's project → the app's, keeping this phone's edit progress. */
+    fun fromServer(dto: ProjectDto): Project = dto.toDomain(now(), progress[dto.id] ?: 0)
+
     private fun cached(id: String): Project? = cache.value?.projects?.firstOrNull { it.id == id }
 
     private fun replaceInCache(project: Project) {

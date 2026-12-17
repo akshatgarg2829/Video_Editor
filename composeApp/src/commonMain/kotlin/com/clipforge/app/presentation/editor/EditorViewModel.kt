@@ -66,6 +66,8 @@ data class EditorUiState(
     /** A new edit with the applied suggestions is being started. */
     val isUpdating: Boolean = false,
     val confirmDelete: Boolean = false,
+    /** The video's shape, so a 9:16 Short is shown upright in the player. */
+    val aspectRatio: com.clipforge.app.domain.model.AspectRatio = com.clipforge.app.domain.model.AspectRatio.Landscape,
 ) {
     val appliedCount: Int get() = suggestions.count { it.applied }
     /** The applied suggestions' changes, merged (later ones win). */
@@ -97,6 +99,8 @@ sealed interface EditorEvent {
     /** Re-run the AI edit with the applied suggestions. */
     data object UpdateEditClicked : EditorEvent
     data object DeleteClicked : EditorEvent
+    /** Open the hand editor (timeline, captions, text, music, versions). */
+    data object HandEditClicked : EditorEvent
     data object DeleteConfirmed : EditorEvent
     data object DeleteDismissed : EditorEvent
     /** The timeline was tapped at [fraction] (0 = start, 1 = end). */
@@ -117,6 +121,7 @@ sealed interface EditorEffect {
     /** The project was deleted. */
     data object Closed : EditorEffect
     data class ShowMessage(val message: String) : EditorEffect
+    data class OpenStudio(val projectId: String) : EditorEffect
 }
 
 class EditorViewModel(
@@ -141,6 +146,7 @@ class EditorViewModel(
             setState {
                 copy(
                     title = project.title,
+                    aspectRatio = project.aspectRatio,
                     subtitle = Strings.Editor.savedSubtitle(formatDuration(project.durationSeconds), formatDuration(project.sourceDurationSeconds)),
                     durationSeconds = project.durationSeconds,
                     stillRendering = project.status == ProjectStatus.Editing,
@@ -224,6 +230,14 @@ class EditorViewModel(
             }
             EditorEvent.UpdateEditClicked -> updateEdit()
             EditorEvent.DeleteClicked -> setState { copy(confirmDelete = true) }
+            EditorEvent.HandEditClicked -> {
+                pause()
+                if (currentState.report == null && currentState.video?.edited != true) {
+                    sendEffect(EditorEffect.ShowMessage(Strings.Editor.HAND_EDIT_NEEDS_EDIT))
+                } else {
+                    sendEffect(EditorEffect.OpenStudio(projectId))
+                }
+            }
             EditorEvent.DeleteDismissed -> setState { copy(confirmDelete = false) }
             EditorEvent.DeleteConfirmed -> delete()
             is EditorEvent.SeekTo -> seekTo(event.fraction)

@@ -29,6 +29,32 @@ class AndroidGallerySaver(private val context: Context) : GallerySaver {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveToMediaStore(fileName, input, onProgress) else saveToAppFolder(fileName, input, onProgress)
         }
 
+    override suspend fun saveImage(fileName: String, bytes: ByteArray): String = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Clipforge")
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+                ?: error("Couldn't create the picture in the gallery")
+            resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Couldn't write the picture")
+            uri.toString()
+        } else {
+            val folder = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir, "Clipforge").apply { mkdirs() }
+            val file = File(folder, fileName)
+            file.writeBytes(bytes)
+            FileProvider.getUriForFile(context, context.packageName + ".files", file).toString()
+        }
+    }
+
+    override fun cacheBytes(): Long = context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    override fun clearCache() {
+        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+    }
+
     private fun saveToMediaStore(fileName: String, input: InputStream, onProgress: (Long) -> Unit): String {
         val resolver = context.contentResolver
         val values = ContentValues().apply {

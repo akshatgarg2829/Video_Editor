@@ -48,6 +48,8 @@ class RemoteAuthRepository(
     }
 
     /** The server has no Google/Apple sign-in yet, so say so instead of pretending. */
+    override suspend fun loginWithGoogle(idToken: String): Result<User> = signIn { api.google(idToken) }
+
     override suspend fun loginWith(provider: AuthProvider): Result<User> =
         Result.failure(UnsupportedOperationException(Strings.Errors.providerNotAvailable(provider.label)))
 

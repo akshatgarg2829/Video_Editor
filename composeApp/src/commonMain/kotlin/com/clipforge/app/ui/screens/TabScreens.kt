@@ -1,5 +1,53 @@
 package com.clipforge.app.ui.screens
 
+import androidx.compose.runtime.rememberCoroutineScope
+
+import com.clipforge.app.ui.components.RemoteImage
+
+import com.clipforge.app.platform.rememberImagePicker
+
+import androidx.compose.material.icons.rounded.Tune
+
+import androidx.compose.material.icons.rounded.MarkEmailUnread
+
+import androidx.compose.foundation.rememberScrollState
+
+import androidx.compose.foundation.verticalScroll
+
+import androidx.compose.animation.AnimatedVisibility
+
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.mutableStateOf
+
+import com.clipforge.app.ui.components.HeaderIconButton
+
+import com.clipforge.app.ui.components.SecondaryButton
+
+import com.clipforge.app.ui.components.ConfirmDialog
+
+import com.clipforge.app.presentation.projects.ProjectsDialog
+
+import com.clipforge.app.presentation.projects.ProjectSort
+
+import androidx.compose.material.icons.rounded.Close
+
+import androidx.compose.material.icons.rounded.CloudOff
+
+import androidx.compose.material.icons.automirrored.rounded.Sort
+
+import androidx.compose.material3.TextButton
+
+import androidx.compose.material3.AlertDialog
+
+import androidx.compose.material3.DropdownMenuItem
+
+import androidx.compose.material3.DropdownMenu
+
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+
+import androidx.compose.material3.ExperimentalMaterial3Api
+
 import com.clipforge.app.ui.components.pressable
 import com.clipforge.app.ui.components.loadingSemantics
 import com.clipforge.app.ui.components.hideKeyboardOnTap
@@ -138,19 +186,24 @@ import kotlinx.coroutines.launch
 @Composable
 fun ProjectsRoute(viewModel: ProjectsViewModel, onOpenEditor: (String) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is ProjectsEffect.OpenEditor -> onOpenEditor(effect.projectId)
+            is ProjectsEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }
     ProjectsScreen(state, viewModel::onEvent)
+    ProjectsDialogs(state, viewModel::onEvent)
 }
 
 private enum class ProjectsPhase { Loading, Empty, List }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectsScreen(state: ProjectsUiState, onEvent: (ProjectsEvent) -> Unit) {
     val focus = LocalFocusManager.current
+    var sortMenu by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
@@ -158,59 +211,170 @@ fun ProjectsScreen(state: ProjectsUiState, onEvent: (ProjectsEvent) -> Unit) {
     ) {
         // Header, search and filters stay put; only the list scrolls.
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(Strings.Projects.TITLE, style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary)
-                AnimatedContent(
-                    targetState = if (state.isLoading) "" else state.countLabel,
-                    transitionSpec = { (fadeIn() + slideInVertically { it / 2 }).togetherWith(fadeOut() + slideOutVertically { -it / 2 }) },
-                    label = "projectCount",
-                ) { label ->
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
+            if (state.isSelecting) {
+                val count = state.selection.orEmpty().size
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    HeaderIconButton(Icons.Rounded.Close, Strings.Common.CANCEL, { onEvent(ProjectsEvent.StopSelecting) })
+                    Spacer(Modifier.width(12.dp))
+                    Text(Strings.Projects.selected(count), style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
+                    LinkText(Strings.Projects.SELECT_ALL, { onEvent(ProjectsEvent.SelectAll) })
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryButton(Strings.Projects.MOVE_TO_FOLDER, { onEvent(ProjectsEvent.MoveClicked(null)) }, Modifier.weight(1f), enabled = count > 0)
+                    SecondaryButton(Strings.Projects.DELETE, { onEvent(ProjectsEvent.DeleteClicked(null)) }, Modifier.weight(1f), enabled = count > 0)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(Strings.Projects.TITLE, style = MaterialTheme.typography.headlineMedium, color = CfColors.TextPrimary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AnimatedContent(
+                            targetState = if (state.isLoading) "" else state.countLabel,
+                            transitionSpec = { (fadeIn() + slideInVertically { it / 2 }).togetherWith(fadeOut() + slideOutVertically { -it / 2 }) },
+                            label = "projectCount",
+                        ) { label ->
+                            Text(label, style = MaterialTheme.typography.labelMedium, color = CfColors.TextSecondary)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Box {
+                            HeaderIconButton(Icons.AutoMirrored.Rounded.Sort, Strings.Projects.SORT, { sortMenu = true })
+                            DropdownMenu(sortMenu, onDismissRequest = { sortMenu = false }, containerColor = CfColors.Elevated) {
+                                ProjectSort.entries.forEach { sort ->
+                                    DropdownMenuItem(
+                                        text = { Text(sort.label, color = if (sort == state.sort) CfColors.PrimaryText else CfColors.TextPrimary) },
+                                        onClick = { sortMenu = false; onEvent(ProjectsEvent.SortSelected(sort)) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                CfTextField(
+                    value = state.query,
+                    onValueChange = { onEvent(ProjectsEvent.QueryChanged(it)) },
+                    placeholder = Strings.Projects.SEARCH,
+                    leadingIcon = Icons.Rounded.Search,
+                    imeAction = ImeAction.Search,
+                    onImeAction = { focus.clearFocus() },
+                )
             }
-            CfTextField(
-                value = state.query,
-                onValueChange = { onEvent(ProjectsEvent.QueryChanged(it)) },
-                placeholder = Strings.Projects.SEARCH,
-                leadingIcon = Icons.Rounded.Search,
-                imeAction = ImeAction.Search,
-                onImeAction = { focus.clearFocus() },
-            )
             val filters: List<EditType?> = listOf(null) + EditType.entries
             FilterChips(filters, state.filter, { it?.shortLabel ?: Strings.Common.ALL }) { onEvent(ProjectsEvent.FilterSelected(it)) }
+            if (state.folders.isNotEmpty()) {
+                FilterChips(listOf<String?>(null) + state.folders, state.folder, { it ?: Strings.Projects.ALL_FOLDERS }) { onEvent(ProjectsEvent.FolderSelected(it)) }
+            }
+            AnimatedVisibility(state.offline) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CfColors.Amber.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = CfColors.Amber, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(Strings.Projects.OFFLINE, style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary, modifier = Modifier.weight(1f))
+                    LinkText(Strings.Common.TRY_AGAIN, { onEvent(ProjectsEvent.Refresh) })
+                }
+            }
         }
         val phase = when {
             state.isLoading -> ProjectsPhase.Loading
             state.isEmpty -> ProjectsPhase.Empty
             else -> ProjectsPhase.List
         }
-        Crossfade(phase, Modifier.weight(1f), label = "projectsPhase") { current ->
-            when (current) {
-                ProjectsPhase.Loading -> SkeletonProjectList(count = 4, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
-                ProjectsPhase.Empty -> Text(
-                    state.emptyMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = CfColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 46.dp),
-                )
-                ProjectsPhase.List -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    // Stable keys: only visible rows are built, and rows slide into place when the filter changes.
-                    items(state.visible, key = { it.id }) { project ->
-                        ProjectRow(
-                            project,
-                            onClick = { onEvent(ProjectsEvent.ProjectClicked(project)) },
-                            modifier = Modifier.animateItem(),
+        // Pull down to reload the list from the server.
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = { onEvent(ProjectsEvent.Refresh) },
+            modifier = Modifier.weight(1f),
+        ) {
+            Crossfade(phase, Modifier.fillMaxSize(), label = "projectsPhase") { current ->
+                when (current) {
+                    ProjectsPhase.Loading -> SkeletonProjectList(count = 4, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
+                    // Scrollable so pulling down works on an empty list too.
+                    ProjectsPhase.Empty -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Text(
+                            state.emptyMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CfColors.TextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 46.dp),
                         )
+                    }
+                    ProjectsPhase.List -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // Stable keys: only visible rows are built, and rows slide into place when the filter changes.
+                        items(state.visible, key = { it.id }) { project ->
+                            ProjectRow(
+                                project,
+                                onClick = { onEvent(ProjectsEvent.ProjectClicked(project)) },
+                                modifier = Modifier.animateItem(),
+                                selected = state.selection?.let { project.id in it },
+                                onMore = { onEvent(ProjectsEvent.MoreClicked(project)) },
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ProjectsDialogs(state: ProjectsUiState, onEvent: (ProjectsEvent) -> Unit) {
+    when (val d = state.dialog) {
+        null -> Unit
+        is ProjectsDialog.Actions -> AlertDialog(
+            onDismissRequest = { onEvent(ProjectsEvent.DialogDismissed) },
+            containerColor = CfColors.Surface,
+            title = { Text(d.project.title, color = CfColors.TextPrimary, maxLines = 2) },
+            text = {
+                Column {
+                    listOf(
+                        Strings.Projects.RENAME to ProjectsEvent.RenameClicked(d.project),
+                        Strings.Projects.DUPLICATE to ProjectsEvent.DuplicateClicked(d.project),
+                        Strings.Projects.MOVE_TO_FOLDER to ProjectsEvent.MoveClicked(d.project),
+                        Strings.Projects.SELECT to ProjectsEvent.StartSelecting(d.project),
+                        Strings.Projects.DELETE to ProjectsEvent.DeleteClicked(d.project),
+                    ).forEach { (label, event) ->
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (event is ProjectsEvent.DeleteClicked) CfColors.Error else CfColors.TextPrimary,
+                            modifier = Modifier.fillMaxWidth().pressable(RoundedCornerShape(10.dp)) { onEvent(event) }.padding(vertical = 14.dp, horizontal = 4.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { onEvent(ProjectsEvent.DialogDismissed) }) { Text(Strings.Common.CLOSE, color = CfColors.PrimaryText) } },
+        )
+        is ProjectsDialog.Rename -> TextDialog(Strings.Projects.RENAME_TITLE, d.text, Strings.Projects.SAVE, "", onEvent)
+        is ProjectsDialog.MoveToFolder -> TextDialog(Strings.Projects.FOLDER_TITLE, d.text, Strings.Projects.MOVE, Strings.Projects.FOLDER_HINT, onEvent, state.folders)
+        is ProjectsDialog.ConfirmDelete -> ConfirmDialog(
+            title = Strings.Projects.deleteTitle(d.ids.size),
+            body = Strings.Projects.DELETE_BODY,
+            confirmLabel = Strings.Projects.DELETE,
+            onConfirm = { onEvent(ProjectsEvent.DialogConfirmed) },
+            onDismiss = { onEvent(ProjectsEvent.DialogDismissed) },
+        )
+    }
+}
+
+@Composable
+private fun TextDialog(title: String, text: String, confirm: String, hint: String, onEvent: (ProjectsEvent) -> Unit, suggestions: List<String> = emptyList()) {
+    AlertDialog(
+        onDismissRequest = { onEvent(ProjectsEvent.DialogDismissed) },
+        containerColor = CfColors.Surface,
+        title = { Text(title, color = CfColors.TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CfTextField(text, { onEvent(ProjectsEvent.DialogTextChanged(it)) }, placeholder = hint, imeAction = ImeAction.Done, onImeAction = { onEvent(ProjectsEvent.DialogConfirmed) })
+                if (suggestions.isNotEmpty()) FilterChips(suggestions, text, { it }) { onEvent(ProjectsEvent.DialogTextChanged(it)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onEvent(ProjectsEvent.DialogConfirmed) }) { Text(confirm, color = CfColors.PrimaryText) } },
+        dismissButton = { TextButton(onClick = { onEvent(ProjectsEvent.DialogDismissed) }) { Text(Strings.Common.CANCEL, color = CfColors.TextSecondary) } },
+    )
 }
 
 // ---------------------------------------------------------------- Reports
@@ -437,6 +601,9 @@ private fun StorageCard(report: Report) {
 private val SettingsLink.icon: ImageVector
     get() = when (this) {
         SettingsLink.Account -> Icons.Rounded.Person
+        SettingsLink.VerifyEmail -> Icons.Rounded.MarkEmailUnread
+        SettingsLink.Plans -> Icons.Rounded.WorkspacePremium
+        SettingsLink.Editing -> Icons.Rounded.Tune
         SettingsLink.Help -> Icons.AutoMirrored.Rounded.HelpOutline
         SettingsLink.Privacy -> Icons.Rounded.Lock
         SettingsLink.Terms -> Icons.Rounded.Description
@@ -445,6 +612,9 @@ private val SettingsLink.icon: ImageVector
 private val SettingsLink.tint: Color
     get() = when (this) {
         SettingsLink.Account -> CfColors.PrimaryText
+        SettingsLink.VerifyEmail -> CfColors.Amber
+        SettingsLink.Plans -> CfColors.Amber
+        SettingsLink.Editing -> CfColors.Accent
         SettingsLink.Help -> CfColors.Cyan
         SettingsLink.Privacy -> CfColors.Lime
         SettingsLink.Terms -> CfColors.Amber
@@ -454,11 +624,17 @@ private val SettingsLink.tint: Color
 fun ProfileRoute(viewModel: ProfileViewModel, onLoggedOut: () -> Unit, onOpen: (SettingsLink) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
+    val scope = rememberCoroutineScope()
+    val photoPicker = rememberImagePicker(
+        onResult = { viewModel.onEvent(ProfileEvent.PhotoPicked(it)) },
+        onUnavailable = { scope.launch { snackbar.showSnackbar(Strings.NewProject.PICKER_UNAVAILABLE) } },
+    )
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             ProfileEffect.LoggedOut -> onLoggedOut()
             is ProfileEffect.Open -> onOpen(effect.link)
             is ProfileEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+            ProfileEffect.PickPhoto -> photoPicker.launch()
         }
     }
     ProfileScreen(state, viewModel::onEvent)
@@ -478,9 +654,14 @@ fun ProfileScreen(state: ProfileUiState, onEvent: (ProfileEvent) -> Unit) {
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(64.dp).clip(CircleShape).background(CfBrush.BrandDiagonal),
+                Modifier.size(64.dp).clip(CircleShape).background(CfBrush.BrandDiagonal)
+                    .pressable(CircleShape, enabled = !state.isUploadingPhoto) { onEvent(ProfileEvent.PhotoClicked) },
                 contentAlignment = Alignment.Center,
-            ) { Text(state.user?.initials.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White) }
+            ) {
+                Text(state.user?.initials.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                state.profile?.avatarUrl?.let { RemoteImage(it, contentDescription = Strings.Profile.PHOTO, modifier = Modifier.matchParentSize()) }
+                if (state.isUploadingPhoto) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+            }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(state.user?.name.orEmpty(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = CfColors.TextPrimary)
@@ -543,7 +724,7 @@ fun ProfileScreen(state: ProfileUiState, onEvent: (ProfileEvent) -> Unit) {
 
         SettingsLabel(Strings.Profile.ACCOUNT)
         GroupedCard {
-            SettingsLink.entries.forEachIndexed { i, link ->
+            state.links.forEachIndexed { i, link ->
                 if (i > 0) RowDivider()
                 SettingsRow(link, state.linkValue(link)) { onEvent(ProfileEvent.LinkClicked(link)) }
             }

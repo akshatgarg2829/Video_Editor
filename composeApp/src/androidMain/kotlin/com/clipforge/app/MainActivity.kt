@@ -1,5 +1,15 @@
 package com.clipforge.app
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.lifecycle.lifecycleScope
+import com.clipforge.app.platform.IncomingShares
+import com.clipforge.app.platform.readVideoInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -15,6 +25,33 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         val container = (application as ClipforgeApplication).container
+        receiveShared(intent)
         setContent { App(container) }
     }
+
+    // The app was already open when the user shared videos to it.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveShared(intent)
+    }
+
+    /** "Share → Clipforge": reads the shared videos and hands them to the app (it opens New project). */
+    private fun receiveShared(intent: Intent?) {
+        val uris: List<Uri> = when (intent?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.streamUri())
+            Intent.ACTION_SEND_MULTIPLE -> intent.streamUris()
+            else -> return
+        }
+        lifecycleScope.launch {
+            val videos = withContext(Dispatchers.IO) { uris.take(9).mapNotNull { readVideoInfo(this@MainActivity, it) } }
+            IncomingShares.offer(videos)
+        }
+    }
+
+    private fun Intent.streamUri(): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") getParcelableExtra(Intent.EXTRA_STREAM)
+
+    private fun Intent.streamUris(): List<Uri> =
+        (if (Build.VERSION.SDK_INT >= 33) getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") getParcelableArrayListExtra(Intent.EXTRA_STREAM))
+            .orEmpty()
 }

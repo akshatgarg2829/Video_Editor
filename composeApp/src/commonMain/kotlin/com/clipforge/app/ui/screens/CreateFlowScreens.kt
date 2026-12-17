@@ -1,5 +1,19 @@
 package com.clipforge.app.ui.screens
 
+import com.clipforge.app.ui.components.LinkText
+
+import com.clipforge.app.ui.components.ConfirmDialog
+
+import androidx.compose.runtime.remember
+
+import com.clipforge.app.ui.components.FilterChips
+
+import com.clipforge.app.domain.usecase.EditTemplate
+
+import androidx.compose.material.icons.rounded.Add
+
+import com.clipforge.app.platform.rememberMultiVideoPicker
+
 import com.clipforge.app.ui.components.pressable
 import com.clipforge.app.ui.components.animatedFraction
 import com.clipforge.app.ui.components.animatedCount
@@ -116,7 +130,7 @@ import kotlinx.coroutines.launch
 // ---------------------------------------------------------------- New project
 
 @Composable
-fun NewProjectRoute(viewModel: NewProjectViewModel, onBack: () -> Unit, onContinue: (EditType, String) -> Unit) {
+fun NewProjectRoute(viewModel: NewProjectViewModel, onBack: () -> Unit, onContinue: (EditType, String, List<String>) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
@@ -125,10 +139,21 @@ fun NewProjectRoute(viewModel: NewProjectViewModel, onBack: () -> Unit, onContin
         onResult = { video -> viewModel.onEvent(NewProjectEvent.VideoPicked(video)) },
         onUnavailable = { scope.launch { snackbar.showSnackbar(Strings.NewProject.PICKER_UNAVAILABLE) } },
     )
+    // Several at once, the camera, and the Files browser (Google Drive appears there).
+    val multi = rememberMultiVideoPicker(
+        onResult = { videos -> viewModel.onEvent(NewProjectEvent.VideosPicked(videos)) },
+        onUnavailable = { scope.launch { snackbar.showSnackbar(Strings.NewProject.PICKER_UNAVAILABLE) } },
+    )
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
-            is NewProjectEffect.LaunchPicker -> picker.launch(fromFiles = effect.source == UploadSource.Files)
-            is NewProjectEffect.OpenAiSettings -> onContinue(effect.type, effect.mediaId)
+            is NewProjectEffect.LaunchPicker -> when (effect.source) {
+                UploadSource.Gallery -> picker.launch(fromFiles = false)
+                UploadSource.Files -> picker.launch(fromFiles = true)
+                UploadSource.Drive -> multi.browse()
+                UploadSource.Record -> multi.record()
+            }
+            NewProjectEffect.LaunchMultiPicker -> multi.pickMany()
+            is NewProjectEffect.OpenAiSettings -> onContinue(effect.type, effect.mediaId, effect.extraMediaIds)
             is NewProjectEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }
@@ -163,6 +188,23 @@ fun NewProjectScreen(state: NewProjectUiState, onEvent: (NewProjectEvent) -> Uni
                 onCancel = { onEvent(NewProjectEvent.CancelUpload) },
                 onRetry = { onEvent(NewProjectEvent.RetryUpload) },
             )
+            state.extraClips.forEachIndexed { i, clip ->
+                FieldLabel(Strings.NewProject.clipNumber(i + 2))
+                UploadCard(
+                    clip,
+                    onCancel = { onEvent(NewProjectEvent.RemoveClip(i)) },
+                    onRetry = { onEvent(NewProjectEvent.RetryClip(i)) },
+                )
+            }
+            if (state.canAddMore) {
+                SecondaryButton(
+                    Strings.NewProject.ADD_CLIP,
+                    { onEvent(NewProjectEvent.AddClips) },
+                    modifier = Modifier.fillMaxWidth(),
+                    leading = { Icon(Icons.Rounded.Add, contentDescription = null, tint = CfColors.TextPrimary, modifier = Modifier.size(18.dp)) },
+                )
+                Text(Strings.NewProject.ADD_CLIP_NOTE, style = MaterialTheme.typography.bodySmall, color = CfColors.TextTertiary)
+            }
         }
 
         Text(Strings.NewProject.WHAT_ARE_YOU_MAKING, style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary)
@@ -326,12 +368,13 @@ private fun PresetCard(type: EditType, selected: Boolean, modifier: Modifier, on
 // ---------------------------------------------------------------- AI settings
 
 @Composable
-fun AiSettingsRoute(viewModel: AiSettingsViewModel, onBack: () -> Unit, onStarted: (String) -> Unit) {
+fun AiSettingsRoute(viewModel: AiSettingsViewModel, onBack: () -> Unit, onStarted: (String) -> Unit, onOpenPlans: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is AiSettingsEffect.OpenProcessing -> onStarted(effect.jobId)
+            AiSettingsEffect.OpenPlans -> onOpenPlans()
             is AiSettingsEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }
@@ -345,12 +388,15 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
         spacing = 18.dp,
         bottomBar = {
             Text(
-                state.summary,
+                state.estimateLine ?: state.summary,
                 style = MaterialTheme.typography.bodySmall,
-                color = CfColors.TextSecondary,
+                color = if (state.outOfMinutes) CfColors.Amber else CfColors.TextSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.outOfMinutes) {
+                SecondaryButton(Strings.AiSettings.SEE_PLANS, { onEvent(AiSettingsEvent.SeePlans) }, modifier = Modifier.fillMaxWidth())
+            }
             PrimaryButton(
                 Strings.AiSettings.GENERATE,
                 { onEvent(AiSettingsEvent.Generate) },
@@ -370,6 +416,16 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
             )
         })
 
+        if (state.clipCount > 1) {
+            Text(Strings.AiSettings.clipsJoined(state.clipCount), style = MaterialTheme.typography.bodySmall, color = CfColors.PrimaryText)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldLabel(Strings.AiSettings.TEMPLATES)
+            val templates = remember(state.type) { EditTemplate.forType(state.type) }
+            FilterChips(listOf<EditTemplate?>(null) + templates, state.selectedTemplate, { it?.name ?: Strings.Common.CUSTOM }) { t ->
+                if (t != null) onEvent(AiSettingsEvent.TemplateSelected(t))
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FieldLabel(Strings.AiSettings.BRIEF_LABEL)
             CfTextField(
@@ -418,11 +474,22 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
 @Composable
 fun ProcessingRoute(viewModel: ProcessingViewModel, onOpenEditor: (String) -> Unit, onHome: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is ProcessingEffect.OpenEditor -> onOpenEditor(effect.projectId)
             ProcessingEffect.GoHome -> onHome()
+            is ProcessingEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
+    }
+    if (state.confirmCancel) {
+        ConfirmDialog(
+            title = Strings.Processing.CANCEL_TITLE,
+            body = Strings.Processing.CANCEL_BODY,
+            confirmLabel = Strings.Processing.CANCEL_CONFIRM,
+            onConfirm = { viewModel.onEvent(ProcessingEvent.CancelConfirmed) },
+            onDismiss = { viewModel.onEvent(ProcessingEvent.CancelDismissed) },
+        )
     }
     ProcessingScreen(state, viewModel::onEvent)
 }
@@ -442,6 +509,13 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
                         PrimaryButton(Strings.Processing.PREVIEW, { onEvent(ProcessingEvent.PreviewClicked) })
                     } else {
                         SecondaryButton(Strings.Processing.KEEP_IN_BACKGROUND, { onEvent(ProcessingEvent.KeepInBackgroundClicked) }, Modifier.fillMaxWidth())
+                        if (state.error == null) {
+                            LinkText(
+                                if (state.isCancelling) Strings.Processing.CANCELLING else Strings.Processing.CANCEL_EDIT,
+                                { onEvent(ProcessingEvent.CancelClicked) },
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        }
                         Text(
                             Strings.Processing.NOTIFY_NOTE,
                             style = MaterialTheme.typography.bodySmall,

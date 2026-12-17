@@ -57,6 +57,7 @@ class RemoteEditJobRepository(
                 music = AiTool.Music in settings.tools,
                 colorGrade = AiTool.ColorGrade in settings.tools,
                 cleanAudio = AiTool.CleanAudio in settings.tools,
+                extraMediaIds = settings.extraMediaIds,
             ),
         )
         return track(dto, project, settings)
@@ -73,6 +74,14 @@ class RemoteEditJobRepository(
         jobs[dto.id] = state
         scope.launch { follow(dto.id, state) }
         return dto.id
+    }
+
+    override fun follow(jobId: String, project: Project) {
+        if (jobs.containsKey(jobId)) return
+        val settings = EditSettings(project.type, "", project.aspectRatio, TargetLength.Auto, emptySet())
+        val state = MutableStateFlow(EditJob(jobId, project.id, project.title, settings, project.sourceDurationSeconds, 0f))
+        jobs[jobId] = state
+        scope.launch { follow(jobId, state) }
     }
 
     /** Emits each update and completes once the job is done or failed. */
@@ -101,7 +110,11 @@ class RemoteEditJobRepository(
             }
             val job = state.value.copy(
                 progress = dto.progress.coerceIn(0, 100) / 100f,
-                error = if (dto.status == "failed") dto.error ?: Strings.Errors.JOB_FAILED else null,
+                error = when (dto.status) {
+                    "failed" -> dto.error ?: Strings.Errors.JOB_FAILED
+                    "cancelled" -> Strings.Processing.CANCELLED
+                    else -> null
+                },
             )
             state.value = job
             updateProject(job, dto)
