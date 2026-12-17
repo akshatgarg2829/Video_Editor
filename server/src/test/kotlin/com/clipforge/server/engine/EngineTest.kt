@@ -303,4 +303,17 @@ class EngineTest {
         assertEquals(options, JobOptions.decode(options.encode()))
         assertEquals(JobOptions(), JobOptions.decode("")) // rows from before the engine
     }
+
+    @Test
+    fun `a word speech-to-text missed after a pause isn't cut off`() {
+        // From the golden test: quiet until 15.98 s, but the first word heard ("for") starts at 16.65 s:
+        // "Thanks" was said in between. The kept piece must start where the quiet ends.
+        val silences = listOf(Segment(13.06, 15.98))
+        val snapped = EditPlanner.snapToSound(listOf(Segment(16.53, 19.74), Segment(8.9, 12.5)), silences, duration = 20.0)
+        assertEquals(15.90, snapped[0].start, 0.001)
+        assertEquals(19.74, snapped[0].end)
+        assertEquals(13.14, snapped[1].end, 0.001) // and the piece before it runs up to where the quiet starts
+        // Far from any quiet stretch: unchanged.
+        assertEquals(listOf(Segment(2.0, 3.0)), EditPlanner.snapToSound(listOf(Segment(2.0, 3.0)), silences, 20.0))
+    }
 }

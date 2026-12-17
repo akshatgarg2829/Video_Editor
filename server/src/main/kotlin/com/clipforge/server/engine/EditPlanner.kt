@@ -75,6 +75,8 @@ class EditPlanner {
             fillersCut = tightened.second
             pausesCut = tightened.third
         }
+        // Speech-to-text can miss a word right after a pause; the sound itself can't. Never cut into it.
+        kept = snapToSound(kept, analysis.silences, info.duration)
         kept = merge(kept, 0.08).filter { it.length >= EditPlan.MIN_SEGMENT_SECONDS }
         if (kept.isEmpty()) kept = listOf(Segment(0.0, info.duration))
         kept = EditPlan.limitCount(kept, EditPlan.MAX_SEGMENTS - 20)
@@ -501,6 +503,23 @@ class EditPlanner {
                 if (s.end - start > 0.05) result += Segment(start, s.end)
             }
             return result.filter { it.length >= EditPlan.MIN_SEGMENT_SECONDS }
+        }
+
+        /**
+         * Moves each kept piece's edges out to where the sound really starts and stops: when a quiet
+         * stretch ends just before a piece (within [reach] seconds), the piece starts where the quiet
+         * ends; when one starts just after, the piece ends there. So a word speech-to-text missed
+         * ("Thanks" right after a long pause) isn't cut off. Pieces never grow into the quiet itself.
+         */
+        fun snapToSound(segments: List<Segment>, silences: List<Segment>, duration: Double, reach: Double = 1.5): List<Segment> {
+            if (silences.isEmpty()) return segments
+            return segments.map { seg ->
+                val quietBefore = silences.filter { it.end <= seg.start + 0.05 && it.end >= seg.start - reach }.maxByOrNull { it.end }
+                val quietAfter = silences.filter { it.start >= seg.end - 0.05 && it.start <= seg.end + reach }.minByOrNull { it.start }
+                val start = quietBefore?.let { minOf(seg.start, (it.end - 0.08).coerceAtLeast(0.0)) } ?: seg.start
+                val end = quietAfter?.let { maxOf(seg.end, (it.start + 0.08).coerceAtMost(duration)) } ?: seg.end
+                Segment(start, end)
+            }
         }
 
         /** Joins segments that touch or are within [gap] seconds of each other. */
