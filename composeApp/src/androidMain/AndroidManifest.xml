@@ -50,6 +50,22 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Push notifications (Firebase Cloud Messaging): new tokens, and messages while the app is open. -->
+        <service
+            android:name=".push.ClipforgeMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- How Android shows our pushes while the app is closed. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="edits" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_clipforge" />
+
         <!-- WorkManager's own foreground service, told that it moves data (required on Android 14+). -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

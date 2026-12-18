@@ -8,6 +8,12 @@ plugins {
     alias(libs.plugins.kotlinSerialization) // JSON for the API calls
 }
 
+// Push notifications need the Firebase config for this app (google-services.json, downloaded from
+// the Firebase console into composeApp/). Without it the app still builds; push is just off.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 kotlin {
     androidTarget {
         compilerOptions {
@@ -38,6 +44,8 @@ kotlin {
             implementation(libs.androidx.credentials.play.services)
             implementation(libs.googleid)              // Google ID tokens
             implementation(libs.billing.ktx)           // Google Play subscriptions (Pro)
+            implementation(project.dependencies.platform(libs.firebase.bom))
+            implementation(libs.firebase.messaging)    // push notifications (Firebase Cloud Messaging)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)   // HTTP engine for iOS (NSURLSession)

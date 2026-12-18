@@ -19,7 +19,14 @@ class ClipforgeApplication : Application() {
             gallerySaver = AndroidGallerySaver(this),
             // Uploads run in WorkManager, so they finish even if the app is closed.
             uploadQueueFactory = { WorkManagerUploadQueue(this) },
+            pushTokenSource = com.clipforge.app.push.FirebasePushTokens(this),
         )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        // The channel the server's pushes go to must exist before the first one arrives.
+        com.clipforge.app.push.PushNotifications.createChannel(this)
     }
 
     /**

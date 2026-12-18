@@ -26,6 +26,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as ClipforgeApplication).container
         receiveShared(intent)
+        // Opened by tapping a push notification (only the first time, not after a rotation).
+        if (savedInstanceState == null) com.clipforge.app.push.PushNotifications.readTap(intent)
         setContent { App(container) }
     }
 
@@ -33,6 +35,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         receiveShared(intent)
+        com.clipforge.app.push.PushNotifications.readTap(intent)
     }
 
     /** "Share → Clipforge": reads the shared videos and hands them to the app (it opens New project). */

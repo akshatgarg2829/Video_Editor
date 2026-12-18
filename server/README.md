@@ -528,6 +528,22 @@ correct**. Only the listed accounts are collected; nobody else's speech is kept.
 3. To try the flow before that, `BILLING_TEST_MODE=true` accepts purchase tokens starting with `test-`.
    Never turn it on for real users.
 
+### Setting up push notifications (once)
+"Your edit is ready" also arrives as a phone notification, with **Firebase Cloud Messaging** (free).
+1. In the [Firebase console](https://console.firebase.google.com), **Add project** (Google Analytics
+   isn't needed), then **Add app → Android** with the package name `com.clipforge.app`.
+2. Download **google-services.json** and put it in `composeApp/` (next to `build.gradle.kts`). It's
+   in `.gitignore`. Rebuild the app: without this file the app builds fine but push stays off.
+3. Project settings → **Service accounts** → **Generate new private key**. Keep the JSON file
+   private (never commit it), and start the server with `FIREBASE_SERVICE_ACCOUNT=/path/to/key.json`.
+   The log says `Push notifications: on (Firebase project …)`.
+
+How it works: after login the app asks Firebase for this phone's token and sends it to
+`POST /api/v1/me/devices`; when an edit or export finishes (or fails), the server sends a push to
+every phone on the user's list (`notifications/Push.kt`), unless they turned notifications off in
+Profile. Logging out removes the phone first (`DELETE /api/v1/me/devices/{token}`); tokens Firebase
+says are gone are forgotten. Tapping the notification opens that project in the Editor.
+
 ## Watching a video (playback)
 
 The Editor asks which video to show for a project:
@@ -713,6 +729,7 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | `EDIT_PLANNER` / `CLAUDE_MODEL` | Claude when a key is set / `claude-opus-5-5` | `local` turns Claude off; the model Claude plans with |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `MAIL_FROM` | none (log) / `587` | Where emails go out: codes and "your edit is ready" |
 | `GOOGLE_CLIENT_IDS` | none (Google sign-in off) | OAuth client ids whose Google ID tokens are accepted, comma-separated; the first is given to the app |
+| `FIREBASE_SERVICE_ACCOUNT` | none (push off) | Firebase service account key file, for push notifications |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT` / `GOOGLE_PLAY_PACKAGE` | none / `com.clipforge.app` | Service account key file for checking Play purchases; the app's package |
 | `PLAY_PRODUCT_IDS` | `clipforge_pro_monthly,clipforge_pro_yearly` | The Pro subscriptions in Play Console |
 | `TRAINING_COLLECT_EMAILS` | none | Accounts whose caption fixes are kept as training data, comma-separated |

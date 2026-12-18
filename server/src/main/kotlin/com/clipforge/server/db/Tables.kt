@@ -181,3 +181,14 @@ object CaptionSamplesTable : Table("caption_samples") {
 
     override val primaryKey = PrimaryKey(id)
 }
+
+/** Phones that get push notifications (Firebase Cloud Messaging tokens). */
+object DeviceTokensTable : Table("device_tokens") {
+    val token = varchar("token", 512)
+    val userId = varchar("user_id", 40)
+    val platform = varchar("platform", 16)
+    val createdAt = timestampWithTimeZone("created_at")
+    val updatedAt = timestampWithTimeZone("updated_at")
+
+    override val primaryKey = PrimaryKey(token)
+}

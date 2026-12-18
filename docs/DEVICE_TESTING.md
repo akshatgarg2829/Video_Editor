@@ -311,6 +311,18 @@ Use a 1–5 minute video where you talk with some pauses and "umm"s, and a gamep
 - [ ] **Google** on Login (needs `GOOGLE_CLIENT_IDS`, see `server/README.md`): Google's sheet, then the Dashboard. Without it: "isn't set up on this server yet".
 - [ ] Profile → **Plan & billing**: Free/Pro cards. Buying needs the subscriptions in Play Console and a Play-installed build; without them: a clear message.
 
+### 25. Push notifications
+Set up Firebase first (server/README.md → "Setting up push notifications"): `google-services.json` in
+`composeApp/`, `FIREBASE_SERVICE_ACCOUNT` for the server. The server log says `Push notifications: on`.
+- [ ] Log in. In psql, `SELECT user_id, platform, updated_at FROM device_tokens;` shows your phone.
+- [ ] Start an edit, press Home. When it's done a notification "Your edit is ready" appears; tapping it
+  opens that project in the Editor.
+- [ ] Start one and stay in the app: the notification still appears (from the app itself).
+- [ ] An export finishing gives "Export ready"; a failed edit opens the Notifications screen when tapped.
+- [ ] Profile → turn off "Notify me when edits are ready": no push (and no email) for the next edit.
+- [ ] Log out: the row disappears from `device_tokens`; the next edit (by another account) doesn't notify you.
+- [ ] Android 13+: if you denied notifications, nothing shows (Settings → Apps → Clipforge → Notifications).
+
 ### 13. Moving around the app (quick check)
 
 - [ ] Opening screens slides them in from the right; Back slides them out.

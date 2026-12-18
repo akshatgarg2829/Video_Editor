@@ -70,6 +70,7 @@ data class AppConfig(
                     playServiceAccountFile = env["GOOGLE_PLAY_SERVICE_ACCOUNT"]?.takeIf { it.isNotBlank() },
                     billingTestMode = env["BILLING_TEST_MODE"].equals("true", ignoreCase = true),
                     productIds = env["PLAY_PRODUCT_IDS"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: listOf("clipforge_pro_monthly", "clipforge_pro_yearly"),
+                    firebaseServiceAccountFile = env["FIREBASE_SERVICE_ACCOUNT"]?.takeIf { it.isNotBlank() },
                     trainingEmails = env["TRAINING_COLLECT_EMAILS"].orEmpty().split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet(),
                 ),
                 jobs = JobConfig(
@@ -206,4 +207,6 @@ data class AccountConfig(
     val productIds: List<String> = listOf("clipforge_pro_monthly", "clipforge_pro_yearly"),
     /** Accounts whose caption fixes are kept as speech-to-text training data (TRAINING_COLLECT_EMAILS). */
     val trainingEmails: Set<String> = emptySet(),
+    /** Firebase service account key file for push notifications (FIREBASE_SERVICE_ACCOUNT); null = off. */
+    val firebaseServiceAccountFile: String? = null,
 )

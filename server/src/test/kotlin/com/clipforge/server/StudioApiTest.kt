@@ -38,6 +38,10 @@ import com.clipforge.server.media.CreateUploadRequest
 import com.clipforge.server.media.CreateUploadResponse
 import com.clipforge.server.media.DownloadDto
 import com.clipforge.server.notifications.NotificationListDto
+import com.clipforge.server.notifications.PushMessage
+import com.clipforge.server.notifications.PushResult
+import com.clipforge.server.notifications.PushSender
+import com.clipforge.server.notifications.RegisterDeviceRequest
 import com.clipforge.server.projects.AspectRatio
 import com.clipforge.server.projects.CreateProjectRequest
 import com.clipforge.server.projects.ProjectDto
@@ -154,6 +158,13 @@ class StudioApiTest {
 
     private val fake = FakeEngine()
     private val mailer = FakeMailer()
+
+    /** Pushes "sent" to phones; tokens starting with "gone-" no longer exist (app uninstalled). */
+    private val pushes = mutableListOf<Pair<String, PushMessage>>()
+    private val pushSender = PushSender { token, message ->
+        pushes += token to message
+        if (token.startsWith("gone-")) PushResult.TokenGone else PushResult.Sent
+    }
     private val dir: Path = Files.createTempDirectory("studio-test")
 
     private fun apiTest(block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) = testApplication {
@@ -170,6 +181,7 @@ class StudioApiTest {
                 ),
                 videoProcessor = fake,
                 mailer = mailer,
+                pushSender = pushSender,
                 googleVerifier = { token ->
                     when (token) {
                         "google-ok" -> GoogleIdentity("g-123", "gina@gmail.com", true, "Gina Google")
@@ -240,6 +252,66 @@ class StudioApiTest {
         client.edited(token)
         assertTrue(mailer.sent.isEmpty())
         assertEquals(2, client.get("/api/v1/notifications") { bearerAuth(token) }.body<NotificationListDto>().unread)
+    }
+
+    // ------------------------------------------------------------------ push notifications
+
+    private suspend fun HttpClient.addPhone(token: String, pushToken: String) = post("/api/v1/me/devices") {
+        bearerAuth(token); contentType(ContentType.Application.Json); setBody(RegisterDeviceRequest(pushToken, "android"))
+    }
+
+    @Test
+    fun `a finished edit is pushed to the user's phones, unless push is turned off`() = apiTest { client ->
+        val token = client.signUp("push@test.dev")
+        val phone = "phone-token-0123456789abcdef"
+        assertEquals(HttpStatusCode.NoContent, client.addPhone(token, phone).status)
+        assertEquals(HttpStatusCode.NoContent, client.addPhone(token, phone).status) // again: still one phone
+        val (projectId, _) = client.edited(token)
+        val (to, message) = pushes.single()
+        assertEquals(phone, to)
+        assertTrue(message.title.startsWith("Your edit is ready"), message.title)
+        assertEquals(mapOf("kind" to "edit_ready", "projectId" to projectId), message.data)
+
+        client.put("/api/v1/me/settings") { bearerAuth(token); contentType(ContentType.Application.Json); setBody(UserSettings(pushNotifications = false)) }
+        pushes.clear()
+        client.edited(token)
+        assertTrue(pushes.isEmpty())
+    }
+
+    @Test
+    fun `phones that are gone are forgotten, and logging out stops pushes`() = apiTest { client ->
+        val token = client.signUp("phones@test.dev")
+        client.addPhone(token, "gone-token-0123456789abcdef")
+        client.addPhone(token, "kept-token-0123456789abcdef")
+        client.edited(token)
+        assertEquals(setOf("gone-token-0123456789abcdef", "kept-token-0123456789abcdef"), pushes.map { it.first }.toSet())
+        pushes.clear()
+        client.edited(token)
+        assertEquals(listOf("kept-token-0123456789abcdef"), pushes.map { it.first })
+
+        // Logging out on that phone: the app removes its token first.
+        assertEquals(HttpStatusCode.NoContent, client.delete("/api/v1/me/devices/kept-token-0123456789abcdef") { bearerAuth(token) }.status)
+        pushes.clear()
+        client.edited(token)
+        assertTrue(pushes.isEmpty())
+    }
+
+    @Test
+    fun `a phone moves to whoever logs in on it, and bad tokens are refused`() = apiTest { client ->
+        val first = client.signUp("first@test.dev")
+        val second = client.signUp("second@test.dev")
+        val phone = "shared-phone-0123456789abcdef"
+        client.addPhone(first, phone)
+        client.addPhone(second, phone)
+        client.edited(first)
+        assertTrue(pushes.isEmpty(), "the first account logged out of that phone")
+        client.edited(second)
+        assertEquals(phone, pushes.single().first)
+
+        assertEquals(HttpStatusCode.BadRequest, client.addPhone(first, "short").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/api/v1/me/devices") {
+            contentType(ContentType.Application.Json); setBody(RegisterDeviceRequest(phone, "android"))
+        }.status)
     }
 
     // ------------------------------------------------------------------ account extras

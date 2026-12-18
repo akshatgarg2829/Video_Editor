@@ -15,3 +15,9 @@ iosApp/Pods/
 # Uploaded videos when the server uses local storage
 server/uploads/
 uploads/
+
+# Firebase config for push notifications: each developer downloads their own from the Firebase console
+composeApp/google-services.json
+# Server service account keys (never commit these)
+*service-account*.json
+firebase-adminsdk*.json

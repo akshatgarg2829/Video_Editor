@@ -87,6 +87,19 @@ fun App(container: AppContainer) {
             }
         }
 
+        // Push notifications: register this phone, and open the project when one is tapped.
+        LaunchedEffect(container) { container.pushRegistration.start() }
+        LaunchedEffect(navigator) {
+            com.clipforge.app.platform.PushEvents.openRequests.collect { target ->
+                if (target == null) return@collect
+                com.clipforge.app.platform.PushEvents.take()
+                if (container.authRepository.currentUser.value == null) return@collect
+                navigator.push(
+                    if (target.projectId != null && target.kind != "edit_failed") Screen.Editor(target.projectId) else Screen.Notifications,
+                )
+            }
+        }
+
         CompositionLocalProvider(LocalSnackbarHostState provides snackbar, LocalImageLoader provides container.imageLoader) {
             Box(Modifier.fillMaxSize()) {
                 AnimatedNavHost(navigator) { entry -> Destination(entry, navigator, container) }

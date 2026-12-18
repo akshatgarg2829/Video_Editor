@@ -60,6 +60,8 @@ class AppContainer(
     private val uploadQueueFactory: ((AppContainer) -> UploadQueue)? = null,
     /** Saves exported videos to the phone's gallery; the default says saving isn't available here. */
     val gallerySaver: GallerySaver = GallerySaver { _, _, _, _ -> error(Strings.Errors.EXPORT_NOT_ON_THIS_PHONE) },
+    /** This phone's push token (Android: Firebase); the default has none, so push is off. */
+    private val pushTokenSource: com.clipforge.app.platform.PushTokenSource = com.clipforge.app.platform.PushTokenSource.None,
 ) {
     // Networking: every request carries the saved token, if there is one.
     val httpClient: HttpClient by lazy {
@@ -69,9 +71,17 @@ class AppContainer(
     /** Renews the 1-hour access token with the 30-day refresh token when the server says 401. */
     val tokenRefresher: TokenRefresher by lazy { TokenRefresher(httpClient, sessionStore) }
     private val remoteAuth: RemoteAuthRepository by lazy {
-        RemoteAuthRepository(AuthApi(httpClient, tokenRefresher), sessionStore, appScope)
+        RemoteAuthRepository(AuthApi(httpClient, tokenRefresher), sessionStore, appScope, beforeLogout = { pushRegistration.unregister() })
     }
     val authRepository: AuthRepository get() = remoteAuth
+
+    /** Tells the server which phones to send "your edit is ready" to; [start] it once at app start. */
+    val pushRegistration: com.clipforge.app.data.push.PushRegistration by lazy {
+        com.clipforge.app.data.push.PushRegistration(
+            com.clipforge.app.data.remote.DevicesApi(httpClient, tokenRefresher), pushTokenSource, remoteAuth.currentUser, appScope,
+            newTokens = com.clipforge.app.platform.PushEvents.newTokens,
+        )
+    }
 
     /** The AI edit's summary and suggestions, re-edits, exports and downloads. */
     private val engineApi: EngineApi by lazy { EngineApi(httpClient, tokenRefresher, apiBaseUrl) }

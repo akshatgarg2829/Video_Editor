@@ -25,6 +25,7 @@ import com.clipforge.server.account.LogMailer
 import com.clipforge.server.account.SmtpMailer
 import com.clipforge.server.reports.ReportService
 import com.clipforge.server.routes.appRoutes
+import com.clipforge.server.routes.deviceRoutes
 import com.clipforge.server.routes.meRoutes
 import com.clipforge.server.routes.studioRoutes
 import com.clipforge.server.routes.trainingRoutes
@@ -80,6 +81,8 @@ fun Application.module(
     mailer: com.clipforge.server.account.Mailer? = null,
     /** Tests pass a fake; normally Google's keys check the ID token (with GOOGLE_CLIENT_IDS). */
     googleVerifier: com.clipforge.server.account.GoogleTokenVerifier? = null,
+    /** Tests pass a fake; normally Firebase Cloud Messaging (with FIREBASE_SERVICE_ACCOUNT). */
+    pushSender: com.clipforge.server.notifications.PushSender? = null,
 ) {
     // 1. Plugins: cross-cutting behaviour that applies to every request.
     configureSerialization()
@@ -164,8 +167,22 @@ fun Application.module(
     val emailScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     monitor.subscribe(ApplicationStopped) { emailScope.cancel() }
     // Tests (with their own mailer) send inline so they can read the email straight away.
+    // Push notifications to the user's phones, with Firebase Cloud Messaging.
+    val deviceTokens = com.clipforge.server.notifications.DatabaseDeviceTokenRepository(database)
+    val push = pushSender ?: config.account.firebaseServiceAccountFile?.let { file ->
+        try {
+            com.clipforge.server.notifications.FcmPushSender(Path.of(file)).also { log.info("Push notifications: on (Firebase project {})", it.projectId) }
+        } catch (e: Exception) {
+            log.error("Push notifications: off (couldn't read FIREBASE_SERVICE_ACCOUNT: {})", e.message)
+            null
+        }
+    }
+    if (push == null && pushSender == null && config.account.firebaseServiceAccountFile == null) {
+        log.info("Push notifications: off (set FIREBASE_SERVICE_ACCOUNT)")
+    }
     val notifier = com.clipforge.server.notifications.Notifier(
         notificationRepository, userRepository, profiles, mail, scope = if (mailer == null) emailScope else null,
+        push = push, devices = deviceTokens,
     )
     val worker = JobWorker(
         jobRepository, projectRepository, mediaRepository, storage, engine,
@@ -236,6 +253,7 @@ fun Application.module(
         appRoutes(jobService, playbackService, notificationRepository, reportService, accountService, clock)
         studioRoutes(studioService, jobService)
         trainingRoutes(training!!)
+        deviceRoutes(deviceTokens, clock)
         meRoutes(authService, accountService, meService, profiles, billingService, google, config.account.googleClientIds.firstOrNull())
     }
 }

@@ -10,10 +10,11 @@ import java.time.Instant
 
 /**
  * Tells a user something happened ("Your edit is ready"): always on the Notifications screen,
- * and by email too unless they turned emails off in Profile → Settings.
+ * as a push notification on their phones, and by email; each of the last two unless they turned
+ * it off in Profile → Settings.
  *
- * Emails go out on [scope] in the background, so a slow mail server never holds up an edit;
- * with no scope (tests) they're sent before [notify] returns.
+ * Pushes and emails go out on [scope] in the background, so a slow mail server never holds up an
+ * edit; with no scope (tests) they're sent before [notify] returns.
  */
 class Notifier(
     private val notifications: NotificationRepository,
@@ -21,13 +22,25 @@ class Notifier(
     private val profiles: ProfileRepository,
     private val mailer: Mailer,
     private val scope: CoroutineScope? = null,
+    /** Null when push notifications aren't set up (no FIREBASE_SERVICE_ACCOUNT). */
+    private val push: PushSender? = null,
+    private val devices: DeviceTokenRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(Notifier::class.java)
 
     suspend fun notify(userId: String, kind: NotificationKind, title: String, body: String, projectId: String?, now: Instant) {
         notifications.add(userId, kind, title, body, projectId, now)
-        val wantsEmail = profiles.get(userId)?.settings?.emailNotifications ?: false
-        if (!wantsEmail || kind == NotificationKind.Welcome) return
+        if (kind == NotificationKind.Welcome) return
+        val settings = profiles.get(userId)?.settings
+        if (push != null && devices != null && settings?.pushNotifications != false) {
+            val message = PushMessage(title, body, buildMap {
+                put("kind", kind.dbValue)
+                if (projectId != null) put("projectId", projectId)
+            })
+            later { sendPush(userId, message) }
+        }
+        val wantsEmail = settings?.emailNotifications ?: false
+        if (!wantsEmail) return
         val user = users.findById(userId) ?: return
         val send: suspend () -> Unit = {
             try {
@@ -37,7 +50,24 @@ class Notifier(
                 log.warn("Couldn't email {} about {} ({})", userId, kind.dbValue, e.message)
             }
         }
-        if (scope != null) scope.launch { send() } else send()
+        later(send)
+    }
+
+    private suspend fun later(work: suspend () -> Unit) {
+        if (scope != null) scope.launch { work() } else work()
+    }
+
+    /** To every phone the user is logged in on; tokens Firebase says are gone are forgotten. */
+    private suspend fun sendPush(userId: String, message: PushMessage) {
+        val sender = push ?: return
+        val repository = devices ?: return
+        try {
+            for (token in repository.tokens(userId)) {
+                if (sender.send(token, message) == PushResult.TokenGone) repository.forget(token)
+            }
+        } catch (e: Exception) {
+            log.warn("Couldn't push to {} ({})", userId, e.message)
+        }
     }
 }
 

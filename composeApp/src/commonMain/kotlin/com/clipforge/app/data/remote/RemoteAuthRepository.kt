@@ -21,6 +21,8 @@ class RemoteAuthRepository(
     private val sessions: SessionStore,
     /** Runs work that must not hold up the screen, like telling the server about a logout. */
     private val backgroundScope: CoroutineScope,
+    /** Runs while still logged in, just before logging out (stop push notifications to this phone). */
+    private val beforeLogout: suspend () -> Unit = {},
 ) : AuthRepository {
 
     // Starts with the saved user, if any: the app can open straight to the Dashboard.
@@ -60,6 +62,7 @@ class RemoteAuthRepository(
      */
     override suspend fun logout() {
         val refreshToken = sessions.load()?.refreshToken
+        if (refreshToken != null) beforeLogout()
         forget()
         if (refreshToken != null) {
             backgroundScope.launch { runCatching { api.logout(refreshToken) } }

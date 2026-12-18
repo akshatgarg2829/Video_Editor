@@ -56,20 +56,14 @@ class GooglePlayVerifier(private val packageName: String, serviceAccountFile: Pa
     private val log = LoggerFactory.getLogger(GooglePlayVerifier::class.java)
     private val http = HttpClient.newHttpClient()
     private val json = Json { ignoreUnknownKeys = true }
-    private val account = json.parseToJsonElement(Files.readString(serviceAccountFile)).jsonObject
-    private val clientEmail = account["client_email"]!!.jsonPrimitive.content
-    private val tokenUri = account["token_uri"]?.jsonPrimitive?.content ?: "https://oauth2.googleapis.com/token"
-    private val privateKey: RSAPrivateKey = account["private_key"]!!.jsonPrimitive.content.let { pem ->
-        val der = Base64.getMimeDecoder().decode(pem.replace(Regex("-----[A-Z ]+-----"), ""))
-        KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(der)) as RSAPrivateKey
-    }
+    private val account = ServiceAccount(serviceAccountFile, "https://www.googleapis.com/auth/androidpublisher")
 
     override suspend fun expiry(productId: String, purchaseToken: String): Instant? = withContext(Dispatchers.IO) {
         try {
             val url = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/" +
                 "${enc(packageName)}/purchases/subscriptionsv2/tokens/${enc(purchaseToken)}"
             val response = http.send(
-                HttpRequest.newBuilder(URI(url)).header("Authorization", "Bearer ${accessToken()}").GET().build(),
+                HttpRequest.newBuilder(URI(url)).header("Authorization", "Bearer ${account.accessToken()}").GET().build(),
                 HttpResponse.BodyHandlers.ofString(),
             )
             if (response.statusCode() != 200) {
@@ -81,25 +75,6 @@ class GooglePlayVerifier(private val packageName: String, serviceAccountFile: Pa
             log.warn("Couldn't check a purchase with Google Play: {}", e.message)
             null
         }
-    }
-
-    private fun accessToken(): String {
-        val now = Instant.now()
-        val assertion = JWT.create()
-            .withIssuer(clientEmail)
-            .withAudience(tokenUri)
-            .withClaim("scope", "https://www.googleapis.com/auth/androidpublisher")
-            .withIssuedAt(Date.from(now))
-            .withExpiresAt(Date.from(now.plusSeconds(600)))
-            .sign(Algorithm.RSA256(null, privateKey))
-        val body = "grant_type=${enc("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=$assertion"
-        val response = http.send(
-            HttpRequest.newBuilder(URI(tokenUri)).header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
-            HttpResponse.BodyHandlers.ofString(),
-        )
-        check(response.statusCode() == 200) { "service account sign-in failed (${response.statusCode()})" }
-        return json.parseToJsonElement(response.body()).jsonObject["access_token"]!!.jsonPrimitive.content
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, Charsets.UTF_8)

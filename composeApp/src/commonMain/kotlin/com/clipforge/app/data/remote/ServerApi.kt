@@ -6,6 +6,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.http.encodeURLPathPart
 
 /** The AI edit's summary, re-edits and exports (`/api/v1/projects/{id}/...`) and downloads. All need a login. */
 class EngineApi(
@@ -33,6 +34,23 @@ class EngineApi(
         authorizedCall<DownloadDto>(refresher) { client.get("${ApiConfig.API_PREFIX}/media/$mediaId/download") }
             .let { it.copy(url = absoluteUrl(baseUrl, it.url)) }
 }
+
+/** The phones this user gets push notifications on. */
+class DevicesApi(
+    private val client: HttpClient,
+    private val refresher: TokenRefresher,
+) : com.clipforge.app.data.push.DeviceRegistry {
+    override suspend fun register(token: String, platform: String) {
+        authorizedCall<Unit>(refresher) { client.post("${ApiConfig.API_PREFIX}/me/devices") { setBody(RegisterDeviceRequestDto(token, platform)) } }
+    }
+
+    override suspend fun unregister(token: String) {
+        authorizedCall<Unit>(refresher) { client.delete("${ApiConfig.API_PREFIX}/me/devices/${token.encodeURLPathPart()}") }
+    }
+}
+
+@kotlinx.serialization.Serializable
+data class RegisterDeviceRequestDto(val token: String, val platform: String)
 
 /** Account, notifications, reports and plan usage. */
 class AccountApi(

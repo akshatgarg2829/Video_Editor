@@ -282,6 +282,11 @@ object Strings {
     }
 
     /** The upload notification (Android). */
+    object PushNotification {
+        const val CHANNEL = "Finished edits"
+        const val CHANNEL_DESCRIPTION = "When an AI edit or export is ready, or an edit failed"
+    }
+
     object UploadNotification {
         const val CHANNEL = "Uploads"
         const val CHANNEL_DESCRIPTION = "Progress of videos being uploaded"
