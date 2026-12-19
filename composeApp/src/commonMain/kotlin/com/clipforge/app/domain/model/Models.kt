@@ -226,7 +226,18 @@ data class EditReport(
     val suggestions: List<AiSuggestion>,
     /** "claude" when the Claude planner chose the moments, otherwise "local". */
     val planner: String = "local",
+    /** What kind of footage the AI found it to be: "gaming", "talking", "vlog", "street", "daily". */
+    val videoKind: String? = null,
+    /** The description as the AI understood it ("Remove every part with bike"). */
+    val understood: String? = null,
+    /** What's in the video, most seen first. */
+    val seen: List<SeenThing> = emptyList(),
 )
+
+/** Something seen in the video ("car") and how long it's on screen. */
+data class SeenThing(val label: String, val seconds: Double) {
+    val time: String get() = seconds.toInt().let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" }
+}
 
 // ----------------------------------------------------------------- Notifications
 

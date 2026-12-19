@@ -69,6 +69,8 @@ data class EditRequest(
     val base: EditSummary? = null,
     /** Speech-to-text language from the user's settings ("auto" lets Whisper detect it). */
     val language: String = "auto",
+    /** The description already read into a command (by Claude); null: the built-in reader reads [brief]. */
+    val command: EditCommand? = null,
 )
 
 // =====================================================================================
@@ -200,6 +202,8 @@ data class RenderPlan(
     val overlays: List<TextOverlay> = emptyList(),
     /** Output second the music starts at. */
     val musicStart: Double = 0.0,
+    /** Leave out the video's own sound (only the music, if any, is heard). */
+    val muteSource: Boolean = false,
 ) {
     val outputSeconds: Double get() = clips.sumOf { it.outputLength }
 }
@@ -220,6 +224,10 @@ data class Suggestion(
 @Serializable
 data class Highlight(val atSeconds: Double, val label: String)
 
+/** Something seen in the video ("car") and its total time on screen. */
+@Serializable
+data class SeenLabel(val label: String, val seconds: Double)
+
 /** What the engine did, explained, plus ideas for the next version and publishing text. */
 @Serializable
 data class EditSummary(
@@ -235,6 +243,12 @@ data class EditSummary(
     val planner: String = "local",
     /** The edit as the Editor's timeline shows it (null for edits made before the Editor could change them). */
     val timeline: EditTimeline? = null,
+    /** What kind of footage it is: gaming, talking, vlog, street, daily (null for older edits). */
+    val videoKind: String? = null,
+    /** What the description was understood as, in plain words; null when there was no description. */
+    val understood: String? = null,
+    /** What's in the video and for how long, most seen first. */
+    val seen: List<SeenLabel> = emptyList(),
 ) {
     companion object {
         val Empty = EditSummary()

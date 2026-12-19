@@ -93,7 +93,16 @@ class AiEditEngine(
         )
     }
 
-    private suspend fun plan(analysis: Analysis, request: EditRequest, intent: PromptIntent): EditDecision {
+    private suspend fun plan(analysis: Analysis, original: EditRequest, intent: PromptIntent): EditDecision {
+        // With Claude on, it reads the description (any phrasing); else the built-in word list does.
+        val request = smartPlanner?.takeIf { original.brief.isNotBlank() && original.command == null }?.let { claude ->
+            try {
+                claude.readCommand(original.brief)?.let { original.copy(command = it) }
+            } catch (e: Exception) {
+                log.warn("Claude couldn't read the description, using the built-in reader: {}", e.message)
+                null
+            }
+        } ?: original
         val local = planner.plan(analysis, request, intent)
         return smartPlanner?.let { claude ->
             try {

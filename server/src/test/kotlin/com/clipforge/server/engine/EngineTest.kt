@@ -161,7 +161,9 @@ class EngineTest {
         assertNull(decision.plan.music)
         assertTrue(decision.plan.captions.isEmpty())
         assertEquals(ColorLook.Mono, decision.plan.color)
-        assertTrue(decision.summary.actions.first().startsWith("Followed your prompt"))
+        // First what kind of footage it is, then what the prompt changed.
+        assertTrue(decision.summary.actions.first().startsWith("Video type:"), decision.summary.actions.toString())
+        assertTrue(decision.summary.actions.any { it.startsWith("Followed your prompt") })
     }
 
     @Test

@@ -333,6 +333,18 @@ server log says `Scene detection: on`.
 - [ ] "What the AI did" lists what was seen: `Saw in the video: car (0:13), person (0:10)`.
 - [ ] A video that is dark all the way (night) is not cut for darkness.
 
+### 27. Editing by description (type, commands, what's in the video)
+Needs `VISION_MODEL` for objects (test 26).
+- [ ] A street clip with bikes, description **"remove the parts with a bike"**: every bike moment is gone.
+  "What the AI did" starts with `Video type: street or outdoor recording …`, then `Understood: Remove every part with bike.`
+  and `Removed N parts with bike`.
+- [ ] Your 12 s gaming clip, **"only the part when the shot is fired, remove all the extra part"**: about 2 s around the shot.
+- [ ] **"remove the background audio"**: the result has no original sound. **"remove the background noise"**: sound kept, cleaner.
+- [ ] **"remove the trees"**: a normal edit, and it says trees can't be recognised yet.
+- [ ] A nonsense description: `Didn't understand the description, so this is a normal edit.`
+- [ ] In the Editor, **What's in your video** lists things with times; tap **car** → "Remove every part with car?" →
+  **Remove**: the Processing screen opens, and the new edit has no car parts.
+
 ### 13. Moving around the app (quick check)
 
 - [ ] Opening screens slides them in from the right; Back slides them out.

@@ -63,6 +63,8 @@ data class EditorUiState(
     val showCaptions: Boolean = true,
     /** What the AI did in this edit; null for drafts and sample projects. */
     val report: EditReport? = null,
+    /** The seen thing the user may remove (the confirm dialog is open); null: no dialog. */
+    val confirmRemoveSeen: String? = null,
     /** A new edit with the applied suggestions is being started. */
     val isUpdating: Boolean = false,
     val confirmDelete: Boolean = false,
@@ -102,6 +104,10 @@ sealed interface EditorEvent {
     /** Open the hand editor (timeline, captions, text, music, versions). */
     data object HandEditClicked : EditorEvent
     data object DeleteConfirmed : EditorEvent
+    /** A thing in "What's in your video" was tapped: ask whether to cut every part with it. */
+    data class SeenTapped(val label: String) : EditorEvent
+    data object RemoveSeenConfirmed : EditorEvent
+    data object RemoveSeenDismissed : EditorEvent
     data object DeleteDismissed : EditorEvent
     /** The timeline was tapped at [fraction] (0 = start, 1 = end). */
     data class SeekTo(val fraction: Float) : EditorEvent
@@ -229,6 +235,12 @@ class EditorViewModel(
                 sendEffect(EditorEffect.OpenExport(projectId))
             }
             EditorEvent.UpdateEditClicked -> updateEdit()
+            is EditorEvent.SeenTapped -> setState { copy(confirmRemoveSeen = event.label) }
+            EditorEvent.RemoveSeenDismissed -> setState { copy(confirmRemoveSeen = null) }
+            EditorEvent.RemoveSeenConfirmed -> currentState.confirmRemoveSeen?.let { label ->
+                setState { copy(confirmRemoveSeen = null) }
+                reEdit(mapOf("brief" to Strings.Editor.removeSeenBrief(label)))
+            }
             EditorEvent.DeleteClicked -> setState { copy(confirmDelete = true) }
             EditorEvent.HandEditClicked -> {
                 pause()
@@ -288,8 +300,12 @@ class EditorViewModel(
     }
 
     private fun updateEdit() {
+        reEdit(currentState.pendingChanges)
+    }
+
+    /** Edits again on the server with [changes] (suggestions, or a new description), then shows the progress. */
+    private fun reEdit(changes: Map<String, String>) {
         val jobs = editJobs ?: return
-        val changes = currentState.pendingChanges
         if (changes.isEmpty() || currentState.isUpdating) return
         pause()
         setState { copy(isUpdating = true) }

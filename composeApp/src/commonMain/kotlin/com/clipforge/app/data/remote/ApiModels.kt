@@ -248,7 +248,16 @@ data class EditSummaryDto(
     val highlights: List<HighlightDto> = emptyList(),
     val suggestions: List<SuggestionDto> = emptyList(),
     val planner: String = "local",
+    /** gaming, talking, vlog, street, daily (null for older edits). */
+    val videoKind: String? = null,
+    /** What the description was understood as. */
+    val understood: String? = null,
+    /** What's in the video and for how long. */
+    val seen: List<SeenLabelDto> = emptyList(),
 )
+
+@Serializable
+data class SeenLabelDto(val label: String, val seconds: Double)
 
 @Serializable
 data class ReEditRequestDto(val changes: Map<String, String>)

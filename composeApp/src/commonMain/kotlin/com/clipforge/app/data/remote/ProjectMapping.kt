@@ -51,6 +51,9 @@ fun EditSummaryDto.toDomain() = EditReport(
     },
     suggestions = suggestions.map { AiSuggestion(it.id, it.title, it.detail, it.changes) },
     planner = planner,
+    videoKind = videoKind,
+    understood = understood,
+    seen = seen.map { com.clipforge.app.domain.model.SeenThing(it.label, it.seconds) },
 )
 
 /** "2025-12-16T10:00:00Z" → "10 min ago" (empty if it can't be read). */

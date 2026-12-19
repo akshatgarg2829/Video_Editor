@@ -57,7 +57,7 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
             // "-filter_complex_script" (removed in FFmpeg 9).
             if (features.major >= 7) addAll(listOf("-/filter_complex", "filter.txt")) else addAll(listOf("-filter_complex_script", "filter.txt"))
             addAll(listOf("-map", "[vout]"))
-            if (info.hasAudio || music != null) addAll(listOf("-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"))
+            if ((info.hasAudio && !plan.muteSource) || music != null) addAll(listOf("-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"))
             addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "21"))
             addAll(listOf("-movflags", "+faststart", "-progress", "pipe:1", output.toAbsolutePath().toString()))
         }
@@ -185,7 +185,8 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
             // Work at the source's shape, at most 1080 tall, so zooms and joins are cheap.
             val workH = minOf(info.height, if (plan.height > 1080 || plan.width > 1920) 2160 else 1080).let { it / 2 * 2 }
             val workW = (info.width.toDouble() * workH / info.height).toInt() / 2 * 2
-            val audio = info.hasAudio
+            // "Mute it": the video's own sound is left out entirely (music, if on, is still added).
+            val audio = info.hasAudio && !plan.muteSource
             val inputs = StringBuilder()
             plan.clips.forEachIndexed { i, c ->
                 val a = fmt(c.source.start)

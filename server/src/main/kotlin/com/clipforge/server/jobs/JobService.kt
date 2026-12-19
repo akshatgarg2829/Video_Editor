@@ -145,7 +145,8 @@ class JobService(
             targetSeconds = changes["target"]?.toIntOrNull() ?: last.targetSeconds,
             removeSilences = bool("removeSilences", last.removeSilences),
             captions = bool("captions", last.captions) || changes.containsKey("captionStyle"),
-            brief = last.brief,
+            // A new description ("remove the parts with a car", from tapping "car" in the app).
+            brief = changes["brief"]?.trim()?.take(MAX_BRIEF_LENGTH) ?: last.brief,
             type = changes["type"]?.let { v -> ProjectType.entries.firstOrNull { it.dbValue == v } } ?: last.type,
             removeFillers = bool("removeFillers", o.removeFillers),
             captionStyle = changes["captionStyle"]?.let { CaptionStyle.fromDb(it) } ?: o.captionStyle,

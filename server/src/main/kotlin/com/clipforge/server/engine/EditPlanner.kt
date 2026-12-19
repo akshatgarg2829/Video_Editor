@@ -31,9 +31,13 @@ class EditPlanner {
     fun plan(original: Analysis, request: EditRequest, intent: PromptIntent = PromptReader.read(request.brief)): EditDecision {
         val analysis = trusted(original, request)
         val context = context(analysis, request, intent)
-        val style = EditStyle.of(request.type, request.aspectRatio)
+        val style = context.style
         // 3. Choose what to keep.
-        val kept: List<Segment> = if (context.highlightMode) {
+        val allowed = context.cuts.allowed
+        val kept: List<Segment> = if (allowed != null) {
+            // "Only the parts with…": exactly those parts, wherever they are.
+            allowed
+        } else if (context.highlightMode) {
             pickHighlights(analysis, context.scores, context.units, style, context.target ?: analysis.info.duration.toInt(), intent)
         } else {
             val keep = context.units.filter { !it.dead || !request.removeSilences }.map { it.span }
@@ -68,29 +72,126 @@ class EditPlanner {
     }
 
     /** What the choosing step worked with, so another planner can choose and reuse the rest. */
-    data class Context(val scores: Scores, val units: List<Unit>, val highlightMode: Boolean, val target: Int?)
+    data class Context(
+        val scores: Scores,
+        val units: List<Unit>,
+        val highlightMode: Boolean,
+        val target: Int?,
+        val kind: KindGuess = KindGuess(VideoKind.Daily, 0.0, emptyList()),
+        val skill: Skill = Skill(VideoKind.Daily, emptyMap(), ""),
+        val style: EditStyle = EditStyle.of(ProjectType.YouTube, AspectRatio.Landscape),
+        val command: EditCommand = EditCommand(),
+        val cuts: CommandCuts = CommandCuts(),
+    )
+
+    /** What the footage is, which skill edits it, and the style that comes out of both. */
+    data class Look(val kind: KindGuess, val skill: Skill, val style: EditStyle)
+
+    fun look(analysis: Analysis, request: EditRequest, intent: PromptIntent = PromptReader.read(request.brief)): Look {
+        val kind = VideoKindDetector.guess(analysis, request.type, intent)
+        val skill = Skills.forKind(kind.kind)
+        val base = EditStyle.of(request.type, request.aspectRatio)
+        // The edit type decides the format: Shorts and Gaming are reels, Podcast keeps everything.
+        // A skill picks "best moments or everything" only for a YouTube edit.
+        val withSkill = skill.applyTo(base)
+        val style = if (request.type == ProjectType.YouTube) withSkill else withSkill.copy(highlightReel = base.highlightReel)
+        return Look(kind, skill, style)
+    }
 
     fun context(original: Analysis, request: EditRequest, intent: PromptIntent): Context {
+        val look = look(original, request, intent)
         val analysis = trusted(original, request)
-        val style = EditStyle.of(request.type, request.aspectRatio)
+        val style = look.style
+        val command = request.command ?: CommandReader.read(request.brief)
+        val cuts = commandCuts(analysis, command)
         val scores = score(analysis, intent, style.actionWeight)
         val units = units(analysis, scores, style, intent, request)
         // "Remove the boring parts" (and no length or "best moments") means: keep everything else.
         val justTrim = intent.cutDeadTime && !intent.highlights && intent.targetSeconds == null &&
             request.targetSeconds == null && request.type != ProjectType.Shorts
-        val highlightMode = (style.highlightReel || intent.highlights) && !justTrim
+        val highlightMode = (style.highlightReel || intent.highlights) && !justTrim && cuts.allowed == null
         val duration = analysis.info.duration
         val chosenLength = request.targetSeconds
         val target = when {
             // A length written in the prompt ("make it 3 minutes") is always followed.
             intent.targetSeconds != null -> intent.targetSeconds
+            // "Only the parts with…": as long as those parts are, no default length.
+            cuts.allowed != null -> null
             // A highlight reel as long as the video is no highlight reel: a length picked in the
             // app that would keep most of the footage (10 minutes of a 4-minute match) falls back
             // to the usual reel length, so the best moments really are chosen.
             highlightMode && chosenLength != null && chosenLength >= duration * MAX_REEL_SHARE -> defaultTarget(request.type, duration, true)
             else -> chosenLength ?: defaultTarget(request.type, duration, highlightMode)
         }
-        return Context(scores, units, highlightMode, target)
+        return Context(scores, units, highlightMode, target, look.kind, look.skill, style, command, cuts)
+    }
+
+    /** What the command cuts out ([mustCut]) or keeps ([allowed]), and notes for the summary. */
+    data class CommandCuts(
+        val mustCut: List<Segment> = emptyList(),
+        /** "Keep only": the only parts that may stay. Null when the command doesn't say "only". */
+        val allowed: List<Segment>? = null,
+        /** How many separate parts, and how long, the command matched. */
+        val parts: Int = 0,
+        val seconds: Double = 0.0,
+        val notes: List<String> = emptyList(),
+    )
+
+    /**
+     * Finds every part of the video the command is about (all the pieces with a bike, all the
+     * gunshots, every time a word is said), with a little time around each, merged.
+     */
+    fun commandCuts(analysis: Analysis, command: EditCommand): CommandCuts {
+        if (command.action == CommandAction.None || command.targets.isEmpty()) return CommandCuts()
+        val duration = analysis.info.duration
+        val notes = mutableListOf<String>()
+        val keepOnly = command.action == CommandAction.KeepOnly
+        val found = mutableListOf<Segment>()
+        for (t in command.targets) {
+            val spans: List<Segment> = when (t.kind) {
+                TargetKind.Object -> {
+                    if (analysis.scenes.detector == null) {
+                        notes += "Couldn't look for ${t.said}: object detection is off on the server (VISION_MODEL)."
+                        emptyList()
+                    } else {
+                        analysis.scenes.spansWith(t.labels).map { Segment(it.start, it.endInclusive) }
+                    }
+                }
+                TargetKind.Gunshot -> {
+                    val step = analysis.bursts.step
+                    merge(analysis.bursts.values.mapIndexedNotNull { i, v -> if (v > 0) Segment(i * step, (i + 1) * step) else null }, GUNSHOT_GAP)
+                }
+                TargetKind.Speech -> analysis.words.filter { it.bare in t.labels }.map { Segment(it.start, it.end) }
+            }
+            val before = command.before ?: when {
+                !keepOnly -> REMOVE_MARGIN
+                t.kind == TargetKind.Gunshot -> GUNSHOT_BEFORE
+                t.kind == TargetKind.Speech -> SPEECH_MARGIN
+                else -> OBJECT_MARGIN
+            }
+            val after = command.after ?: when {
+                !keepOnly -> REMOVE_MARGIN
+                t.kind == TargetKind.Gunshot -> GUNSHOT_AFTER
+                t.kind == TargetKind.Speech -> SPEECH_MARGIN
+                else -> OBJECT_MARGIN
+            }
+            if (spans.isEmpty() && !(t.kind == TargetKind.Object && analysis.scenes.detector == null)) {
+                notes += "Didn't find any ${t.said} in the video."
+            }
+            found += spans.map { Segment(max(0.0, it.start - before), min(duration, it.end + after)) }
+        }
+        val parts = merge(found.sortedBy { it.start }, 0.05)
+        if (parts.isEmpty()) {
+            notes += if (keepOnly) "Made a normal edit instead of keeping only those parts." else "Nothing was removed for it."
+            return CommandCuts(notes = notes)
+        }
+        val seconds = parts.sumOf { it.length }
+        if (!keepOnly && seconds >= duration - MIN_LEFT_AFTER_REMOVE) {
+            notes += "It's in practically the whole video: removing it would leave nothing, so it stayed."
+            return CommandCuts(notes = notes)
+        }
+        return if (keepOnly) CommandCuts(allowed = parts, parts = parts.size, seconds = seconds, notes = notes)
+        else CommandCuts(mustCut = parts, parts = parts.size, seconds = seconds, notes = notes)
     }
 
     /**
@@ -100,7 +201,7 @@ class EditPlanner {
      * anything is left there's no commentary at all, so no words (and no captions).
      */
     fun trusted(analysis: Analysis, request: EditRequest): Analysis {
-        val style = EditStyle.of(request.type, request.aspectRatio)
+        val style = look(analysis, request).style
         if (analysis.words.isEmpty() || style.minWordConfidence <= WhisperWordRecognizer.MIN_CONFIDENCE) return analysis
         val sure = analysis.words.filter { it.confidence >= style.minWordConfidence }
         val talking = sure.filterIndexed { i, w ->
@@ -116,7 +217,8 @@ class EditPlanner {
     fun finish(original: Analysis, request: EditRequest, intent: PromptIntent, chosen: List<Segment>, context: Context): EditDecision {
         val analysis = trusted(original, request)
         val info = analysis.info
-        val style = EditStyle.of(request.type, request.aspectRatio)
+        val style = context.style
+        val command = context.command
         val scores = context.scores
         val units = context.units
         val highlightMode = context.highlightMode
@@ -135,8 +237,14 @@ class EditPlanner {
         // Speech-to-text can miss a word right after a pause; the sound itself can't. Never cut into it.
         kept = snapToSound(kept, analysis.silences, info.duration)
         // Bad shots (too dark, blurry, turned sideways) go, unless that would leave too little.
-        val bad = cutBadShots(kept, analysis)
+        val bad = if (context.skill.cutBadShots) cutBadShots(kept, analysis) else BadShotCut(kept)
         kept = bad.kept
+        // The description's command, last, so nothing above brings the cut parts back.
+        if (context.cuts.mustCut.isNotEmpty()) kept = subtract(kept, context.cuts.mustCut)
+        context.cuts.allowed?.let { allowed ->
+            kept = intersect(kept, allowed).ifEmpty { allowed }
+        }
+        if (context.cuts.mustCut.isNotEmpty() || context.cuts.allowed != null) kept = kept.filter { it.length >= MIN_PIECE_AFTER_COMMAND }
         kept = merge(kept, 0.08).filter { it.length >= EditPlan.MIN_SEGMENT_SECONDS }
         if (kept.isEmpty()) kept = listOf(Segment(0.0, info.duration))
         kept = EditPlan.limitCount(kept, EditPlan.MAX_SEGMENTS - 20)
@@ -154,8 +262,9 @@ class EditPlanner {
             else -> style.captionStyle
         }
         val captions = if (captionStyle == CaptionStyle.None) emptyList() else CaptionBuilder.chunks(analysis.words, clips, captionStyle)
-        val musicOn = intent.music ?: request.music
+        val musicOn = intent.music ?: (request.music && !context.skill.musicOff)
         val music = if (musicOn) moodFor(style, intent) else null
+        val mute = command.muteSource && info.hasAudio
         val color = when {
             intent.color != null -> intent.color
             request.colorGrade -> style.color
@@ -168,9 +277,10 @@ class EditPlanner {
             fps = request.fps,
             reframe = EditStyle.reframe(request.type, request.aspectRatio, info.width, info.height),
             color = color,
-            denoise = request.cleanAudio && style.denoise && info.hasAudio,
-            levelLoudness = request.cleanAudio && info.hasAudio,
+            denoise = (request.cleanAudio || command.denoise) && (style.denoise || command.denoise) && info.hasAudio && !mute,
+            levelLoudness = request.cleanAudio && info.hasAudio && (!mute || music != null),
             music = music,
+            muteSource = mute,
             // Gameplay is loud all the time: quieter music that only ducks for the loudest moments.
             musicGain = if (request.type == ProjectType.Gaming) 0.2 else 0.3,
             duckThreshold = if (request.type == ProjectType.Gaming) 0.25 else 0.03,
@@ -178,7 +288,7 @@ class EditPlanner {
             captionStyle = captionStyle,
             thumbnailAt = bestMomentInOutput(clips, scores),
         )
-        val summary = Summarizer.summarize(analysis, request, intent, plan, scores, units, fillersCut, pausesCut, highlightMode, bad)
+        val summary = Summarizer.summarize(analysis, request, intent, plan, scores, units, fillersCut, pausesCut, highlightMode, bad, context)
         return EditDecision(plan, summary.copy(timeline = EditTimeline.fromPlan(plan)))
     }
 
@@ -189,7 +299,7 @@ class EditPlanner {
     fun manual(original: Analysis, request: EditRequest, timeline: EditTimeline): EditDecision {
         val analysis = trusted(original, request)
         val info = analysis.info
-        val style = EditStyle.of(request.type, request.aspectRatio)
+        val style = look(original, request).style
         val clips = timeline.clips.mapNotNull { c ->
             val start = c.start.coerceIn(0.0, info.duration)
             val end = c.end.coerceIn(0.0, info.duration)
@@ -207,7 +317,7 @@ class EditPlanner {
             .map { it.copy(text = it.text.trim().take(120), start = it.start.coerceIn(0.0, outputSeconds), end = it.end.coerceIn(0.0, outputSeconds)) }
             .filter { it.text.isNotEmpty() && it.end > it.start }
         val music = timeline.music.musicMood
-        val scores = score(analysis, PromptReader.read(request.brief), EditStyle.of(request.type, request.aspectRatio).actionWeight)
+        val scores = score(analysis, PromptReader.read(request.brief), style.actionWeight)
         val plan = RenderPlan(
             clips = clips,
             width = width,
@@ -392,7 +502,8 @@ class EditPlanner {
 
     private fun defaultTarget(type: ProjectType, duration: Double, highlights: Boolean): Int? = when {
         type == ProjectType.Shorts -> min(60, max(15, (duration * 0.35).toInt()))
-        highlights -> (duration * 0.3).toInt().coerceIn(min(30, duration.toInt()), 600)
+        // At least 30 s, but never most of a short video (a 12 s clip makes a 6 s reel, not 12 s).
+        highlights -> (duration * 0.3).toInt().coerceIn(min(30, max(1, (duration * 0.5).toInt())), 600)
         else -> null
     }
 
@@ -569,6 +680,16 @@ class EditPlanner {
 
     companion object {
         /** [segments] with every part that falls inside [cuts] removed. */
+        /** The parts of [segments] that are also inside [within]. */
+        fun intersect(segments: List<Segment>, within: List<Segment>): List<Segment> =
+            segments.flatMap { s ->
+                within.mapNotNull { w ->
+                    val a = max(s.start, w.start)
+                    val b = min(s.end, w.end)
+                    if (b - a > 0.01) Segment(a, b) else null
+                }
+            }.sortedBy { it.start }
+
         fun subtract(segments: List<Segment>, cuts: List<Segment>): List<Segment> {
             val result = mutableListOf<Segment>()
             val sortedCuts = cuts.sortedBy { it.start }
@@ -614,6 +735,21 @@ class EditPlanner {
 
         /** A highlight reel keeps at most this share of the footage unless the prompt asks for more. */
         const val MAX_REEL_SHARE = 0.6
+
+        /** Around each part a command removes, a little extra goes too (the bike entering and leaving). */
+        const val REMOVE_MARGIN = 0.3
+        /** "Only the parts with…": a little time kept around each part. */
+        const val OBJECT_MARGIN = 0.3
+        const val SPEECH_MARGIN = 1.0
+        /** "Only the gunshots": half a second before the shot, a bit more after (the hit, the kill sound). */
+        const val GUNSHOT_BEFORE = 0.5
+        const val GUNSHOT_AFTER = 1.2
+        /** Shots this close together are one burst of fire. */
+        const val GUNSHOT_GAP = 0.6
+        /** A removal must leave at least this much video. */
+        const val MIN_LEFT_AFTER_REMOVE = 0.5
+        /** After a command's cuts, scraps shorter than this go. */
+        const val MIN_PIECE_AFTER_COMMAND = 0.3
 
         /** Cutting bad shots must leave at least this share of what was chosen (else they stay). */
         const val MIN_LEFT_AFTER_BAD_SHOTS = 0.3

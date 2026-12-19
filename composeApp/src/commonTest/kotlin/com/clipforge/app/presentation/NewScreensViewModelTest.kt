@@ -68,6 +68,25 @@ class EditorSuggestionsTest {
         assertEquals("1" to first.changes, jobs.reEdits.single())
     }
 
+    @Test fun tappingSomethingSeenAsksThenEditsAgainWithoutIt() = runTest {
+        val jobs = FakeEditJobRepository(repo, backgroundScope)
+        val vm = editor(jobs)
+        assertEquals(listOf("car", "person"), vm.state.value.report!!.seen.map { it.label })
+        vm.onEvent(EditorEvent.SeenTapped("car"))
+        assertEquals("car", vm.state.value.confirmRemoveSeen)
+        vm.onEvent(EditorEvent.RemoveSeenDismissed)
+        assertEquals(null, vm.state.value.confirmRemoveSeen)
+        assertTrue(jobs.reEdits.isEmpty())
+
+        vm.onEvent(EditorEvent.SeenTapped("car"))
+        vm.effects.test {
+            vm.onEvent(EditorEvent.RemoveSeenConfirmed)
+            assertIs<EditorEffect.OpenProcessing>(awaitItem())
+        }
+        assertEquals("1" to mapOf("brief" to "remove the parts with car"), jobs.reEdits.single())
+        assertEquals(null, vm.state.value.confirmRemoveSeen)
+    }
+
     @Test fun nothingToUpdateWithoutAppliedSuggestions() = runTest {
         val jobs = FakeEditJobRepository(repo, backgroundScope)
         val vm = editor(jobs)

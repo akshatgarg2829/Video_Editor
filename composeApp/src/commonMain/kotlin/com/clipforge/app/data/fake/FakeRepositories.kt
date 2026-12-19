@@ -133,6 +133,8 @@ class InMemoryProjectRepository(
             highlights = emptyList(),
             // Each sample suggestion "changes" one option, like the server's do.
             suggestions = SampleData.suggestionsFor(project.type).map { it.copy(changes = it.changes.ifEmpty { mapOf(it.id to "true") }) },
+            videoKind = "street",
+            seen = listOf(com.clipforge.app.domain.model.SeenThing("car", 9.0), com.clipforge.app.domain.model.SeenThing("person", 6.5)),
         )
     }
 

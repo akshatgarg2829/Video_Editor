@@ -229,14 +229,16 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 1. ✅ **Scene detection**: the video is looked at in half-second pieces: objects (people, cars,
    bikes… with YOLOX), brightness, sharpness, sideways. Dark, blurry and sideways shots are cut.
    See server/README.md, "Scene detection".
-2. **Video type**: gaming, vlog, daily routine, street/outdoor, talking/podcast, from what's seen and heard.
-3. **Description → command**: "remove the parts with a bike", "only the gunshots", "mute the
+2. ✅ **Video type**: gaming, vlog, daily routine, street/outdoor, talking/podcast, from what's seen and heard.
+3. ✅ **Description → command**: "remove the parts with a bike", "only the gunshots", "mute the
    sound" become a clear instruction (with Claude when turned on, else an extended word list), and
    "What the AI did" says what was understood.
-4. **Remove/keep planner**: every matching piece in the whole video is cut (or kept), the rest joined;
+4. ✅ **Remove/keep planner**: every matching piece in the whole video is cut (or kept), the rest joined;
    short videos can become a few seconds.
-5. **Skill files per type** (`skills/gaming.md`, `vlog.md`…): rules plus plain instructions for each type.
-6. **In the app**: a "What's in your video" strip and the "understood" line.
+5. ✅ **Skill files per type** (`server/src/main/resources/skills/`): rules plus plain instructions for each type.
+6. ✅ **In the app**: "What's in your video" (tap one to cut every part with it) and the "understood" line.
+7. **Next**: turn sideways parts upright instead of cutting them; a fine-tuned detector for game events (kill feed, ACE) and
+   things COCO lacks (trees, autos); "erase" an object from the picture rather than cut the time.
 
 Other work:
 

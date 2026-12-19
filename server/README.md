@@ -583,8 +583,7 @@ video's own usual level, so a night video isn't "dark" everywhere. If cutting th
 than 30 % of the edit, they stay and "What the AI did" says so. Scraps under a second between two
 cut shots go too. "What the AI did" also lists what was seen: `Saw in the video: car (0:13), person (0:10)`.
 
-This is step 1 of prompt-driven editing: the next steps use these pieces to follow requests like
-"remove the parts with a bike" (see the roadmap in the project README).
+These pieces are what prompt-driven editing works with (next section).
 
 **Limits:** the model sometimes names a wrong kind (tall buildings as a "train"); it knows the 80
 COCO kinds only (no trees, roads or sky yet); sideways needs something it can recognise in the
@@ -599,6 +598,51 @@ detection adds roughly 0.1–0.3 s per picture.
    The log says `Scene detection: on (objects with yolox_s.onnx, …)`. Optional: `VISION_THREADS`
    (CPU threads, default half the cores). Without the model, the dark/blurry checks still run.
 3. Each analysis then logs a line like `Seen: car 12 s, person 9 s; bad shots: 2.8–9.3 s turned sideways`.
+
+## Prompt-driven editing (type, description, skills)
+
+Every AI edit now goes through four steps before the usual planning:
+
+**1. What kind of footage is it?** (`engine/VideoKind.kt`) gameplay, talking/podcast, vlog,
+street/outdoor, or everyday recording, from what's heard and seen: Gaming picked or a game named →
+gameplay; no real-world objects but lots of gunfire → gameplay; talking ≥ 50 % with a steady camera →
+talking; talking ≥ 20 % → vlog; vehicles in ≥ 30 % of the pieces → street; else everyday.
+"What the AI did" starts with `Video type: street or outdoor recording (vehicles in 92% of the video, …)`.
+
+**2. Its skill** (`src/main/resources/skills/<kind>.md`): settings between `---` lines, then plain
+instructions. Settings: `mode` (keep / highlights; used for YouTube edits, Shorts and Gaming stay
+reels), `cut_bad_shots`, `max_pause`, `denoise`, `action_weight`, `pre_roll`, `post_roll`,
+`min_word_confidence`, `music` (calm/chill/energetic/none). The instructions go to the Claude planner
+when it's on. To change them without rebuilding, copy the files into a folder and set `SKILLS_DIR`.
+
+**3. The description as a command** (`engine/EditCommand.kt`): *remove* or *keep only* the parts with
+something, *mute* the video's own sound, *clean noise*. Understood without AI (English and Hinglish):
+
+| Say | Becomes |
+|---|---|
+| "remove the section when the bike comes", "bike wala part hata do" | remove every piece with a motorcycle or bicycle |
+| "only the part when the shot is fired… remove all the extra part" | keep only the gunshots (0.5 s before, 1.2 s after each) |
+| "sirf car wale parts rakho", "show only the part with people" | keep only the pieces with cars / people |
+| "remove the background audio", "mute it", "awaaz hatao" | the video's own sound is left out (music, if on, stays) |
+| "remove the background noise" | noise cleanup on (also for gameplay), sound kept |
+| "1 second before and 2 seconds after" | the time kept around each part |
+
+Names: bike/scooter/scooty → motorcycle, cycle → bicycle, gaadi/taxi → car, lorry/tempo → truck,
+people/aadmi/log → person, kutta → dog, and every COCO name itself. Things it can't see yet (trees,
+roads, autos) are named in "What the AI did". With `ANTHROPIC_API_KEY`, Claude reads the description
+instead (any phrasing; only the text is sent), into the same command. "What the AI did" says
+`Understood: Remove every part with bike.`, or `Didn't understand the description, so this is a normal
+edit.` with examples.
+
+**4. Cutting / keeping** (`EditPlanner.commandCuts`): every matching piece in the whole video, with a
+little margin, merged. *Remove* cuts them from the edit last (nothing brings them back); *keep only*
+uses exactly those parts and no default length. If nothing matches, or the thing is in practically
+the whole video, the edit is normal and says why. Short videos: a reel's default length is now at
+most half the video (a 12 s gaming clip gives about 6 s; "only the gunshots" about 2 s).
+
+The app's Editor shows the video type and the understood line in "What the AI did", and a **What's
+in your video** list (car 0:13, person 0:10…). Tapping one asks, then edits again with the description
+"remove the parts with car" (`POST /projects/{id}/reedit` with `{"changes": {"brief": "…"}}`).
 
 ## Captions (speech-to-text)
 
@@ -765,6 +809,7 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | `WHISPER_THREADS` | `4` | CPU threads Whisper may use |
 | `VISION_MODEL` | none | Object detection model (yolox_s.onnx): objects and sideways shots in each piece of the video |
 | `VISION_THREADS` | half the CPU cores | Threads for object detection |
+| `SKILLS_DIR` | none (built-in skills) | Folder with your own `gaming.md`, `vlog.md`, `street.md`, `talking.md`, `daily.md` |
 | `WHISPER_VAD_MODEL` | none | Voice-detection model (ggml-silero-….bin): Whisper only hears the parts with a voice |
 | `ANTHROPIC_API_KEY` | none | Turns on the Claude planner (text only is sent to Anthropic; costs per edit) |
 | `EDIT_PLANNER` / `CLAUDE_MODEL` | Claude when a key is set / `claude-opus-5-5` | `local` turns Claude off; the model Claude plans with |

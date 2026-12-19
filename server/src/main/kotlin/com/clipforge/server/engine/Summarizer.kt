@@ -21,10 +21,37 @@ object Summarizer {
         pausesCut: Int,
         highlightMode: Boolean,
         badShots: EditPlanner.BadShotCut = EditPlanner.BadShotCut(emptyList()),
+        context: EditPlanner.Context? = null,
     ): EditSummary {
         val source = analysis.info.duration
         val output = plan.outputSeconds
         val actions = mutableListOf<String>()
+        // What the footage is, and what the description was understood as.
+        var understood: String? = null
+        if (context != null) {
+            val kind = context.kind
+            if (kind.confidence > 0) actions += "Video type: ${kind.kind.label} (${kind.reasons.joinToString(", ")})."
+            val command = context.command
+            if (!command.isEmpty) {
+                understood = command.describe().joinToString(", ").replaceFirstChar { it.uppercase() }
+                actions += "Understood${if (command.readBy == "claude") " (AI)" else ""}: $understood."
+            }
+            val cuts = context.cuts
+            if (cuts.parts > 0) {
+                val what = command.targets.joinToString(" or ") { t -> if (t.kind == TargetKind.Gunshot) "gunshots" else t.said.ifBlank { t.labels.joinToString("/") } }
+                val n = cuts.parts
+                actions += if (cuts.allowed != null) "Kept only the $n ${if (n == 1) "part" else "parts"} with $what (${clock(cuts.seconds)}), from anywhere in the video."
+                else "Removed $n ${if (n == 1) "part" else "parts"} with $what (${clock(cuts.seconds)}), from anywhere in the video."
+            }
+            actions += cuts.notes
+            command.unknownThings.forEach { actions += "Can't recognise \"$it\" in videos yet, so that part of the request was skipped." }
+            if (command.muteSource && plan.muteSource) actions += "Muted the video's own sound."
+            if (request.brief.isNotBlank() && command.isEmpty && intent.describe().isEmpty() && command.unknownThings.isEmpty()) {
+                understood = "Didn't understand the description"
+                actions += "Didn't understand the description, so this is a normal edit. Try: \"remove the parts with a bike\", " +
+                    "\"only the gunshots\", \"mute the sound\" or \"30 seconds of the best moments\"."
+            }
+        }
         if (intent.describe().isNotEmpty()) actions += "Followed your prompt: " + intent.describe().joinToString(", ") + "."
         if (highlightMode) {
             actions += "Picked the ${plan.clips.map { it.source }.let { EditPlanner.merge(it, 1.5).size }} best moments from ${clock(source)} of footage."
@@ -65,6 +92,9 @@ object Summarizer {
             description = description,
             tags = tags,
             actions = actions,
+            videoKind = context?.kind?.takeIf { it.confidence > 0 }?.kind?.id,
+            understood = understood,
+            seen = analysis.scenes.labelSeconds().filter { it.second >= 1.0 }.take(10).map { SeenLabel(it.first, (it.second * 10).roundToInt() / 10.0) },
             highlights = highlights,
             suggestions = suggestions(analysis, request, plan, output, highlightMode),
             sourceSeconds = source,

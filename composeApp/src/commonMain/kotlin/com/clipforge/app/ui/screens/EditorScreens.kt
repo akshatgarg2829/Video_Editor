@@ -184,6 +184,15 @@ fun EditorRoute(viewModel: EditorViewModel, onBack: () -> Unit, onExport: (Strin
             onDismiss = { viewModel.onEvent(EditorEvent.DeleteDismissed) },
         )
     }
+    state.confirmRemoveSeen?.let { label ->
+        ConfirmDialog(
+            title = Strings.Editor.removeSeenTitle(label),
+            body = Strings.Editor.removeSeenBody(label),
+            confirmLabel = Strings.Editor.REMOVE_SEEN,
+            onConfirm = { viewModel.onEvent(EditorEvent.RemoveSeenConfirmed) },
+            onDismiss = { viewModel.onEvent(EditorEvent.RemoveSeenDismissed) },
+        )
+    }
     EditorScreen(state, viewModel::onEvent, onBack)
 }
 
@@ -408,7 +417,10 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                 modifier = Modifier.fillMaxWidth(),
                 leading = { Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = CfColors.TextPrimary, modifier = Modifier.size(18.dp)) },
             )
-            state.report?.let { WhatTheAiDid(it) }
+            state.report?.let { report ->
+                WhatTheAiDid(report)
+                if (report.seen.isNotEmpty()) WhatsInYourVideo(report.seen, enabled = !state.isUpdating) { onEvent(EditorEvent.SeenTapped(it)) }
+            }
             state.suggestions.forEach { item ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
@@ -493,7 +505,9 @@ private fun WhatTheAiDid(report: com.clipforge.app.domain.model.EditReport) {
             Column(Modifier.weight(1f)) {
                 Text(Strings.Editor.WHAT_AI_DID, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = CfColors.TextPrimary)
                 Text(
-                    report.actions.firstOrNull { it.startsWith("Cut") || it.startsWith("Picked") } ?: report.actions.firstOrNull().orEmpty(),
+                    report.understood?.let { Strings.Editor.understood(it) }
+                        ?: report.actions.firstOrNull { it.startsWith("Cut") || it.startsWith("Picked") }
+                        ?: report.actions.firstOrNull().orEmpty(),
                     style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary, maxLines = if (open) 3 else 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -502,8 +516,44 @@ private fun WhatTheAiDid(report: com.clipforge.app.domain.model.EditReport) {
         AnimatedVisibility(open) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (report.planner == "claude") Text(Strings.Editor.PLANNED_BY_CLAUDE, style = MaterialTheme.typography.labelSmall, color = CfColors.PrimaryText)
+                report.videoKind?.let { Text(Strings.Editor.videoKind(it), style = MaterialTheme.typography.labelSmall, color = CfColors.PrimaryText) }
                 report.actions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary) }
                 report.highlights.forEach { Text("★ $it", style = MaterialTheme.typography.bodySmall, color = CfColors.Lime) }
+            }
+        }
+    }
+}
+
+/**
+ * "What's in your video": the things the AI saw, with their time on screen. Tapping one asks
+ * whether to edit again without every part that has it.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun WhatsInYourVideo(seen: List<com.clipforge.app.domain.model.SeenThing>, enabled: Boolean, onTap: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
+            .border(1.dp, CfColors.Border, RoundedCornerShape(16.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(Strings.Editor.WHATS_IN_VIDEO, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = CfColors.TextPrimary)
+        Text(Strings.Editor.TAP_TO_REMOVE, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            seen.forEach { thing ->
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(CfColors.Elevated)
+                        .border(1.dp, CfColors.Border, RoundedCornerShape(50))
+                        .then(if (enabled) Modifier.pressable(RoundedCornerShape(50)) { onTap(thing.label) } else Modifier)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(thing.label, style = MaterialTheme.typography.labelMedium, color = CfColors.TextPrimary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(thing.time, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+                }
             }
         }
     }

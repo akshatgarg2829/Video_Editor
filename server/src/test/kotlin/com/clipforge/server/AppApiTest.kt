@@ -201,6 +201,18 @@ class AppApiTest {
     }
 
     @Test
+    fun `a re-edit can carry a new description (tapping a seen object in the app)`() = apiTest { client ->
+        val token = client.signUp("rebrief@test.dev")
+        val (projectId, _) = client.editedProject(token)
+        val response = client.post("/api/v1/projects/$projectId/reedit") {
+            bearerAuth(token); contentType(ContentType.Application.Json); setBody(ReEditRequest(mapOf("brief" to "remove the parts with a car")))
+        }
+        assertEquals(HttpStatusCode.Created, response.status)
+        client.waitFor(token, response.body<JobDto>().id)
+        assertEquals("remove the parts with a car", fakeEngine.requests.last().brief)
+    }
+
+    @Test
     fun `an export renders the edit again in another size and can be downloaded`() = apiTest { client ->
         val token = client.signUp("export@test.dev")
         val (projectId, edit) = client.editedProject(token)
