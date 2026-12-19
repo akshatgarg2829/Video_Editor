@@ -63,8 +63,32 @@ class VisionTest {
         val bike = found.filter { it.label == "motorcycle" }.maxBy { it.confidence }
         assertEquals((8 + 4) / 64.0, (bike.x1 + bike.x2) / 2, 1e-6) // centre of cell (1,1) at stride 8
         // Two near-identical boxes for the same thing become one.
-        val twins = listOf(Detection("car", 0.9, 0.1, 0.1, 0.5, 0.5), Detection("car", 0.7, 0.12, 0.1, 0.52, 0.5), Detection("person", 0.8, 0.1, 0.1, 0.5, 0.5))
+        val twins = listOf(Detection("car", 0.9, 0.1, 0.1, 0.5, 0.5), Detection("car", 0.7, 0.12, 0.1, 0.52, 0.5), Detection("person", 0.8, 0.6, 0.1, 0.8, 0.5))
         assertEquals(listOf("car" to 0.9, "person" to 0.8), YoloxDetector.nonMaxSuppression(twins, 0.45).map { it.label to it.confidence })
+    }
+
+    @Test
+    fun `one thing gets one name even when the model wavers between two`() {
+        val suv = listOf(
+            Detection("car", 0.79, 0.50, 0.20, 0.60, 0.40),
+            Detection("truck", 0.44, 0.505, 0.20, 0.60, 0.41), // the same SUV, less sure
+            Detection("person", 0.6, 0.52, 0.22, 0.56, 0.35),   // someone in front of it: a different thing
+        )
+        assertEquals(listOf("car", "person"), YoloxDetector.nonMaxSuppression(suv, 0.45).map { it.label })
+    }
+
+    @Test
+    fun `a kind seen for a single moment only is dropped as a mistake`() {
+        val frames = (0 until 6).map { i ->
+            val things = mutableListOf(Detection("car", 0.8, 0.0, 0.0, 0.1, 0.1))
+            if (i == 2) things += Detection("knife", 0.5, 0.2, 0.2, 0.3, 0.3)
+            if (i == 4 || i == 5) things += Detection("motorcycle", 0.7, 0.5, 0.5, 0.6, 0.6)
+            i * 0.5 to SceneAnalyzer.FrameLook(things, 0.5, 100.0, false)
+        }
+        val chunks = SceneAnalyzer(detector = null).toChunks(frames, 2.0, 3.0)
+        assertTrue(chunks.none { it.has("knife") })
+        assertEquals(listOf(false, false, false, false, true, true), chunks.map { it.has("motorcycle") })
+        assertTrue(chunks.all { it.has("car") })
     }
 
     @Test

@@ -99,12 +99,17 @@ class SceneAnalyzer(
         }
         // Fill single gaps inside a sideways stretch.
         val filled = sideways.indices.map { i -> sideways[i] || (i in 1 until sideways.size - 1 && sideways[i - 1] && sideways[i + 1]) }
+        // A kind seen in a single half second only, with nothing like it just before or after, is
+        // usually a mistake (a "knife" for a moment); it has to show up in two pieces in a row.
+        val labels = frames.map { (_, look) -> look.objects.map { it.label }.toSet() }
+        fun steady(i: Int, label: String) = labels.size == 1 ||
+            (i > 0 && label in labels[i - 1]) || (i < labels.size - 1 && label in labels[i + 1])
         return frames.mapIndexed { i, (time, look) ->
             SceneChunk(
                 start = max(0.0, time - half),
                 // The last piece runs to the end of the video, so every second is covered.
                 end = if (i == frames.size - 1) max(duration, time) else minOf(duration, time + half),
-                objects = look.objects.groupBy { it.label }.map { (label, all) ->
+                objects = look.objects.filter { steady(i, it.label) }.groupBy { it.label }.map { (label, all) ->
                     SeenObject(label, (all.maxOf { it.confidence } * 100).roundToInt() / 100.0, all.size)
                 }.sortedByDescending { it.confidence },
                 brightness = (look.brightness * 1000).roundToInt() / 1000.0,

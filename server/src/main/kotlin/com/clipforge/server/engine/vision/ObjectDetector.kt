@@ -124,14 +124,25 @@ class YoloxDetector(
             return nonMaxSuppression(candidates, 0.45)
         }
 
-        /** Of boxes of the same kind that overlap a lot, keep the most confident. */
-        fun nonMaxSuppression(boxes: List<Detection>, maxOverlap: Double): List<Detection> {
+        /**
+         * Of boxes of the same kind that overlap a lot, keep the most confident. And one thing
+         * gets one name: when the model can't decide between two kinds for the same box (a big
+         * SUV as both "car" and "truck"), boxes almost on top of each other keep the surer name.
+         */
+        fun nonMaxSuppression(boxes: List<Detection>, maxOverlap: Double, sameThingOverlap: Double = SAME_THING_OVERLAP): List<Detection> {
             val kept = mutableListOf<Detection>()
             for (b in boxes.sortedByDescending { it.confidence }) {
-                if (kept.none { it.label == b.label && iou(it, b) > maxOverlap }) kept += b
+                val duplicate = kept.any { k ->
+                    val overlap = iou(k, b)
+                    (k.label == b.label && overlap > maxOverlap) || overlap > sameThingOverlap
+                }
+                if (!duplicate) kept += b
             }
             return kept
         }
+
+        /** Boxes of different kinds overlapping this much are the same thing seen two ways. */
+        const val SAME_THING_OVERLAP = 0.7
 
         fun iou(a: Detection, b: Detection): Double {
             val w = max(0.0, min(a.x2, b.x2) - max(a.x1, b.x1))
