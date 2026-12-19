@@ -130,6 +130,8 @@ data class Analysis(
      * sound just before them (gunshots, explosions, a kill sound). Busy stretches are fights.
      */
     val bursts: Timeline = Timeline.Empty,
+    /** What the camera saw, piece by piece: objects, brightness, sharpness, sideways. */
+    val scenes: com.clipforge.server.engine.vision.SceneTimeline = com.clipforge.server.engine.vision.SceneTimeline.Empty,
 )
 
 // =====================================================================================

@@ -41,7 +41,9 @@ class AiEditEngine(
         val language = intent.language ?: request.language.takeIf { it != "auto" }
         val analysis = cached ?: analyzer.analyze(input, workDir, language, request.removeFillers) { part, fraction ->
             when (part) {
-                ProcessingPart.Signals -> onProgress(ProcessingStep.Analysing, fraction)
+                // Sound and motion first, then the pictures: half of "Analysing" each.
+                ProcessingPart.Signals -> onProgress(ProcessingStep.Analysing, fraction * 0.5)
+                ProcessingPart.Pictures -> onProgress(ProcessingStep.Analysing, 0.5 + fraction * 0.5)
                 ProcessingPart.Speech -> onProgress(ProcessingStep.Transcribing, fraction)
             }
         }
@@ -50,6 +52,14 @@ class AiEditEngine(
             "Analysed {} s: {} words ({}), {} silences, {} scene cuts",
             analysis.info.duration.toInt(), analysis.words.size, analysis.language, analysis.silences.size, analysis.sceneCuts.size,
         )
+        if (!analysis.scenes.isEmpty) {
+            log.info(
+                "Seen: {}; bad shots: {}",
+                analysis.scenes.labelSeconds().take(8).joinToString { "${it.first} ${it.second.toInt()} s" }.ifEmpty { "nothing recognised" },
+                com.clipforge.server.engine.vision.ShotQuality.badShots(analysis.scenes)
+                    .joinToString { "%.1f–%.1f s %s".format(it.start, it.end, it.problem.words) }.ifEmpty { "none" },
+            )
+        }
 
         onProgress(ProcessingStep.Planning, 0.0)
         val decision = if (request.manual != null) {

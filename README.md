@@ -225,10 +225,24 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 
 ## Next steps
 
+**Prompt-driven editing** (understand the video, then follow the description):
+1. ✅ **Scene detection**: the video is looked at in half-second pieces: objects (people, cars,
+   bikes… with YOLOX), brightness, sharpness, sideways. Dark, blurry and sideways shots are cut.
+   See server/README.md, "Scene detection".
+2. **Video type**: gaming, vlog, daily routine, street/outdoor, talking/podcast, from what's seen and heard.
+3. **Description → command**: "remove the parts with a bike", "only the gunshots", "mute the
+   sound" become a clear instruction (with Claude when turned on, else an extended word list), and
+   "What the AI did" says what was understood.
+4. **Remove/keep planner**: every matching piece in the whole video is cut (or kept), the rest joined;
+   short videos can become a few seconds.
+5. **Skill files per type** (`skills/gaming.md`, `vlog.md`…): rules plus plain instructions for each type.
+6. **In the app**: a "What's in your video" strip and the "understood" line.
+
+Other work:
+
 1. **Upload, part 2:** resume after a lost connection (instead of starting over).
 2. **AI, part 2:** face tracking for reframing, a trained highlight model per game (kill feed, round results), B-roll.
 3. **Publishing, part 2:** post straight to YouTube with the YouTube Data API (needs a Google Cloud project and OAuth).
 4. **Live preview in the hand editor:** today changes show after Render (the player plays the last rendered version).
-5. **Push notifications** (Firebase Cloud Messaging) when the app is closed; today it's the in-app list and email.
 6. **iPhone:** the Xcode project, picker (PHPicker), player (AVPlayer), saving to Photos (needs a Mac).
 7. **Launch:** put the server online (a cloud machine with FFmpeg and Whisper, managed PostgreSQL, HTTPS), signing key, store listing.

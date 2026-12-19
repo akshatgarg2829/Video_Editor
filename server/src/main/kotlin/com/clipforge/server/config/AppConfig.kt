@@ -82,6 +82,8 @@ data class AppConfig(
                     captionLanguage = env["CAPTION_LANGUAGE"] ?: "auto",
                     whisperThreads = env["WHISPER_THREADS"]?.toIntOrNull() ?: 4,
                     whisperVadModel = env["WHISPER_VAD_MODEL"]?.takeIf { it.isNotBlank() },
+                    visionModel = env["VISION_MODEL"]?.takeIf { it.isNotBlank() },
+                    visionThreads = env["VISION_THREADS"]?.toIntOrNull(),
                     // Claude plans edits only when an API key is set, unless EDIT_PLANNER=local.
                     claudeModel = if (!env["ANTHROPIC_API_KEY"].isNullOrBlank() && env["EDIT_PLANNER"] != "local") {
                         env["CLAUDE_MODEL"]?.takeIf { it.isNotBlank() } ?: com.clipforge.server.engine.ClaudePlanner.DEFAULT_MODEL
@@ -176,6 +178,10 @@ data class JobConfig(
     val ffprobePath: String = "ffprobe",
     /** Temporary files while a job runs. */
     val workDir: String = defaultWorkDir(),
+    /** Object detection model (yolox_s.onnx) for seeing what's in each piece of video; null = only picture checks. */
+    val visionModel: String? = null,
+    /** CPU threads for object detection; null = half the cores. */
+    val visionThreads: Int? = null,
     /** The whisper.cpp program that makes captions (see server/README.md, "Captions"). */
     val whisperPath: String = "whisper-cli",
     /** The Whisper model file, e.g. C:\\whisper\\ggml-base.bin. Null: captions are off. */

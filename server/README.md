@@ -561,6 +561,45 @@ moment. With `STORAGE=s3` the link is a presigned S3 `GET` and the video never p
 
 Try it: paste the `url` (with `http://localhost:8080` in front) into VLC → *Media → Open Network Stream*.
 
+## Scene detection (what's in each piece of the video)
+
+While it measures sound and motion, the analysis also saves small pictures of the video (2 a
+second, 640 px; 1 a second over 3 minutes, 1 every 2 s over 15 minutes) from the **same decode**,
+and looks at each one (`engine/vision/`):
+
+| Check | How | Needs |
+|---|---|---|
+| **Brightness** and **sharpness** | measured in Kotlin: average brightness, and how much fine detail there is (the "variance of the Laplacian") | nothing |
+| **Objects**: people, cars, motorcycles, bicycles, buses, trucks, dogs… (the 80 COCO kinds) | the **YOLOX-S** model (Megvii, Apache 2.0) run on the CPU with ONNX Runtime | `VISION_MODEL` |
+| **Sideways** (the phone was turned while recording) | when hardly anything is found the right way up, the frame is also tried turned both ways; if things are clearly found turned, for 1.5 s or more, that stretch is sideways | `VISION_MODEL` |
+
+The result is a list of half-second pieces (`SceneTimeline`): what's in each, how bright, how sharp,
+sideways or not. It's saved with the analysis, so re-edits don't look again.
+
+**Bad shots are cut** from every AI edit: stretches of at least a second that are **too dark**
+(darker than 0.07, or much darker than the rest of the video: pointing at a desk or a curtain),
+**blurry** (far less detail than the rest: a whip pan) or **sideways**. Each is judged against the
+video's own usual level, so a night video isn't "dark" everywhere. If cutting them would leave less
+than 30 % of the edit, they stay and "What the AI did" says so. Scraps under a second between two
+cut shots go too. "What the AI did" also lists what was seen: `Saw in the video: car (0:13), person (0:10)`.
+
+This is step 1 of prompt-driven editing: the next steps use these pieces to follow requests like
+"remove the parts with a bike" (see the roadmap in the project README).
+
+**Limits:** the model sometimes names a wrong kind (tall buildings as a "train"); it knows the 80
+COCO kinds only (no trees, roads or sky yet); sideways needs something it can recognise in the
+picture. On a CPU, decoding 4K 60 fps phone video takes about as long as the video itself, and the
+detection adds roughly 0.1–0.3 s per picture.
+
+### Set up object detection (once)
+1. Download **yolox_s.onnx** (36 MB) from the YOLOX releases on GitHub:
+   https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx
+   and save it as, for example, `C:\clipforge-models\yolox_s.onnx`.
+2. Add `VISION_MODEL=C:\clipforge-models\yolox_s.onnx` to the server's environment variables.
+   The log says `Scene detection: on (objects with yolox_s.onnx, …)`. Optional: `VISION_THREADS`
+   (CPU threads, default half the cores). Without the model, the dark/blurry checks still run.
+3. Each analysis then logs a line like `Seen: car 12 s, person 9 s; bad shots: 2.8–9.3 s turned sideways`.
+
 ## Captions (speech-to-text)
 
 Speech-to-text runs on the **footage**, in the `transcribing` stage, word by word (`whisper-cli -ml 1
@@ -724,6 +763,8 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | `WHISPER_PATH` | `whisper-cli` (found on Path) | The whisper.cpp program |
 | `CAPTION_LANGUAGE` | `auto` | The spoken language (`en`, `hi`, …), or `auto` to detect it |
 | `WHISPER_THREADS` | `4` | CPU threads Whisper may use |
+| `VISION_MODEL` | none | Object detection model (yolox_s.onnx): objects and sideways shots in each piece of the video |
+| `VISION_THREADS` | half the CPU cores | Threads for object detection |
 | `WHISPER_VAD_MODEL` | none | Voice-detection model (ggml-silero-….bin): Whisper only hears the parts with a voice |
 | `ANTHROPIC_API_KEY` | none | Turns on the Claude planner (text only is sent to Anthropic; costs per edit) |
 | `EDIT_PLANNER` / `CLAUDE_MODEL` | Claude when a key is set / `claude-opus-5-5` | `local` turns Claude off; the model Claude plans with |

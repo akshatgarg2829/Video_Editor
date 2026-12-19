@@ -156,8 +156,26 @@ fun Application.module(
     // The optional Claude planner: only with an Anthropic API key (then transcripts are sent to Anthropic).
     val claude = config.jobs.claudeModel?.let { ClaudePlanner(it) }
     log.info(if (claude != null) "Edit planner: Claude (${config.jobs.claudeModel}) with the built-in planner as fallback" else "Edit planner: built-in")
+    // Scene detection: what's in each half second (people, cars, bikes…) and dark, blurry or
+    // sideways shots. The picture checks always run; objects need the model file (VISION_MODEL).
+    val detector = config.jobs.visionModel?.let { model ->
+        try {
+            com.clipforge.server.engine.vision.YoloxDetector(
+                Path.of(model), config.jobs.visionThreads ?: maxOf(1, Runtime.getRuntime().availableProcessors() / 2),
+            ).also { log.info("Scene detection: on (objects with {}, plus dark/blurry/sideways checks)", Path.of(model).fileName) }
+        } catch (e: Exception) {
+            log.error("Scene detection: objects off (couldn't load VISION_MODEL: {})", e.message)
+            null
+        }
+    }
+    if (detector == null && config.jobs.visionModel == null) {
+        log.info("Scene detection: dark/blurry checks only (set VISION_MODEL to also find objects and sideways shots)")
+    }
+    val scenes = com.clipforge.server.engine.vision.SceneAnalyzer(
+        config.jobs.ffmpegPath, detector, config.jobs.visionModel?.let { Path.of(it).fileName.toString().substringBeforeLast('.') },
+    )
     val engine = videoProcessor ?: AiEditEngine(
-        MediaAnalyzer(config.jobs.ffmpegPath, config.jobs.ffprobePath, speech),
+        MediaAnalyzer(config.jobs.ffmpegPath, config.jobs.ffprobePath, speech, scenes),
         FfmpegRenderer(config.jobs.ffmpegPath),
         smartPlanner = claude,
     )

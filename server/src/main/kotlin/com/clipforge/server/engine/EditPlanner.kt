@@ -42,6 +42,31 @@ class EditPlanner {
         return finish(analysis, request, intent, kept, context)
     }
 
+    /** What happened to the bad shots: what's left, and how many seconds of each problem went. */
+    data class BadShotCut(
+        val kept: List<Segment>,
+        val removed: Map<com.clipforge.server.engine.vision.ShotProblem, Double> = emptyMap(),
+        /** There were bad shots, but cutting them would have left too little, so they stayed. */
+        val keptAnyway: Double = 0.0,
+    )
+
+    fun cutBadShots(kept: List<Segment>, analysis: Analysis): BadShotCut {
+        val bad = com.clipforge.server.engine.vision.ShotQuality.badShots(analysis.scenes)
+        if (bad.isEmpty() || kept.isEmpty()) return BadShotCut(kept)
+        val overlaps = bad.associateWith { b -> kept.sumOf { s -> max(0.0, min(s.end, b.end) - max(s.start, b.start)) } }
+            .filterValues { it > 0.05 }
+        if (overlaps.isEmpty()) return BadShotCut(kept)
+        val cuts = overlaps.keys.map { Segment(it.start, it.end) }
+        // Scraps left between two bad shots (half a second of desk between two dark bits) go too.
+        val left = subtract(kept, cuts).filterNot { piece ->
+            piece.length < MIN_PIECE_NEXT_TO_BAD_SHOT && cuts.any { abs(it.end - piece.start) < 0.05 || abs(it.start - piece.end) < 0.05 }
+        }
+        val before = kept.sumOf { it.length }
+        if (left.sumOf { it.length } < before * MIN_LEFT_AFTER_BAD_SHOTS) return BadShotCut(kept, keptAnyway = overlaps.values.sum())
+        val removed = overlaps.entries.groupBy({ it.key.problem }, { it.value }).mapValues { it.value.sum() }
+        return BadShotCut(left, removed)
+    }
+
     /** What the choosing step worked with, so another planner can choose and reuse the rest. */
     data class Context(val scores: Scores, val units: List<Unit>, val highlightMode: Boolean, val target: Int?)
 
@@ -109,6 +134,9 @@ class EditPlanner {
         }
         // Speech-to-text can miss a word right after a pause; the sound itself can't. Never cut into it.
         kept = snapToSound(kept, analysis.silences, info.duration)
+        // Bad shots (too dark, blurry, turned sideways) go, unless that would leave too little.
+        val bad = cutBadShots(kept, analysis)
+        kept = bad.kept
         kept = merge(kept, 0.08).filter { it.length >= EditPlan.MIN_SEGMENT_SECONDS }
         if (kept.isEmpty()) kept = listOf(Segment(0.0, info.duration))
         kept = EditPlan.limitCount(kept, EditPlan.MAX_SEGMENTS - 20)
@@ -150,7 +178,7 @@ class EditPlanner {
             captionStyle = captionStyle,
             thumbnailAt = bestMomentInOutput(clips, scores),
         )
-        val summary = Summarizer.summarize(analysis, request, intent, plan, scores, units, fillersCut, pausesCut, highlightMode)
+        val summary = Summarizer.summarize(analysis, request, intent, plan, scores, units, fillersCut, pausesCut, highlightMode, bad)
         return EditDecision(plan, summary.copy(timeline = EditTimeline.fromPlan(plan)))
     }
 
@@ -586,6 +614,12 @@ class EditPlanner {
 
         /** A highlight reel keeps at most this share of the footage unless the prompt asks for more. */
         const val MAX_REEL_SHARE = 0.6
+
+        /** Cutting bad shots must leave at least this share of what was chosen (else they stay). */
+        const val MIN_LEFT_AFTER_BAD_SHOTS = 0.3
+
+        /** A piece shorter than this, right next to a cut bad shot, is a scrap: it goes too. */
+        const val MIN_PIECE_NEXT_TO_BAD_SHOT = 1.0
 
         /** In gameplay a moment counts as a highlight when it's this far from typical towards the best. */
         const val STRONG_MOMENT_SHARE = 0.4

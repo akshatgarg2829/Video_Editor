@@ -46,6 +46,7 @@ dependencies {
     implementation(libs.logback.classic)
     implementation(libs.angus.mail)                        // sends "forgot password" emails (SMTP_HOST)
     implementation(libs.anthropic.java)                    // optional Claude edit planner (ANTHROPIC_API_KEY)
+    implementation(libs.onnxruntime)                       // object detection in video frames (VISION_MODEL)
 
     // File storage for uploaded videos (S3, MinIO, Cloudflare R2...). Only the small built-in
     // HTTP client is used: the SDK's Netty and Apache clients are left out.

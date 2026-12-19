@@ -1,0 +1,144 @@
+package com.clipforge.server.engine.vision
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import java.nio.FloatBuffer
+import java.nio.file.Path
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+
+/** A thing found in a frame: its name, how sure the model is (0–1), and where (0–1 of the frame). */
+data class Detection(val label: String, val confidence: Double, val x1: Double, val y1: Double, val x2: Double, val y2: Double)
+
+fun interface ObjectDetector {
+    fun detect(frame: Frame): List<Detection>
+}
+
+/**
+ * Finds everyday objects (people, cars, motorbikes, bicycles, buses, dogs… the 80 COCO kinds) with
+ * a YOLOX model (Megvii, Apache 2.0), run on the CPU with ONNX Runtime. The model file is
+ * VISION_MODEL, e.g. yolox_s.onnx from the YOLOX releases on GitHub (see server/README.md).
+ *
+ * How it works: the frame is shrunk to fit a 640×640 square (the rest is grey), the network
+ * scores 8,400 boxes at three sizes, and the overlapping boxes for the same thing are merged.
+ */
+class YoloxDetector(
+    modelFile: Path,
+    threads: Int = maxOf(1, Runtime.getRuntime().availableProcessors() / 2),
+    private val minConfidence: Double = 0.35,
+) : ObjectDetector, AutoCloseable {
+    private val env = OrtEnvironment.getEnvironment()
+    private val session: OrtSession = env.createSession(
+        modelFile.toString(),
+        OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads) },
+    )
+    private val inputName = session.inputNames.first()
+    private val size: Int = (session.inputInfo.values.first().info as ai.onnxruntime.TensorInfo).shape.last().toInt().takeIf { it > 0 } ?: 640
+
+    override fun detect(frame: Frame): List<Detection> {
+        val ratio = min(size.toDouble() / frame.width, size.toDouble() / frame.height)
+        val input = letterbox(frame, size, ratio)
+        val raw = OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, size.toLong(), size.toLong())).use { tensor ->
+            session.run(mapOf(inputName to tensor)).use { result ->
+                @Suppress("UNCHECKED_CAST")
+                (result.get(0).value as Array<Array<FloatArray>>)[0]
+            }
+        }
+        return decode(raw, size, ratio, frame.width, frame.height, minConfidence)
+    }
+
+    override fun close() {
+        session.close()
+    }
+
+    companion object {
+        /** The 80 COCO object kinds, in the model's order. */
+        val LABELS = listOf(
+            "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light",
+            "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
+            "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee",
+            "skis", "snowboard", "sports ball", "kite", "baseball bat", "baseball glove", "skateboard", "surfboard",
+            "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple",
+            "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch",
+            "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote", "keyboard", "cell phone",
+            "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors", "teddy bear",
+            "hair drier", "toothbrush",
+        )
+
+        /**
+         * The model's input: the picture scaled by [ratio] into the top-left of a [size]² grey
+         * square, as blue, green, red planes of 0–255 values (how YOLOX was trained).
+         */
+        fun letterbox(frame: Frame, size: Int, ratio: Double): FloatArray {
+            val out = FloatArray(3 * size * size) { 114f }
+            val w = (frame.width * ratio).toInt().coerceIn(1, size)
+            val h = (frame.height * ratio).toInt().coerceIn(1, size)
+            val plane = size * size
+            for (y in 0 until h) {
+                val sy = min(frame.height - 1, (y / ratio).toInt())
+                for (x in 0 until w) {
+                    val sx = min(frame.width - 1, (x / ratio).toInt())
+                    val p = (sy * frame.width + sx) * 3
+                    val o = y * size + x
+                    out[o] = (frame.rgb[p + 2].toInt() and 0xFF).toFloat()             // blue
+                    out[plane + o] = (frame.rgb[p + 1].toInt() and 0xFF).toFloat()     // green
+                    out[2 * plane + o] = (frame.rgb[p].toInt() and 0xFF).toFloat()     // red
+                }
+            }
+            return out
+        }
+
+        /**
+         * Turns the network's raw rows (x, y, w, h, objectness, 80 class scores per box, on grids
+         * of 8, 16 and 32 pixels) into boxes in 0–1 frame coordinates, keeping the best of
+         * overlapping boxes of the same kind.
+         */
+        fun decode(raw: Array<FloatArray>, size: Int, ratio: Double, width: Int, height: Int, minConfidence: Double): List<Detection> {
+            val candidates = mutableListOf<Detection>()
+            var row = 0
+            for (stride in intArrayOf(8, 16, 32)) {
+                val cells = size / stride
+                for (gy in 0 until cells) for (gx in 0 until cells) {
+                    val r = raw.getOrNull(row++) ?: break
+                    val objectness = r[4]
+                    if (objectness < minConfidence) continue
+                    var best = 0
+                    for (c in 1 until LABELS.size) if (r[5 + c] > r[5 + best]) best = c
+                    val score = objectness * r[5 + best]
+                    if (score < minConfidence) continue
+                    val cx = (r[0] + gx) * stride
+                    val cy = (r[1] + gy) * stride
+                    val bw = exp(r[2].toDouble()) * stride
+                    val bh = exp(r[3].toDouble()) * stride
+                    candidates += Detection(
+                        LABELS[best], score.toDouble(),
+                        ((cx - bw / 2) / ratio / width).coerceIn(0.0, 1.0),
+                        ((cy - bh / 2) / ratio / height).coerceIn(0.0, 1.0),
+                        ((cx + bw / 2) / ratio / width).coerceIn(0.0, 1.0),
+                        ((cy + bh / 2) / ratio / height).coerceIn(0.0, 1.0),
+                    )
+                }
+            }
+            return nonMaxSuppression(candidates, 0.45)
+        }
+
+        /** Of boxes of the same kind that overlap a lot, keep the most confident. */
+        fun nonMaxSuppression(boxes: List<Detection>, maxOverlap: Double): List<Detection> {
+            val kept = mutableListOf<Detection>()
+            for (b in boxes.sortedByDescending { it.confidence }) {
+                if (kept.none { it.label == b.label && iou(it, b) > maxOverlap }) kept += b
+            }
+            return kept
+        }
+
+        fun iou(a: Detection, b: Detection): Double {
+            val w = max(0.0, min(a.x2, b.x2) - max(a.x1, b.x1))
+            val h = max(0.0, min(a.y2, b.y2) - max(a.y1, b.y1))
+            val inter = w * h
+            val union = (a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter
+            return if (union <= 0) 0.0 else inter / union
+        }
+    }
+}

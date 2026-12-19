@@ -16,6 +16,7 @@ credentials = "1.3.0"
 googleid = "1.1.1"
 billing = "7.1.1"
 firebase-bom = "35.3.0"
+onnxruntime = "1.32.0"
 google-services = "4.4.4"
 work = "2.10.1"
 logback = "1.5.38"
@@ -40,6 +41,7 @@ googleid = { module = "com.google.android.libraries.identity.googleid:googleid",
 billing-ktx = { module = "com.android.billingclient:billing-ktx", version.ref = "billing" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase-bom" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }

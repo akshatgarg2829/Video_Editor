@@ -323,6 +323,16 @@ Set up Firebase first (server/README.md → "Setting up push notifications"): `g
 - [ ] Log out: the row disappears from `device_tokens`; the next edit (by another account) doesn't notify you.
 - [ ] Android 13+: if you denied notifications, nothing shows (Settings → Apps → Clipforge → Notifications).
 
+### 26. Scene detection (dark, blurry, sideways shots and objects)
+Download yolox_s.onnx and set `VISION_MODEL` (server/README.md → "Set up object detection"). The
+server log says `Scene detection: on`.
+- [ ] Record 10 s of a street, then point the camera at a dark desk for 3 s, then back. Edit it:
+  the desk part is gone; "What the AI did" says `Cut 0:03 of shots that were too dark.`
+- [ ] Record a clip and turn the phone sideways halfway for a few seconds, then back: that part is cut
+  (log: `bad shots: … turned sideways`).
+- [ ] "What the AI did" lists what was seen: `Saw in the video: car (0:13), person (0:10)`.
+- [ ] A video that is dark all the way (night) is not cut for darkness.
+
 ### 13. Moving around the app (quick check)
 
 - [ ] Opening screens slides them in from the right; Back slides them out.

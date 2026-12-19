@@ -26,6 +26,8 @@ class MediaAnalyzer(
     private val ffprobe: String = "ffprobe",
     /** Speech-to-text, or null when it isn't set up (then there are no words). */
     private val speech: SpeechRecognizer? = null,
+    /** Looks at the pictures (objects, dark/blurry/sideways shots); null in tests that don't need it. */
+    private val scenes: com.clipforge.server.engine.vision.SceneAnalyzer? = null,
 ) {
     suspend fun analyze(
         input: Path,
@@ -35,7 +37,20 @@ class MediaAnalyzer(
         onProgress: suspend (ProcessingPart, Double) -> Unit,
     ): Analysis {
         val info = probe(input)
-        val signals = measureSignals(input, info) { onProgress(ProcessingPart.Signals, it) }
+        // One decode of the video gives both the sound/motion signals and small pictures to look at.
+        val frames = if (scenes != null && info.width > 0) com.clipforge.server.engine.vision.SceneAnalyzer.framesFor(info, workDir) else null
+        val signals = measureSignals(input, info, frames) { onProgress(ProcessingPart.Signals, it) }
+        val pictures = if (scenes != null && frames != null) {
+            try {
+                scenes.analyzeFrames(frames, info.duration) { onProgress(ProcessingPart.Pictures, it) }
+            } catch (e: VideoProcessingException) {
+                // Like speech-to-text, a bonus: the edit still works without it.
+                org.slf4j.LoggerFactory.getLogger(MediaAnalyzer::class.java).warn("No scene detection: {}", e.message)
+                com.clipforge.server.engine.vision.SceneTimeline.Empty
+            }
+        } else {
+            com.clipforge.server.engine.vision.SceneTimeline.Empty
+        }
         val transcript = if (speech != null && info.hasAudio) {
             try {
                 speech.recognize(input, workDir, language, wantFillers) { onProgress(ProcessingPart.Speech, it) }
@@ -57,6 +72,7 @@ class MediaAnalyzer(
             words = transcript.words,
             language = transcript.language,
             bursts = signals.bursts,
+            scenes = pictures,
         )
     }
 
@@ -73,17 +89,31 @@ class MediaAnalyzer(
 
     private data class Signals(val loudness: Timeline, val motion: Timeline, val silences: List<Segment>, val sceneCuts: List<Double>, val bursts: Timeline)
 
-    private suspend fun measureSignals(input: Path, info: VideoInfo, onProgress: suspend (Double) -> Unit): Signals {
+    private suspend fun measureSignals(
+        input: Path,
+        info: VideoInfo,
+        frames: com.clipforge.server.engine.vision.FrameFiles?,
+        onProgress: suspend (Double) -> Unit,
+    ): Signals {
         val step = STEP_SECONDS
         val audio = "[0:a]silencedetect=noise=${EditPlan.SILENCE_THRESHOLD_DB}dB:d=${EditPlan.MIN_SILENCE_SECONDS}," +
             "aresample=16000,asetnsamples=n=${(16000 * AUDIO_STEP_SECONDS).toInt()}:p=0," +
             "astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level[a]"
-        val video = "[0:v]fps=${(1 / step).toInt()},scale=96:-2,select='gte(scene\\,0)',metadata=mode=print:key=lavfi.scene_score[v]"
+        val motion = "scale=96:-2,select='gte(scene\\,0)',metadata=mode=print:key=lavfi.scene_score[v]"
+        val video = if (frames == null) {
+            "[0:v]fps=${(1 / step).toInt()},$motion"
+        } else {
+            // Also small JPEG pictures for scene detection (FrameFiles), from the same decode.
+            frames.directory.toFile().mkdirs()
+            "[0:v]fps=${(1 / step).toInt()},split=2[mv][pv];[mv]$motion;[pv]fps=${frames.rate},scale=${frames.width}:${frames.height}:flags=bilinear[pic]"
+        }
         val graph = if (info.hasAudio) "$audio;$video" else video
         val command = buildList {
             addAll(listOf(ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", input.toString(), "-filter_complex", graph))
             if (info.hasAudio) addAll(listOf("-map", "[a]", "-f", "null", "-"))
-            addAll(listOf("-map", "[v]", "-f", "null", "-", "-progress", "pipe:1"))
+            addAll(listOf("-map", "[v]", "-f", "null", "-"))
+            if (frames != null) addAll(listOf("-map", "[pic]", "-q:v", "3", "-f", "image2", frames.pattern))
+            addAll(listOf("-progress", "pipe:1"))
         }
         val lines = ArrayList<String>()
         runProgram(command, missingMessage = MISSING_FFMPEG, failedMessage = "Couldn't analyse this video.") { line ->
@@ -197,4 +227,4 @@ class MediaAnalyzer(
 }
 
 /** The parts of analysis, for progress. */
-enum class ProcessingPart { Signals, Speech }
+enum class ProcessingPart { Signals, Pictures, Speech }

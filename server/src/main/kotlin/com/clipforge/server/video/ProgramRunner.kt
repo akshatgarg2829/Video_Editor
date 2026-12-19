@@ -74,3 +74,47 @@ private object LiveProcesses {
     fun add(process: Process) { processes.add(process) }
     fun remove(process: Process) { processes.remove(process) }
 }
+
+/**
+ * Like [runProgram], but the program's normal output is data (raw video frames), not text:
+ * [onOutput] reads it as a stream. Its error output (FFmpeg's messages) is kept for the log.
+ */
+internal suspend fun runProgramStreaming(
+    command: List<String>,
+    missingMessage: String,
+    failedMessage: String,
+    onOutput: suspend (java.io.InputStream) -> Unit,
+) = withContext(Dispatchers.IO) {
+    val process = try {
+        ProcessBuilder(command).start()
+    } catch (e: IOException) {
+        throw VideoProcessingException(missingMessage, e)
+    }
+    LiveProcesses.add(process)
+    val tail = java.util.concurrent.ConcurrentLinkedDeque<String>()
+    // Error output is read on its own thread, so a chatty FFmpeg never blocks.
+    val errors = Thread {
+        try {
+            process.errorStream.bufferedReader().forEachLine { line ->
+                tail.addLast(line)
+                while (tail.size > 15) tail.pollFirst()
+            }
+        } catch (_: IOException) {
+        }
+    }.apply { isDaemon = true; start() }
+    try {
+        process.inputStream.use { onOutput(it) }
+        val exit = runInterruptible { process.waitFor() }
+        if (exit != 0) {
+            errors.join(1000)
+            log.warn("{} failed ({}):\n{}", command.first(), exit, tail.joinToString("\n"))
+            throw VideoProcessingException(failedMessage)
+        }
+    } catch (e: CancellationException) {
+        process.destroyForcibly()
+        throw e
+    } finally {
+        if (process.isAlive) process.destroyForcibly()
+        LiveProcesses.remove(process)
+    }
+}

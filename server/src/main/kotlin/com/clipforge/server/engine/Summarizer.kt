@@ -20,6 +20,7 @@ object Summarizer {
         fillersCut: Int,
         pausesCut: Int,
         highlightMode: Boolean,
+        badShots: EditPlanner.BadShotCut = EditPlanner.BadShotCut(emptyList()),
     ): EditSummary {
         val source = analysis.info.duration
         val output = plan.outputSeconds
@@ -44,6 +45,12 @@ object Summarizer {
         if (plan.denoise) actions += "Cleaned background noise from the voice."
         if (plan.levelLoudness) actions += "Levelled the volume to YouTube's loudness (-14 LUFS)."
         plan.music?.let { actions += "Added ${it.label} background music that ducks under speech." }
+        for ((problem, seconds) in badShots.removed) {
+            actions += "Cut ${clock(seconds)} of shots that were ${problem.words}."
+        }
+        if (badShots.keptAnyway >= 1) actions += "Kept ${clock(badShots.keptAnyway)} of dark, blurry or sideways shots: cutting them would leave too little."
+        val seen = analysis.scenes.labelSeconds().filter { it.second >= 1.0 }.take(6)
+        if (seen.isNotEmpty()) actions += "Saw in the video: " + seen.joinToString { "${it.first} (${clock(it.second)})" } + "."
         if (plan.captions.isNotEmpty()) actions += "Burned in ${plan.captions.size} ${if (plan.captionStyle == CaptionStyle.Bold) "word-by-word" else ""} captions.".replace("  ", " ")
 
         val highlights = topMoments(plan, scores, analysis)
