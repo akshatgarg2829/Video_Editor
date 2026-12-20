@@ -266,6 +266,13 @@ class JobService(
     /** The suggestions and summary of a project's latest finished edit. */
     suspend fun latestSummary(userId: String, projectId: String): EditSummary? = jobs.currentEdit(projects, userId, projectId)?.summary
 
+    /** The edit of [projectId] that's queued or running now (the newest), so the app can show its progress. */
+    suspend fun activeEdit(userId: String, projectId: String): JobDto? =
+        jobs.listForProject(userId, projectId)
+            .filter { it.kind == JobKind.Edit && (it.status == JobStatus.Queued || it.status == JobStatus.Running) }
+            .maxByOrNull { it.createdAt }
+            ?.toDto()
+
     suspend fun get(userId: String, id: String): JobDto? {
         val job = jobs.find(userId, id) ?: return null
         val output = job.outputMediaId?.let { media.find(userId, it) }

@@ -83,6 +83,8 @@ sealed interface DashboardEffect {
     /** [preset] preselects the kind of video on the New project screen. */
     data class OpenNewProject(val preset: EditType?) : DashboardEffect
     data class OpenEditor(val projectId: String) : DashboardEffect
+    /** A project being edited: its progress screen. */
+    data class OpenProcessing(val jobId: String) : DashboardEffect
     data object OpenProjects : DashboardEffect
     data object OpenReports : DashboardEffect
     data object OpenProfile : DashboardEffect
@@ -105,6 +107,8 @@ class DashboardViewModel(
     private val notifications: NotificationRepository? = null,
     /** Email confirmation, tips and plan; null in tests that don't need it. */
     private val profiles: com.clipforge.app.domain.repository.ProfileRepository? = null,
+    /** A project being edited opens its progress; null (tests) opens the Editor. */
+    private val openProject: com.clipforge.app.domain.usecase.OpenProjectUseCase = com.clipforge.app.domain.usecase.OpenProjectUseCase(null),
 ) : MviViewModel<DashboardUiState, DashboardEvent, DashboardEffect>(
     DashboardUiState(greeting = greetingFor(hourOfDay()), user = auth.currentUser.value),
 ) {
@@ -149,7 +153,12 @@ class DashboardViewModel(
         when (event) {
             DashboardEvent.CreateClicked -> sendEffect(DashboardEffect.OpenNewProject(null))
             is DashboardEvent.PresetClicked -> sendEffect(DashboardEffect.OpenNewProject(event.type))
-            is DashboardEvent.ProjectClicked -> sendEffect(DashboardEffect.OpenEditor(event.project.id))
+            is DashboardEvent.ProjectClicked -> viewModelScope.launch {
+                when (val to = openProject(event.project)) {
+                    is com.clipforge.app.domain.usecase.ProjectDestination.Editor -> sendEffect(DashboardEffect.OpenEditor(to.projectId))
+                    is com.clipforge.app.domain.usecase.ProjectDestination.Processing -> sendEffect(DashboardEffect.OpenProcessing(to.jobId))
+                }
+            }
             DashboardEvent.SeeAllProjectsClicked -> sendEffect(DashboardEffect.OpenProjects)
             DashboardEvent.ViewReportClicked -> sendEffect(DashboardEffect.OpenReports)
             DashboardEvent.NotificationsClicked -> openNotifications()

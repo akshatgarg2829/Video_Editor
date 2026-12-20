@@ -362,6 +362,13 @@ Needs `VISION_MODEL` for objects (test 26).
 - [ ] The **Log** shows each step. At the end: "Done. Go back to see the result."
 - [ ] **Copy link**, open it in a browser on the PC: the same live view, bigger. After 2 hours the link stops working.
 
+### 30. Coming back to an edit in progress
+- [ ] Start an edit, tap **Keep editing in background**: you're on Home, the project shows "Editing" with its progress bar.
+- [ ] Tap that project (on Home or in Projects): the **Processing** screen opens with the current percentage and steps
+  (and **Watch live**), not the Editor. When it finishes, it opens the result.
+- [ ] Close the app completely during an edit, open it again and tap the project: the same progress screen.
+- [ ] A finished project still opens the Editor.
+
 ### 13. Moving around the app (quick check)
 
 - [ ] Opening screens slides them in from the right; Back slides them out.

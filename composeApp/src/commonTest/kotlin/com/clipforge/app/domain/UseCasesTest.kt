@@ -27,6 +27,8 @@ import com.clipforge.app.domain.usecase.SignUpResult
 import com.clipforge.app.domain.usecase.SignUpUseCase
 import com.clipforge.app.domain.usecase.ValidateSignUpUseCase
 import com.clipforge.app.domain.usecase.StartAiEditUseCase
+import com.clipforge.app.domain.usecase.ProjectDestination
+import com.clipforge.app.domain.usecase.OpenProjectUseCase
 import com.clipforge.app.domain.usecase.StartEditResult
 import com.clipforge.app.domain.usecase.ValidateCredentialsUseCase
 import com.clipforge.app.strings.Strings
@@ -207,6 +209,18 @@ class StartAiEditUseCaseTest {
         val repo = InMemoryProjectRepository(emptyList(), latencyMs = 0)
         val useCase = StartAiEditUseCase(repo, FakeEditJobRepository(repo, backgroundScope))
         assertEquals(StartEditResult.Invalid(EditSettingsError.NoTools), useCase(sampleMedia, settings.copy(tools = emptySet())))
+    }
+
+    @Test fun aProjectBeingEditedOpensItsProgressThenTheEditor() = runTest {
+        val repo = InMemoryProjectRepository(emptyList(), latencyMs = 0)
+        val jobs = FakeEditJobRepository(repo, backgroundScope, tickMs = 100_000)
+        val started = assertIs<StartEditResult.Started>(StartAiEditUseCase(repo, jobs)(sampleMedia, settings))
+        val editing = repo.getProject(started.projectId)!!
+        assertEquals(ProjectStatus.Editing, editing.status)
+        assertEquals(ProjectDestination.Processing(started.jobId), OpenProjectUseCase(jobs)(editing))
+        // Finished (or nothing running): the Editor, as usual.
+        assertEquals(ProjectDestination.Editor(editing.id), OpenProjectUseCase(jobs)(editing.copy(status = ProjectStatus.Ready)))
+        assertEquals(ProjectDestination.Editor(editing.id), OpenProjectUseCase(null)(editing))
     }
 
     @Test fun createsProjectNamedAfterFileAndStartsJob() = runTest {

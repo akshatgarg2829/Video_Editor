@@ -20,6 +20,10 @@ class JobsApi(
     /** `GET /api/v1/jobs/{id}`: where the edit is now. */
     suspend fun get(id: String): JobDto = authorizedCall(refresher) { client.get("$base/$id") }
 
+    /** `GET /api/v1/projects/{id}/active-job`: the edit of that project running now (404: none). */
+    suspend fun activeForProject(projectId: String): JobDto =
+        authorizedCall(refresher) { client.get("${ApiConfig.API_PREFIX}/projects/$projectId/active-job") }
+
     /** `GET /api/v1/jobs/{id}/live`: what the server is doing with it right now. */
     suspend fun live(id: String): LiveDto = authorizedCall(refresher) { client.get("$base/$id/live") }
 

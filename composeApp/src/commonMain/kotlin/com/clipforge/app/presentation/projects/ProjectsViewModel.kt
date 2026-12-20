@@ -81,6 +81,8 @@ sealed interface ProjectsEvent {
 
 sealed interface ProjectsEffect {
     data class OpenEditor(val projectId: String) : ProjectsEffect
+    /** A project being edited: its progress screen. */
+    data class OpenProcessing(val jobId: String) : ProjectsEffect
     data class ShowMessage(val message: String) : ProjectsEffect
 }
 
@@ -89,6 +91,8 @@ class ProjectsViewModel(
     private val filterProjects: FilterProjectsUseCase = FilterProjectsUseCase(),
     /** Refresh, copy, folders, rename and delete several; null (tests) turns those off. */
     private val studio: StudioRepository? = null,
+    /** A project being edited opens its progress; null (tests) opens the Editor. */
+    private val openProject: com.clipforge.app.domain.usecase.OpenProjectUseCase = com.clipforge.app.domain.usecase.OpenProjectUseCase(null),
 ) : MviViewModel<ProjectsUiState, ProjectsEvent, ProjectsEffect>(ProjectsUiState()) {
 
     init {
@@ -114,7 +118,12 @@ class ProjectsViewModel(
                     val id = event.project.id
                     setState { copy(selection = if (id in selection) selection - id else selection + id) }
                 } else {
-                    sendEffect(ProjectsEffect.OpenEditor(event.project.id))
+                    viewModelScope.launch {
+                        when (val to = openProject(event.project)) {
+                            is com.clipforge.app.domain.usecase.ProjectDestination.Editor -> sendEffect(ProjectsEffect.OpenEditor(to.projectId))
+                            is com.clipforge.app.domain.usecase.ProjectDestination.Processing -> sendEffect(ProjectsEffect.OpenProcessing(to.jobId))
+                        }
+                    }
                 }
             }
             ProjectsEvent.Refresh -> refresh()

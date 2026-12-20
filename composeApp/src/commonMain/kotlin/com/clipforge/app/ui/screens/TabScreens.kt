@@ -184,12 +184,13 @@ import kotlinx.coroutines.launch
 // ---------------------------------------------------------------- Projects
 
 @Composable
-fun ProjectsRoute(viewModel: ProjectsViewModel, onOpenEditor: (String) -> Unit) {
+fun ProjectsRoute(viewModel: ProjectsViewModel, onOpenEditor: (String) -> Unit, onOpenProcessing: (String) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is ProjectsEffect.OpenEditor -> onOpenEditor(effect.projectId)
+            is ProjectsEffect.OpenProcessing -> onOpenProcessing(effect.jobId)
             is ProjectsEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
         }
     }

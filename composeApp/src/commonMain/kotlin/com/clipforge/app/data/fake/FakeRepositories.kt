@@ -205,6 +205,9 @@ class FakeEditJobRepository(
     private val jobs = mutableMapOf<String, MutableStateFlow<EditJob>>()
     private var nextId = 1
 
+    override suspend fun activeJobFor(project: Project): String? =
+        jobs.values.map { it.value }.lastOrNull { it.projectId == project.id && !it.isFinished }?.id
+
     override suspend fun startJob(project: Project, mediaId: String, settings: EditSettings): String {
         val id = "job-${nextId++}"
         val state = MutableStateFlow(EditJob(id, project.id, project.title, settings, project.sourceDurationSeconds, 0f))

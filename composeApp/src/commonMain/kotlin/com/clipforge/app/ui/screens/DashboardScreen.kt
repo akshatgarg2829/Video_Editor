@@ -90,6 +90,7 @@ fun DashboardRoute(
     onOpenVerifyEmail: () -> Unit = {},
     onOpenPlans: () -> Unit = {},
     onOpenEditingSettings: () -> Unit = {},
+    onOpenProcessing: (String) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
@@ -97,6 +98,7 @@ fun DashboardRoute(
         when (effect) {
             is DashboardEffect.OpenNewProject -> onNewProject(effect.preset)
             is DashboardEffect.OpenEditor -> onOpenEditor(effect.projectId)
+            is DashboardEffect.OpenProcessing -> onOpenProcessing(effect.jobId)
             DashboardEffect.OpenProjects -> onOpenProjects()
             DashboardEffect.OpenReports -> onOpenReports()
             DashboardEffect.OpenProfile -> onOpenProfile()

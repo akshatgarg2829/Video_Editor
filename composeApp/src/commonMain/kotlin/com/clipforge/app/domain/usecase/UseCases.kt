@@ -284,3 +284,32 @@ data class EditTemplate(
         }
     }
 }
+
+// ----------------------------------------------------------------- Opening a project
+
+/** Where tapping a project goes. */
+sealed interface ProjectDestination {
+    data class Editor(val projectId: String) : ProjectDestination
+    /** The project is being edited: its progress screen. */
+    data class Processing(val jobId: String) : ProjectDestination
+}
+
+/**
+ * A project being edited opens its progress screen (the percentage, the steps, "Watch live"),
+ * not the Editor; once the edit has finished it opens the Editor as usual.
+ */
+class OpenProjectUseCase(private val editJobs: com.clipforge.app.domain.repository.EditJobRepository?) {
+    suspend operator fun invoke(project: com.clipforge.app.domain.model.Project): ProjectDestination {
+        if (project.status == com.clipforge.app.domain.model.ProjectStatus.Editing && editJobs != null) {
+            val jobId = try {
+                editJobs.activeJobFor(project)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (jobId != null) return ProjectDestination.Processing(jobId)
+        }
+        return ProjectDestination.Editor(project.id)
+    }
+}

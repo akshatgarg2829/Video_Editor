@@ -47,6 +47,7 @@ import java.time.Clock
  * | Method and path                         | Does                                              | Answers       |
  * |-----------------------------------------|---------------------------------------------------|---------------|
  * | GET    /api/v1/projects/{id}/edit       | what the AI did: summary, title, suggestions      | 200, 404      |
+ * | GET    /api/v1/projects/{id}/active-job | the edit running now, for its progress           | 200, 404      |
  * | POST   /api/v1/projects/{id}/reedit     | edit again with a suggestion applied              | 201, 404      |
  * | POST   /api/v1/projects/{id}/export     | render the edit at another size / frame rate      | 201, 400, 404 |
  * | GET    /api/v1/media/{id}/download      | a link to save the file                           | 200, 404      |
@@ -82,6 +83,13 @@ fun Route.appRoutes(
     }
 
     authenticate(JWT_AUTH) {
+        // The edit of this project running now (for the progress screen), 404 when none is.
+        get("/projects/{id}/active-job") {
+            when (val job = jobService.activeEdit(call.userId(), call.parameters["id"]!!)) {
+                null -> call.respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.JOB_NOT_FOUND, "Nothing is being edited in this project right now."))
+                else -> call.respond(HttpStatusCode.OK, job)
+            }
+        }
         get("/projects/{id}/edit") {
             when (val summary = jobService.latestSummary(call.userId(), call.parameters["id"]!!)) {
                 null -> call.respond(HttpStatusCode.NotFound, ApiError(ErrorCodes.NO_EDIT, "This project has no finished AI edit yet."))

@@ -91,6 +91,12 @@ interface EditJobRepository {
 
     /** Follows a job started elsewhere (a hand-made edit, another format), so [observeJob] works for it. */
     fun follow(jobId: String, project: Project) {}
+
+    /**
+     * The edit of [project] running now (started here or elsewhere), followed so its progress can
+     * be shown; null when nothing is running (it may have just finished).
+     */
+    suspend fun activeJobFor(project: Project): String? = null
 }
 
 interface ExportRepository {

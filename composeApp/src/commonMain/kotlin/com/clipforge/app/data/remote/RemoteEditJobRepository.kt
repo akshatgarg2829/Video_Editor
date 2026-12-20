@@ -78,6 +78,18 @@ class RemoteEditJobRepository(
         return dto.id
     }
 
+    override suspend fun activeJobFor(project: Project): String? {
+        // Started on this phone and still running: already being followed.
+        jobs.values.map { it.value }.lastOrNull { it.projectId == project.id && !it.isFinished }?.let { return it.id }
+        val dto = try {
+            api.activeForProject(project.id)
+        } catch (e: ApiException.Http) {
+            if (e.status == 404) return null else throw e
+        }
+        follow(dto.id, project)
+        return dto.id
+    }
+
     override fun follow(jobId: String, project: Project) {
         if (jobs.containsKey(jobId)) return
         val settings = EditSettings(project.type, "", project.aspectRatio, TargetLength.Auto, emptySet())

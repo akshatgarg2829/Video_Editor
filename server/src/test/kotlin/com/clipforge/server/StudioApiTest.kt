@@ -319,6 +319,23 @@ class StudioApiTest {
         assertEquals(HttpStatusCode.BadRequest, tooMany.status)
     }
 
+    @Test
+    fun `the edit running in a project can be found, to show its progress`() = apiTest { client ->
+        val token = client.signUp("active@test.dev")
+        val projectId = client.project(token)
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/projects/$projectId/active-job") { bearerAuth(token) }.status)
+        fake.gate = kotlinx.coroutines.CompletableDeferred()
+        val job = client.startEdit(token, projectId, client.upload(token)).body<JobDto>()
+        val active = client.get("/api/v1/projects/$projectId/active-job") { bearerAuth(token) }
+        assertEquals(HttpStatusCode.OK, active.status)
+        assertEquals(job.id, active.body<JobDto>().id)
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/projects/$projectId/active-job") { bearerAuth(client.signUp("other2@test.dev")) }.status)
+        fake.gate!!.complete(Unit)
+        client.waitFor(token, job.id)
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/projects/$projectId/active-job") { bearerAuth(token) }.status)
+        fake.gate = null
+    }
+
     // ------------------------------------------------------------------ live view
 
     @Test

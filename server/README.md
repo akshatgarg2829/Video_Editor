@@ -676,6 +676,7 @@ after the edit ends.
 
 | Method and path | Does |
 |---|---|
+| `GET /api/v1/projects/{id}/active-job` | the edit of that project running now (so the app can reopen its progress screen); 404 when none |
 | `GET /api/v1/jobs/{id}/live` | the live state (JSON); 404 when there's none (finished long ago, or the server restarted) |
 | `GET /api/v1/jobs/{id}/live/frame` | the latest picture (JPEG) |
 | `GET /api/v1/jobs/{id}/live/link` | a 2-hour link to watch it in a browser: `/live/{id}?t=…` |

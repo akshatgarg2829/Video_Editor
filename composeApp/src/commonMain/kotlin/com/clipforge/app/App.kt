@@ -282,8 +282,10 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
                         DashboardViewModel(
                             c.authRepository, c.projectRepository, c.reportRepository, c.settingsRepository, ::currentHourOfDay,
                             c.notificationRepository, c.profileRepository,
+                            com.clipforge.app.domain.usecase.OpenProjectUseCase(c.editJobRepository),
                         )
                     },
+                    onOpenProcessing = { nav.push(Screen.Processing(it)) },
                     onOpenVerifyEmail = { nav.push(Screen.VerifyEmail) },
                     onOpenPlans = { nav.push(Screen.Plans) },
                     onOpenEditingSettings = { nav.push(Screen.EditingSettings) },
@@ -299,8 +301,11 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
                 )
                 Tab.Projects -> frame {
                     ProjectsRoute(
-                        viewModel = viewModel(entry) { ProjectsViewModel(c.projectRepository, studio = c.studioRepository) },
+                        viewModel = viewModel(entry) {
+                            ProjectsViewModel(c.projectRepository, studio = c.studioRepository, openProject = com.clipforge.app.domain.usecase.OpenProjectUseCase(c.editJobRepository))
+                        },
                         onOpenEditor = openEditor,
+                        onOpenProcessing = { nav.push(Screen.Processing(it)) },
                     )
                 }
                 Tab.Reports -> frame { ReportsRoute(viewModel(entry) { ReportsViewModel(c.reportRepository) }) }
