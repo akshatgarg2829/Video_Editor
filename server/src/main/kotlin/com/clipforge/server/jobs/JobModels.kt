@@ -81,11 +81,16 @@ data class JobOptions(
     val extraMediaIds: List<String> = emptyList(),
     /** Speech-to-text language: "auto" or a code like "en", "hi". */
     val language: String = "auto",
+    /** "Make 10 clips": how many separate Shorts (2–20); null makes one edit. */
+    val shortsCount: Int? = null,
+    /** How long each of those is, in seconds; null: the usual length. */
+    val shortSeconds: Int? = null,
 ) {
-    fun encode(): String = listOf(
+    fun encode(): String = listOfNotNull(
         "fillers=$removeFillers", "captionStyle=${captionStyle.dbValue}", "hypeFx=$hypeFx", "music=$music",
         "colorGrade=$colorGrade", "cleanAudio=$cleanAudio", "quality=${quality.dbValue}", "fps=$fps",
         "more=${extraMediaIds.joinToString(",")}", "lang=$language",
+        shortsCount?.let { "clips=$it" }, shortSeconds?.let { "clipSec=$it" },
     ).joinToString(";")
 
     companion object {
@@ -103,6 +108,8 @@ data class JobOptions(
                 fps = map["fps"]?.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: d.fps,
                 extraMediaIds = map["more"]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
                 language = map["lang"]?.takeIf { it.isNotBlank() } ?: "auto",
+                shortsCount = map["clips"]?.toIntOrNull(),
+                shortSeconds = map["clipSec"]?.toIntOrNull(),
             )
         }
     }
@@ -156,6 +163,8 @@ data class EditJob(
         fps = options.fps,
         manual = manual,
         language = options.language,
+        shortsCount = options.shortsCount,
+        shortSeconds = options.shortSeconds,
     )
 }
 
@@ -181,6 +190,10 @@ data class CreateJobRequest(
     val extraMediaIds: List<String> = emptyList(),
     /** Speech-to-text language; left out, the user's setting is used. */
     val language: String? = null,
+    /** Make this many separate Shorts (2–20) from the best moments; left out (or 1): one edit. */
+    val shortsCount: Int? = null,
+    /** How long each of those Shorts is, in seconds (3–180); left out: 30 s or the description's length. */
+    val shortSeconds: Int? = null,
 )
 
 /** A job as the app sees it. */

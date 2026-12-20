@@ -52,6 +52,8 @@ class RemoteEditJobRepository(
                 captions = AiTool.Captions in settings.tools,
                 brief = settings.brief.trim(),
                 type = settings.type.apiValue,
+                shortsCount = settings.shortsCount.takeIf { settings.makesShorts },
+                shortSeconds = settings.shortSeconds.takeIf { settings.makesShorts },
                 removeFillers = AiTool.RemoveFillers in settings.tools,
                 hypeFx = AiTool.HypeFx in settings.tools,
                 music = AiTool.Music in settings.tools,

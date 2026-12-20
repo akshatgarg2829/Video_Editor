@@ -152,6 +152,10 @@ data class CreateJobRequestDto(
     val cleanAudio: Boolean = true,
     /** More uploaded clips joined after [mediaId], in order. */
     val extraMediaIds: List<String> = emptyList(),
+    /** Make this many separate Shorts (2–20); null: one edit. */
+    val shortsCount: Int? = null,
+    /** Each Short's length in seconds. */
+    val shortSeconds: Int? = null,
     /** Speech-to-text language; null: the user's setting. */
     val language: String? = null,
     val captionStyle: String? = null,

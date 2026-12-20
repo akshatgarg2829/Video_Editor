@@ -65,7 +65,13 @@ class AiEditEngine(
 
         onProgress(ProcessingStep.Planning, 0.0)
         val read = if (request.manual != null) request else readDescription(request)
-        val command = read.command ?: CommandReader.read(read.brief)
+        // The app's "how many clips / how long" fields win over numbers in the description.
+        val described = read.command ?: CommandReader.read(read.brief)
+        val command = if ((request.shortsCount ?: 0) >= 2) {
+            described.copy(shortsCount = request.shortsCount, shortSeconds = request.shortSeconds ?: described.shortSeconds)
+        } else {
+            described
+        }
         if (request.manual == null && command.isSeries) {
             return series(input, output, read, analysis, intent, command, workDir, onProgress)
         }

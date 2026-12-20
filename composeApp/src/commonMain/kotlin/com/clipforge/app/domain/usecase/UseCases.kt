@@ -167,7 +167,9 @@ class EstimateRenderMinutesUseCase {
             TargetLength.Auto -> 1.0
             TargetLength.Full -> 1.4
         }
-        val minutes = (1.5 + sourceMinutes * 0.04 + perTool) * lengthFactor
+        // Several Shorts: about half a minute more for each extra one rendered.
+        val shorts = if (settings.makesShorts) (settings.shortsCount - 1) * 0.5 else 0.0
+        val minutes = (1.5 + sourceMinutes * 0.04 + perTool) * lengthFactor + shorts
         return ceil(minutes).toInt().coerceAtLeast(1)
     }
 }

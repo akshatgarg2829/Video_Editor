@@ -350,6 +350,8 @@ Needs `VISION_MODEL` for objects (test 26).
   The log says `Series: 5 Shorts of 10 s asked, 5 made from […]`; Processing shows rendering for all of them.
 - [ ] Editor: **Your 5 Shorts**, best first, each "0:10 · from 3:24". Tap one: it plays upright in the player.
 - [ ] **Save** one → "Saved Short 2 to your gallery." **Share** one → the share sheet. **Save all** → 5 videos in Movies/Clipforge.
+- [ ] Without typing: in AI settings set **How many clips** to 5 (− / +) and **Length of each clip** to 15 s. The Target
+  length row disappears; Processing says "5 clips × 0:15 from …"; the Editor shows **Your 5 Shorts**.
 - [ ] A 25 s clip with "make 10 shorts of 10s": 2 Shorts, and "Only found 2 separate moments for the 10 Shorts asked."
 
 ### 13. Moving around the app (quick check)

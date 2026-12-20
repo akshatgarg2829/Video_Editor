@@ -54,6 +54,9 @@ sealed interface AiSettingsEvent {
     data class TargetLengthSelected(val value: TargetLength) : AiSettingsEvent
     data class ToolToggled(val tool: AiTool, val enabled: Boolean) : AiSettingsEvent
     data class TemplateSelected(val template: EditTemplate) : AiSettingsEvent
+    /** "How many clips": 1 is one edit, 2–20 make separate Shorts. */
+    data class ShortsCountChanged(val count: Int) : AiSettingsEvent
+    data class ShortSecondsSelected(val seconds: Int) : AiSettingsEvent
     data object SeePlans : AiSettingsEvent
     data object Generate : AiSettingsEvent
 }
@@ -107,6 +110,8 @@ class AiSettingsViewModel(
                 setState { copy(selectedTemplate = t, briefError = null, toolsError = null) }
                 refreshEstimate()
             }
+            is AiSettingsEvent.ShortsCountChanged -> update { copy(shortsCount = event.count.coerceIn(1, EditSettings.MAX_SHORTS)) }
+            is AiSettingsEvent.ShortSecondsSelected -> update { copy(shortSeconds = event.seconds.coerceIn(3, 180)) }
             AiSettingsEvent.SeePlans -> sendEffect(AiSettingsEffect.OpenPlans)
             AiSettingsEvent.Generate -> generate()
         }

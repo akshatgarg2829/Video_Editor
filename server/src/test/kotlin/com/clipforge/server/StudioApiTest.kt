@@ -108,7 +108,7 @@ class StudioApiTest {
             Files.write(output, ByteArray(40))
             val timeline = request.manual ?: EditTimeline(listOf(TimelineClip(2.0, 10.0), TimelineClip(20.0, 32.0, zoom = 1.2)))
             // "make 3 shorts": three videos, like the real engine's series.
-            val series = "3 shorts" in request.brief
+            val series = "3 shorts" in request.brief || request.shortsCount == 3
             val extras = if (!series) emptyList() else (2..3).map { n ->
                 ExtraVideo(workDir.resolve("short_$n.mp4").also { Files.write(it, ByteArray(30 + n)) }, 10, 30L + n)
             }
@@ -284,6 +284,28 @@ class StudioApiTest {
         }
         // Someone else can't fetch them.
         assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/media/${ids[1]}/download") { bearerAuth(client.signUp("other@test.dev")) }.status)
+    }
+
+    @Test
+    fun `the number and length of clips can be chosen as fields, and are checked`() = apiTest { client ->
+        val token = client.signUp("fields@test.dev")
+        val projectId = client.project(token)
+        val mediaId = client.upload(token)
+        val job = client.post("/api/v1/jobs") {
+            bearerAuth(token); contentType(ContentType.Application.Json)
+            setBody(CreateJobRequest(projectId, mediaId, AspectRatio.Landscape, shortsCount = 3, shortSeconds = 15))
+        }.body<JobDto>()
+        assertEquals(JobStatus.Done, client.waitFor(token, job.id).status)
+        val sent = fake.requests.last()
+        assertEquals(3, sent.shortsCount)
+        assertEquals(15, sent.shortSeconds)
+        assertEquals(3, client.get("/api/v1/projects/$projectId/edit") { bearerAuth(token) }.body<EditSummary>().shorts.size)
+
+        val tooMany = client.post("/api/v1/jobs") {
+            bearerAuth(token); contentType(ContentType.Application.Json)
+            setBody(CreateJobRequest(projectId, mediaId, AspectRatio.Landscape, shortsCount = 50, shortSeconds = 1))
+        }
+        assertEquals(HttpStatusCode.BadRequest, tooMany.status)
     }
 
     // ------------------------------------------------------------------ push notifications

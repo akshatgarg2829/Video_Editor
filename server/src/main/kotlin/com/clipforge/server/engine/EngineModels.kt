@@ -71,6 +71,10 @@ data class EditRequest(
     val language: String = "auto",
     /** The description already read into a command (by Claude); null: the built-in reader reads [brief]. */
     val command: EditCommand? = null,
+    /** Chosen in the app: make this many separate Shorts (2–20). Wins over the description's number. */
+    val shortsCount: Int? = null,
+    /** Chosen in the app: each Short's length in seconds. Wins over the description's length. */
+    val shortSeconds: Int? = null,
 )
 
 // =====================================================================================

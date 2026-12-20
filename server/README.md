@@ -655,6 +655,10 @@ don't overlap (at least 1 s apart) win, best first. Each is one continuous piece
 chopped up), rendered as its own **vertical** video (gameplay kept whole over a blurred background).
 Fewer good moments than asked (a short video) makes fewer Shorts, and says so.
 
+The app's AI settings also have **How many clips** (1–20) and **Length of each clip** (10 s, 15 s,
+30 s, 1 min) controls: they're sent as `shortsCount` / `shortSeconds` on `POST /api/v1/jobs`
+(checked: 1–20 and 3–180 s) and win over numbers in the description, so no typing is needed.
+
 Short 1 is the edit's main video; Shorts 2…N are saved as their own media (`med_…_s2`, …), and the
 edit summary lists them all (`shorts`: index, title, where it starts in the footage, length,
 `mediaId`). Each can be downloaded with `GET /api/v1/media/{mediaId}/download`. In the app's Editor,

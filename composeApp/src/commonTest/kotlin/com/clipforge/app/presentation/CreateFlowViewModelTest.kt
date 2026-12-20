@@ -231,6 +231,26 @@ class AiSettingsViewModelTest {
         }
     }
 
+    @Test fun howManyClipsAndHowLongEachAreUserInputs() = runTest {
+        val (vm, _) = vm()
+        assertEquals(1, vm.state.value.settings.shortsCount)
+        assertFalse(vm.state.value.settings.makesShorts)
+        val before = vm.state.value.estimatedMinutes
+        vm.onEvent(AiSettingsEvent.ShortsCountChanged(10))
+        vm.onEvent(AiSettingsEvent.ShortSecondsSelected(10))
+        with(vm.state.value.settings) {
+            assertEquals(10, shortsCount)
+            assertEquals(10, shortSeconds)
+            assertTrue(makesShorts)
+        }
+        assertTrue(vm.state.value.estimatedMinutes > before, "more clips take longer to render")
+        // Kept within 1–20.
+        vm.onEvent(AiSettingsEvent.ShortsCountChanged(99))
+        assertEquals(20, vm.state.value.settings.shortsCount)
+        vm.onEvent(AiSettingsEvent.ShortsCountChanged(0))
+        assertEquals(1, vm.state.value.settings.shortsCount)
+    }
+
     @Test fun changingOptionsUpdatesSettingsAndEstimate() = runTest {
         val (vm, _) = vm()
         val before = vm.state.value.estimatedMinutes

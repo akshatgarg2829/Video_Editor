@@ -106,7 +106,8 @@ class ProcessingViewModel(
 
         fun EditJob.toUi(): ProcessingUiState {
             val target = settings.targetLength.seconds
-            val output = if (target != null) Strings.Processing.outputWithTarget(formatDuration(target), formatDuration(sourceDurationSeconds))
+            val output = if (settings.makesShorts) Strings.Processing.clips(settings.shortsCount, formatDuration(settings.shortSeconds), formatDuration(sourceDurationSeconds))
+            else if (target != null) Strings.Processing.outputWithTarget(formatDuration(target), formatDuration(sourceDurationSeconds))
             else Strings.Processing.outputFromSource(formatDuration(sourceDurationSeconds))
             return ProcessingUiState(
                 progress = progress,

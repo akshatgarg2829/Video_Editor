@@ -72,6 +72,8 @@ class JobService(
         val errors = buildMap {
             if (request.brief.length > MAX_BRIEF_LENGTH) put("brief", "Keep the request under $MAX_BRIEF_LENGTH characters.")
             request.targetSeconds?.let { if (it !in 5..MAX_SECONDS) put("targetSeconds", "The target length must be between 5 seconds and 12 hours.") }
+            request.shortsCount?.let { if (it !in 1..com.clipforge.server.engine.CommandReader.MAX_SHORTS) put("shortsCount", "Make between 1 and ${com.clipforge.server.engine.CommandReader.MAX_SHORTS} clips.") }
+            request.shortSeconds?.let { if (it !in 3..180) put("shortSeconds", "Each clip must be between 3 seconds and 3 minutes.") }
         }
         if (errors.isNotEmpty()) return CreateJobResult.InvalidInput(errors)
 
@@ -122,6 +124,8 @@ class JobService(
                     cleanAudio = request.cleanAudio,
                     extraMediaIds = request.extraMediaIds,
                     language = language,
+                    shortsCount = request.shortsCount?.takeIf { it >= 2 },
+                    shortSeconds = request.shortSeconds,
                 ),
             ),
         )
@@ -156,6 +160,8 @@ class JobService(
             cleanAudio = bool("cleanAudio", o.cleanAudio),
             extraMediaIds = o.extraMediaIds,
             language = o.language,
+            shortsCount = changes["shorts"]?.toIntOrNull() ?: o.shortsCount,
+            shortSeconds = changes["shortSeconds"]?.toIntOrNull() ?: o.shortSeconds,
         )
         return create(userId, request)
     }

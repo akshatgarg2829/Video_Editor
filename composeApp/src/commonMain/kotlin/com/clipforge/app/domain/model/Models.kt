@@ -168,7 +168,19 @@ data class EditSettings(
     val tools: Set<AiTool>,
     /** More uploaded clips to join after the main one (several clips in one project). */
     val extraMediaIds: List<String> = emptyList(),
-)
+    /** How many videos to make: 1 is one edit; 2–20 are separate Shorts of the best moments. */
+    val shortsCount: Int = 1,
+    /** How long each of those Shorts is, in seconds. */
+    val shortSeconds: Int = 30,
+) {
+    val makesShorts: Boolean get() = shortsCount >= 2
+
+    companion object {
+        const val MAX_SHORTS = 20
+        /** The lengths offered for each clip, in seconds. */
+        val SHORT_LENGTHS = listOf(10, 15, 30, 60)
+    }
+}
 
 // ----------------------------------------------------------------- AI edit job
 

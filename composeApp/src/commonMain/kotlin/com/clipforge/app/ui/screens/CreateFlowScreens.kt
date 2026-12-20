@@ -11,6 +11,7 @@ import com.clipforge.app.ui.components.FilterChips
 import com.clipforge.app.domain.usecase.EditTemplate
 
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 
 import com.clipforge.app.platform.rememberMultiVideoPicker
 
@@ -82,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clipforge.app.domain.model.AiTool
 import com.clipforge.app.domain.model.AspectRatio
+import com.clipforge.app.domain.model.EditSettings
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.TargetLength
 import com.clipforge.app.presentation.aisettings.AiSettingsEffect
@@ -440,13 +442,45 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
             )
         }
 
+        // How many videos, and how long each: separate Shorts of the best moments.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldLabel(Strings.AiSettings.CLIPS_LABEL)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = { onEvent(AiSettingsEvent.ShortsCountChanged(settings.shortsCount - 1)) },
+                    enabled = settings.shortsCount > 1,
+                ) { Icon(Icons.Rounded.Remove, contentDescription = Strings.AiSettings.FEWER_CLIPS) }
+                Text(
+                    Strings.AiSettings.clipsCount(settings.shortsCount),
+                    style = MaterialTheme.typography.titleMedium, color = CfColors.TextPrimary,
+                    modifier = Modifier.width(96.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = { onEvent(AiSettingsEvent.ShortsCountChanged(settings.shortsCount + 1)) },
+                    enabled = settings.shortsCount < EditSettings.MAX_SHORTS,
+                ) { Icon(Icons.Rounded.Add, contentDescription = Strings.AiSettings.MORE_CLIPS) }
+            }
+            Text(Strings.AiSettings.CLIPS_HINT, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+        }
+        if (settings.makesShorts) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldLabel(Strings.AiSettings.CLIP_LENGTH)
+                ChoicePills(EditSettings.SHORT_LENGTHS, settings.shortSeconds, { Strings.AiSettings.clipSeconds(it) }) {
+                    onEvent(AiSettingsEvent.ShortSecondsSelected(it))
+                }
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FieldLabel(Strings.AiSettings.OUTPUT_FORMAT)
             ChoicePills(AspectRatio.entries, settings.aspectRatio, { it.label }) { onEvent(AiSettingsEvent.AspectRatioSelected(it)) }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FieldLabel(Strings.AiSettings.TARGET_LENGTH)
-            ChoicePills(TargetLength.entries, settings.targetLength, { it.label }) { onEvent(AiSettingsEvent.TargetLengthSelected(it)) }
+        // Several clips have their own length (above); the target length is for one edit.
+        if (!settings.makesShorts) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldLabel(Strings.AiSettings.TARGET_LENGTH)
+                ChoicePills(TargetLength.entries, settings.targetLength, { it.label }) { onEvent(AiSettingsEvent.TargetLengthSelected(it)) }
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
