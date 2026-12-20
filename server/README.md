@@ -563,14 +563,14 @@ Try it: paste the `url` (with `http://localhost:8080` in front) into VLC → *Me
 
 ## Scene detection (what's in each piece of the video)
 
-While it measures sound and motion, the analysis also saves small pictures of the video (2 a
-second, 640 px; 1 a second over 3 minutes, 1 every 2 s over 15 minutes) from the **same decode**,
+While it measures sound and motion, the analysis also saves pictures of the video (2 a second,
+1280 px on the long side; 1 a second over 3 minutes, 1 every 2 s over 15 minutes) from the **same decode**,
 and looks at each one (`engine/vision/`):
 
 | Check | How | Needs |
 |---|---|---|
 | **Brightness** and **sharpness** | measured in Kotlin: average brightness, and how much fine detail there is (the "variance of the Laplacian") | nothing |
-| **Objects**: people, cars, motorcycles, bicycles, buses, trucks, dogs… (the 80 COCO kinds) | the **YOLOX-S** model (Megvii, Apache 2.0) run on the CPU with ONNX Runtime | `VISION_MODEL` |
+| **Objects**: people, cars, motorcycles, bicycles, buses, trucks, dogs… (the 80 COCO kinds) | the **YOLOX-S** model (Megvii, Apache 2.0) run on the CPU with ONNX Runtime, on the whole frame **and on overlapping square tiles** of it, so small, far-away things (a bike down the road) are found too | `VISION_MODEL` |
 | **Sideways** (the phone was turned while recording) | when hardly anything is found the right way up, the frame is also tried turned both ways; if things are clearly found turned, for 1.5 s or more, that stretch is sideways | `VISION_MODEL` |
 
 The result is a list of half-second pieces (`SceneTimeline`): what's in each, how bright, how sharp,
@@ -588,7 +588,7 @@ These pieces are what prompt-driven editing works with (next section).
 **Limits:** the model sometimes names a wrong kind (tall buildings as a "train"); it knows the 80
 COCO kinds only (no trees, roads or sky yet); sideways needs something it can recognise in the
 picture. On a CPU, decoding 4K 60 fps phone video takes about as long as the video itself, and the
-detection adds roughly 0.1–0.3 s per picture.
+detection (whole frame + 3 tiles) adds roughly 0.3–0.5 s per picture.
 
 ### Set up object detection (once)
 1. Download **yolox_s.onnx** (36 MB) from the YOLOX releases on GitHub:

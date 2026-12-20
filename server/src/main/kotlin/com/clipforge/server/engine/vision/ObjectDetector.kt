@@ -153,3 +153,73 @@ class YoloxDetector(
         }
     }
 }
+
+/**
+ * Finds small, far-away things too. The model sees a 640 px picture, where a bike down the road
+ * is a few pixels. So besides the whole frame it also looks at overlapping square tiles of a
+ * bigger copy (the frame is 1280 px on the long side; each tile is the short side square), where
+ * the same bike is about twice as big. The finds are put back into whole-frame coordinates and
+ * merged with the whole-frame ones.
+ */
+class TiledDetector(private val inner: ObjectDetector, private val overlap: Double = 0.25) : ObjectDetector {
+    override fun detect(frame: Frame): List<Detection> = detect(frame, inner.detect(frame))
+
+    /** Like [detect], reusing the whole-frame result the caller already has. */
+    fun detect(frame: Frame, whole: List<Detection>): List<Detection> {
+        val tiles = tiles(frame.width, frame.height, overlap)
+        if (tiles.size <= 1) return whole
+        val found = whole.toMutableList()
+        for ((x, y, side) in tiles) {
+            val tile = crop(frame, x, y, side, side)
+            for (d in inner.detect(tile)) {
+                found += Detection(
+                    d.label, d.confidence,
+                    (x + d.x1 * side) / frame.width, (y + d.y1 * side) / frame.height,
+                    (x + d.x2 * side) / frame.width, (y + d.y2 * side) / frame.height,
+                )
+            }
+        }
+        // A thing cut by a tile edge shows up twice (part and whole): keep the surer, bigger find.
+        return YoloxDetector.nonMaxSuppression(found, 0.45).let { mergeContained(it) }
+    }
+
+    companion object {
+        /** Squares of the short side, along the long side, overlapping by at least [overlap]. */
+        fun tiles(width: Int, height: Int, overlap: Double): List<Triple<Int, Int, Int>> {
+            val side = minOf(width, height)
+            val long = maxOf(width, height)
+            if (long <= side * 1.15) return emptyList() // already about square: the whole frame is enough
+            val step = side * (1 - overlap)
+            val count = maxOf(2, kotlin.math.ceil((long - side) / step).toInt() + 1)
+            return (0 until count).map { i ->
+                val at = ((long - side).toDouble() * i / (count - 1)).toInt()
+                if (width >= height) Triple(at, 0, side) else Triple(0, at, side)
+            }
+        }
+
+        fun crop(frame: Frame, x: Int, y: Int, w: Int, h: Int): Frame {
+            val out = ByteArray(w * h * 3)
+            for (row in 0 until h) {
+                System.arraycopy(frame.rgb, ((y + row) * frame.width + x) * 3, out, row * w * 3, w * 3)
+            }
+            return Frame(w, h, out)
+        }
+
+        /** A box mostly inside a surer box of the same kind is the same thing seen at a tile edge. */
+        fun mergeContained(boxes: List<Detection>): List<Detection> {
+            val kept = mutableListOf<Detection>()
+            for (b in boxes.sortedByDescending { it.confidence }) {
+                val inside = kept.any { k ->
+                    k.label == b.label && run {
+                        val w = maxOf(0.0, minOf(k.x2, b.x2) - maxOf(k.x1, b.x1))
+                        val h = maxOf(0.0, minOf(k.y2, b.y2) - maxOf(k.y1, b.y1))
+                        val area = (b.x2 - b.x1) * (b.y2 - b.y1)
+                        area > 0 && w * h / area > 0.7
+                    }
+                }
+                if (!inside) kept += b
+            }
+            return kept
+        }
+    }
+}

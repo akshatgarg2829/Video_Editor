@@ -92,6 +92,34 @@ class VisionTest {
     }
 
     @Test
+    fun `tiles cover a tall frame with overlap, and finds in a tile land in the right place`() {
+        // A 720×1280 portrait frame: three 720 px squares down its length.
+        val tiles = TiledDetector.tiles(720, 1280, 0.25)
+        assertEquals(listOf(Triple(0, 0, 720), Triple(0, 280, 720), Triple(0, 560, 720)), tiles)
+        assertEquals(listOf(Triple(0, 0, 720), Triple(280, 0, 720), Triple(560, 0, 720)), TiledDetector.tiles(1280, 720, 0.25))
+        assertTrue(TiledDetector.tiles(700, 640, 0.25).isEmpty()) // already about square
+
+        // A fake model that only "sees" a bike when it is big enough: in a tile, not in the whole frame.
+        val frame = Frame(720, 1280, ByteArray(720 * 1280 * 3))
+        val fake = ObjectDetector { f ->
+            if (f.width == 720 && f.height == 720) listOf(Detection("motorcycle", 0.7, 0.4, 0.4, 0.5, 0.5)) else emptyList()
+        }
+        val found = TiledDetector(fake).detect(frame)
+        // Each tile reports the same spot of its own square; three different places in the frame.
+        assertEquals(3, found.count { it.label == "motorcycle" })
+        val first = found.minBy { it.y1 }
+        assertEquals(0.4 * 720 / 1280, first.y1, 1e-6)
+        assertEquals(0.4, first.x1, 1e-6)
+    }
+
+    @Test
+    fun `a thing cut by a tile edge is kept once`() {
+        val whole = Detection("person", 0.8, 0.10, 0.10, 0.20, 0.40)
+        val part = Detection("person", 0.6, 0.11, 0.10, 0.19, 0.25) // the top half, from a tile
+        assertEquals(listOf(whole), TiledDetector.mergeContained(listOf(part, whole)))
+    }
+
+    @Test
     fun `the detector input is the picture in blue-green-red planes on grey`() {
         val f = Frame(2, 1, byteArrayOf(10, 20, 30, 40, 50, 60))
         val input = YoloxDetector.letterbox(f, 4, ratio = 2.0)

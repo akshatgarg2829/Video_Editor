@@ -11,9 +11,10 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Looks at the video piece by piece: a few frames a second (small copies, 640 px on the long side)
+ * Looks at the video piece by piece: a few frames a second (copies 1280 px on the long side)
  * come out of FFmpeg, and for each one it measures brightness and sharpness and, with an
- * [ObjectDetector], finds the objects in it and whether the picture is turned sideways.
+ * [ObjectDetector], finds the objects in it (also small, far-away ones, with [TiledDetector]) and
+ * whether the picture is turned sideways.
  *
  * Each frame stands for the piece of video around it (half a second at 2 frames a second).
  */
@@ -23,6 +24,8 @@ class SceneAnalyzer(
     /** Shown in logs and saved with the result, e.g. "yolox_s". */
     private val detectorName: String? = null,
 ) {
+    private val tiled = detector?.let { TiledDetector(it) }
+
     suspend fun analyze(input: Path, info: VideoInfo, onProgress: suspend (Double) -> Unit = {}): SceneTimeline {
         if (info.width <= 0 || info.height <= 0 || info.duration <= 0) return SceneTimeline.Empty
         val rate = rateFor(info.duration)
@@ -74,15 +77,19 @@ class SceneAnalyzer(
         val brightness = FrameStats.brightness(frame)
         val sharpness = FrameStats.sharpness(frame)
         val d = detector ?: return FrameLook(emptyList(), brightness, sharpness, false)
+        val tiles = tiled!!
+        // Which way up the picture is: decided on the whole frame (quick).
         val upright = d.detect(frame)
         val uprightScore = orientationScore(upright)
         // Clearly upright (several confident things found): no need to try other turns.
-        if (uprightScore >= CLEARLY_UPRIGHT) return FrameLook(upright, brightness, sharpness, false)
+        if (uprightScore >= CLEARLY_UPRIGHT) return FrameLook(tiles.detect(frame, upright), brightness, sharpness, false)
         // Hardly anything found: maybe the picture is turned. Try both quarter turns.
-        val turned = listOf(true, false).map { d.detect(frame.rotated(it)) }.maxByOrNull { orientationScore(it) }!!
-        val turnedScore = orientationScore(turned)
+        val turned = listOf(true, false).map { frame.rotated(it).let { f -> f to d.detect(f) } }.maxByOrNull { orientationScore(it.second) }!!
+        val turnedScore = orientationScore(turned.second)
         val sideways = turnedScore >= MIN_TURNED_SCORE && turnedScore >= uprightScore * 2 + 0.3
-        return FrameLook(if (sideways) turned else upright, brightness, sharpness, sideways)
+        // Then the objects, small ones included, in the picture the right way up.
+        val objects = if (sideways) tiles.detect(turned.first, turned.second) else tiles.detect(frame, upright)
+        return FrameLook(objects, brightness, sharpness, sideways)
     }
 
     /** Frames → pieces. Sideways only counts when most frames over 1.5 s agree (no flicker). */
@@ -153,9 +160,12 @@ class SceneAnalyzer(
             else -> 0.5
         }
 
-        /** 640 px on the long side, even numbers (what FFmpeg's scaler likes). */
-        fun frameSize(width: Int, height: Int): Pair<Int, Int> {
-            val scale = 640.0 / max(width, height)
+        /**
+         * 1280 px on the long side (so far-away things are big enough in the tiles), even numbers
+         * (what FFmpeg's scaler likes).
+         */
+        fun frameSize(width: Int, height: Int, longSide: Int = 1280): Pair<Int, Int> {
+            val scale = longSide.toDouble() / max(width, height)
             fun even(v: Double) = max(2, (v / 2).roundToInt() * 2)
             return even(width * minOf(1.0, scale)) to even(height * minOf(1.0, scale))
         }
