@@ -644,6 +644,33 @@ The app's Editor shows the video type and the understood line in "What the AI di
 in your video** list (car 0:13, person 0:10…). Tapping one asks, then edits again with the description
 "remove the parts with car" (`POST /projects/{id}/reedit` with `{"changes": {"brief": "…"}}`).
 
+### Montage mode
+
+"create a montage from them", "frag movie of my best kills", "montage bana do" (the app's **Montage**
+template says it too). Instead of a highlight reel (`EditPlanner.planMontage`):
+
+- **Short plays**: one around each strong moment (gunfire, loud peaks, motion), 5 beats long
+  (about 2.4 s at 124 BPM; "fast": 4 beats, "calm": 8). Strong moment = the highest score within
+  1.5 s either side; dead time and bad shots are skipped.
+- **Every clip counts**: with several clips joined (up to **20** now), each clip gives at least its own
+  best play, and no play runs across the edge of a clip (the worker tells the engine where each
+  clip starts: `EditRequest.clipStarts`).
+- **Cut on the beat**: every play lasts whole beats of the music, which starts on a beat, so every
+  cut lands on one.
+- **Slow motion** (half speed, a punch-in zoom) on the 1–3 best plays, for 0.8 s around the moment;
+  the play is shortened so it still lasts whole beats.
+- **Build-up**: weaker plays first, ending on the best; "best first" opens with it instead.
+- **Sound**: the music leads (energetic unless the prompt names a mood); the game sound plays at 45 %
+  under it, so gunshots still punch through. Captions only if asked.
+- Length: about a quarter of the footage (15–90 s), or the prompt's length.
+- **Rendering out of time order**: plays don't follow the footage's order, so the renderer first cuts
+  each play into a small file (in `play-order/` in the job folder) and joins them in play order, then
+  renders as usual. One FFmpeg run would keep every frame between plays in memory, which runs out
+  of RAM on 4K footage. Clips moved around in **Edit by hand** use the same path.
+
+"What the AI did" says, e.g., `Montage: 14 plays from 10 clips, cut on the beat (124 BPM), slow motion
+on 2 plays, ending on the best play.`
+
 ### Several Shorts from one video
 
 "make 10 shorts of 10s each with the best killing moments", "5 reels of 30 seconds", "das short

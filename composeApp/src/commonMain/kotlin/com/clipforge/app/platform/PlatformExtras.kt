@@ -28,7 +28,7 @@ class UserCancelledException : Exception("Cancelled")
 
 /** Several videos at once, the camera, or the system file browser (which includes Google Drive). */
 interface MultiVideoPicker {
-    /** The gallery, choosing up to 9 videos. */
+    /** The gallery, choosing up to 20 videos. */
     fun pickMany()
     /** Records a new video with the camera app. */
     fun record()

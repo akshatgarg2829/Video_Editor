@@ -53,6 +53,8 @@ class ClaudePlanner(
         val after: Double? = null,
         val shorts: Int? = null,
         @kotlinx.serialization.SerialName("short_seconds") val shortSeconds: Int? = null,
+        val montage: Boolean = false,
+        @kotlinx.serialization.SerialName("best_first") val bestFirst: Boolean = false,
     )
 
     /**
@@ -101,6 +103,8 @@ class ClaudePlanner(
             after = a.after?.coerceIn(0.0, 10.0),
             shortsCount = a.shorts?.takeIf { it >= 2 }?.coerceAtMost(CommandReader.MAX_SHORTS),
             shortSeconds = a.shortSeconds?.coerceIn(3, 180),
+            montage = a.montage,
+            montageBestFirst = a.bestFirst,
             readBy = "claude",
         )
     }
@@ -206,8 +210,10 @@ class ClaudePlanner(
             - before / after: seconds of margin if the request says so, else null.
             - shorts: how many separate videos to make if the request asks for several ("10 shorts", "5 reels"), else null.
             - short_seconds: the length of each of those in seconds ("of 10 s each"), else null.
+            - montage: true if the creator wants a montage / frag movie (short plays cut to music).
+            - best_first: true if the montage should open with the best play (else it ends on it).
             Answer with only the JSON object:
-            {"action": "...", "objects": [], "gunshots": false, "words": [], "said": "", "mute": false, "denoise": false, "unknown": [], "before": null, "after": null, "shorts": null, "short_seconds": null}
+            {"action": "...", "objects": [], "gunshots": false, "words": [], "said": "", "mute": false, "denoise": false, "unknown": [], "before": null, "after": null, "shorts": null, "short_seconds": null, "montage": false, "best_first": false}
         """.trimIndent()
 
         private val SYSTEM = """

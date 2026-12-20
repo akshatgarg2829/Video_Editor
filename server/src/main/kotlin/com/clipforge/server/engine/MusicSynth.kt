@@ -27,13 +27,16 @@ object MusicSynth {
     private val POP = listOf(listOf(57, 60, 64), listOf(53, 57, 60), listOf(48, 52, 55), listOf(55, 59, 62))
     private val JAZZY = listOf(listOf(48, 52, 55, 59), listOf(57, 60, 64, 67), listOf(53, 57, 60, 64), listOf(55, 59, 62, 65))
 
+    /** The tempo of each mood's music: a montage cuts on these beats (the first beat is at 0). */
+    fun bpm(mood: MusicMood): Double = when (mood) {
+        MusicMood.Energetic -> 124.0
+        MusicMood.Chill -> 86.0
+        MusicMood.Calm -> 68.0
+    }
+
     fun write(file: Path, seconds: Double, mood: MusicMood, seed: Int = 7) {
         val total = (seconds * RATE).toInt().coerceAtLeast(RATE)
-        val bpm = when (mood) {
-            MusicMood.Energetic -> 124.0
-            MusicMood.Chill -> 86.0
-            MusicMood.Calm -> 68.0
-        }
+        val bpm = bpm(mood)
         val chords = if (mood == MusicMood.Energetic) POP else JAZZY
         val beat = 60.0 / bpm
         val bar = beat * 4

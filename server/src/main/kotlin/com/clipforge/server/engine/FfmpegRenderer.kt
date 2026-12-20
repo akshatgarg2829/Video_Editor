@@ -1,5 +1,6 @@
 package com.clipforge.server.engine
 
+import com.clipforge.server.video.Segment
 import com.clipforge.server.video.VideoProcessingException
 import com.clipforge.server.video.runProgram
 import kotlinx.coroutines.sync.Mutex
@@ -25,6 +26,67 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
     private val log = LoggerFactory.getLogger(FfmpegRenderer::class.java)
 
     suspend fun render(
+        input: Path,
+        info: VideoInfo,
+        plan: RenderPlan,
+        output: Path,
+        workDir: Path,
+        onProgress: suspend (Double) -> Unit,
+    ): RenderResult {
+        // Clips played out of time order (a montage ending on its best play, or clips moved by
+        // hand) are cut into small files and joined in play order first. Doing it in one FFmpeg
+        // run would hold every frame between a clip and the ones played before it in memory,
+        // which for 4K footage runs out of RAM.
+        if (outOfOrder(plan.clips)) {
+            val (joined, joinedInfo, joinedPlan) = reorder(input, info, plan, workDir)
+            return renderInOrder(joined, joinedInfo, joinedPlan, output, workDir, onProgress)
+        }
+        return renderInOrder(input, info, plan, output, workDir, onProgress)
+    }
+
+    /** Cuts each clip of [plan] into its own small file and joins them in play order. */
+    private suspend fun reorder(input: Path, info: VideoInfo, plan: RenderPlan, workDir: Path): Triple<Path, VideoInfo, RenderPlan> {
+        val (workW, workH) = workSize(info, plan)
+        val dir = Files.createDirectories(workDir.resolve("play-order"))
+        val list = StringBuilder()
+        val clips = mutableListOf<PlannedClip>()
+        var at = 0.0
+        plan.clips.forEachIndexed { i, c ->
+            val part = dir.resolve("part_%03d.mkv".format(Locale.ROOT, i))
+            var made = 0.0
+            val command = buildList {
+                addAll(listOf(ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-y"))
+                addAll(listOf("-ss", fmt(c.source.start), "-i", input.toAbsolutePath().toString(), "-t", fmt(c.source.length)))
+                addAll(listOf("-map", "0:v:0", "-vf", "scale=$workW:$workH,setsar=1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "15"))
+                if (info.hasAudio) addAll(listOf("-map", "0:a:0", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2")) else add("-an")
+                addAll(listOf("-progress", "pipe:1", part.toAbsolutePath().toString()))
+            }
+            runProgram(
+                command,
+                missingMessage = MediaAnalyzer.MISSING_FFMPEG,
+                failedMessage = "Editing failed while rendering the video.",
+                directory = workDir,
+            ) { line ->
+                if (line.startsWith("out_time_us=")) line.substringAfter('=').toLongOrNull()?.takeIf { it > 0 }?.let { made = it / 1_000_000.0 }
+            }
+            val length = (if (made > 0) minOf(made, c.source.length) else c.source.length) - 0.01
+            clips += c.copy(source = Segment(at, at + length.coerceAtLeast(0.05)))
+            at += if (made > 0) made else c.source.length
+            list.append("file '").append(part.fileName.toString()).append("'\n")
+        }
+        Files.writeString(dir.resolve("list.txt"), list.toString())
+        val joined = workDir.resolve("play-order.mkv")
+        runProgram(
+            listOf(ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", joined.toAbsolutePath().toString()),
+            missingMessage = MediaAnalyzer.MISSING_FFMPEG,
+            failedMessage = "Editing failed while rendering the video.",
+            directory = dir,
+        ) { }
+        dir.toFile().listFiles()?.filter { it.name.startsWith("part_") }?.forEach { it.delete() }
+        return Triple(joined, info.copy(duration = at, width = workW, height = workH), plan.copy(clips = clips))
+    }
+
+    private suspend fun renderInOrder(
         input: Path,
         info: VideoInfo,
         plan: RenderPlan,
@@ -179,12 +241,22 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
     companion object {
         fun fmt(v: Double): String = String.format(Locale.ROOT, "%.3f", v)
 
+        /** True when some clip plays before one that comes earlier in the source. */
+        fun outOfOrder(clips: List<PlannedClip>): Boolean =
+            clips.zipWithNext().any { (a, b) -> b.source.start < a.source.start }
+
+        /** The size pictures are worked on: the source's shape, at most 1080 tall (2160 for 4K output). */
+        fun workSize(info: VideoInfo, plan: RenderPlan): Pair<Int, Int> {
+            val workH = minOf(info.height, if (plan.height > 1080 || plan.width > 1920) 2160 else 1080).let { it / 2 * 2 }
+            val workW = (info.width.toDouble() * workH / info.height).toInt() / 2 * 2
+            return workW to workH
+        }
+
         /** Builds the whole filter graph. Public for tests. */
         fun graph(info: VideoInfo, plan: RenderPlan, burnCaptions: Boolean, music: Boolean, features: FfmpegFeatures): String {
             val parts = mutableListOf<String>()
             // Work at the source's shape, at most 1080 tall, so zooms and joins are cheap.
-            val workH = minOf(info.height, if (plan.height > 1080 || plan.width > 1920) 2160 else 1080).let { it / 2 * 2 }
-            val workW = (info.width.toDouble() * workH / info.height).toInt() / 2 * 2
+            val (workW, workH) = workSize(info, plan)
             // "Mute it": the video's own sound is left out entirely (music, if on, is still added).
             val audio = info.hasAudio && !plan.muteSource
             val inputs = StringBuilder()
@@ -236,6 +308,7 @@ class FfmpegRenderer(private val ffmpeg: String = "ffmpeg") {
                         clean += "highpass=f=70"
                         if (features.afftdn) clean += "afftdn=nf=-25"
                     }
+                    if (plan.sourceGain != 1.0) clean += "volume=${fmt(plan.sourceGain)}"
                     if (clean.isNotEmpty()) {
                         parts += "[ac]${clean.joinToString(",")}[acl]"
                         voice = "[acl]"

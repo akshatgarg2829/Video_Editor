@@ -534,6 +534,128 @@ class EditPlanner {
         }
     }
 
+    /**
+     * A montage (a "frag movie"): many short plays, one around each strong moment, cut so every
+     * cut lands on a beat of the music, with slow motion on the best plays and a build-up that ends
+     * on the best one ([bestFirst]: opens with it). Several clips: each clip gives at least its own
+     * best play, and no play runs across the edge of a clip. The music leads; the game sound
+     * stays under it, so gunshots still punch through.
+     */
+    fun planMontage(original: Analysis, request: EditRequest, intent: PromptIntent, bestFirst: Boolean): EditDecision {
+        val analysis = trusted(original, request)
+        val context = context(analysis, request, intent).copy(highlightMode = true)
+        val style = context.style
+        val info = analysis.info
+        val duration = info.duration
+        val scores = context.scores
+        val music = if (intent.music == false) null else intent.musicMood ?: MusicMood.Energetic
+        val beat = 60.0 / MusicSynth.bpm(music ?: MusicMood.Energetic)
+        val beatsPerPlay = when (intent.fastPace) {
+            true -> 4
+            false -> 8
+            null -> 5
+        }
+        val playLength = beatsPerPlay * beat
+
+        // The clips' edges (one clip: the whole video).
+        val starts = request.clipStarts.filter { it < duration - 0.5 }.ifEmpty { listOf(0.0) }.sorted()
+        val clips = starts.mapIndexed { i, s -> Segment(s, starts.getOrNull(i + 1) ?: duration) }
+        val avoid = context.units.filter { it.dead }.map { it.span } +
+            com.clipforge.server.engine.vision.ShotQuality.badShots(analysis.scenes).map { Segment(it.start, it.end) }
+
+        // Strong moments: the highest score within a second and a half either side.
+        val step = scores.step
+        val reach = max(1, (1.5 / step).roundToInt())
+        val peaks = scores.total.indices.filter { i ->
+            val t = i * step
+            t < duration && avoid.none { t >= it.start && t < it.end } &&
+                (max(0, i - reach)..min(scores.total.size - 1, i + reach)).all { scores.total[it] <= scores.total[i] }
+        }.sortedByDescending { scores.total[it] }
+
+        fun window(i: Int): Segment? {
+            val t = i * step
+            val clip = clips.firstOrNull { t >= it.start && t < it.end } ?: return null
+            val length = if (clip.length >= playLength) playLength else (kotlin.math.floor(clip.length / beat) * beat).takeIf { it >= 2 * beat } ?: return null
+            var a = t - 0.45 * length
+            a = a.coerceIn(clip.start, clip.end - length)
+            return Segment(a, a + length)
+        }
+
+        val target = intent.targetSeconds?.toDouble()
+            ?: request.targetSeconds?.toDouble()?.takeIf { it < duration * 0.6 }
+            ?: (duration * 0.25).coerceIn(min(15.0, duration), 90.0)
+        val count = max(clips.size, (target / playLength).roundToInt()).coerceIn(1, MAX_MONTAGE_PLAYS)
+        val chosen = mutableListOf<Pair<Segment, Int>>() // the play and its peak (score index)
+        fun take(i: Int): Boolean {
+            val w = window(i) ?: return false
+            if (chosen.any { (c, _) -> w.start < c.end + 0.5 && w.end > c.start - 0.5 }) return false
+            chosen += w to i
+            return true
+        }
+        // Every clip's own best play first, then the strongest of the rest.
+        for (clip in clips) peaks.firstOrNull { it * step >= clip.start && it * step < clip.end && take(it) }
+        for (i in peaks) {
+            if (chosen.size >= count) break
+            take(i)
+        }
+        if (chosen.isEmpty()) return plan(original, request, intent)
+
+        // Build-up: weaker plays first, the best last (or the best first).
+        val ordered = if (bestFirst) chosen.sortedByDescending { scores.total[it.second] } else chosen.sortedBy { scores.total[it.second] }
+        val slowMo = chosen.sortedByDescending { scores.total[it.second] }.take(max(1, min(3, chosen.size / 5))).map { it.second }.toSet()
+        val planned = mutableListOf<PlannedClip>()
+        ordered.forEachIndexed { n, (w, i) ->
+            val t = i * step
+            val flash = n > 0
+            if (i in slowMo && w.length >= 3 * beat) {
+                // Half speed for the moment itself; the play is shortened so it still lasts whole beats.
+                val slow = min(SLOW_MO_SECONDS, w.length / 3)
+                val end = w.end - slow // half speed doubles the slow part: the output keeps w.length
+                val s0 = (t - slow / 2).coerceIn(w.start + 0.1, end - slow - 0.1)
+                planned += PlannedClip(Segment(w.start, s0), flash = flash)
+                planned += PlannedClip(Segment(s0, s0 + slow), zoom = style.peakZoom, speed = 0.5)
+                planned += PlannedClip(Segment(s0 + slow, end))
+            } else {
+                planned += PlannedClip(w, zoom = if (n % 3 == 2) 1.06 else 1.0, flash = flash)
+            }
+        }
+        val (width, height) = EditStyle.outputSize(request.aspectRatio, request.quality)
+        val wantCaptions = intent.captions == true
+        val captionStyle = if (wantCaptions) style.captionStyle else CaptionStyle.None
+        val plan = RenderPlan(
+            clips = planned,
+            width = width,
+            height = height,
+            fps = request.fps,
+            reframe = EditStyle.reframe(request.type, request.aspectRatio, info.width, info.height),
+            color = intent.color ?: if (request.colorGrade) style.color else null,
+            denoise = false,
+            levelLoudness = request.cleanAudio,
+            music = music,
+            // The music leads; the game sound sits under it, so gunshots still come through.
+            musicGain = 0.8,
+            duckThreshold = 1.0,
+            sourceGain = if (music != null) MONTAGE_SOURCE_GAIN else 1.0,
+            captions = if (wantCaptions) CaptionBuilder.chunks(analysis.words, planned, captionStyle) else emptyList(),
+            captionStyle = captionStyle,
+            thumbnailAt = bestMomentInOutput(planned, scores),
+        )
+        val summary = Summarizer.summarize(analysis, request, intent, plan, scores, context.units, 0, 0, true, BadShotCut(emptyList()), context)
+        val bpm = MusicSynth.bpm(music ?: MusicMood.Energetic).roundToInt()
+        val line = "Montage: ${chosen.size} plays" + (if (clips.size > 1) " from ${clips.size} clips" else "") +
+            (if (music != null) ", cut on the beat ($bpm BPM)" else "") +
+            ", slow motion on ${slowMo.size} ${if (slowMo.size == 1) "play" else "plays"}, " +
+            (if (bestFirst) "opening with the best play." else "ending on the best play.")
+        val actions = summary.actions.toMutableList()
+        actions.add(actions.indexOfFirst { it.startsWith("Video type") || it.startsWith("Understood") }.let { if (it < 0) 0 else it + 1 }.coerceAtMost(actions.size).let { idx ->
+            // After the type and understood lines.
+            var k = idx
+            while (k < actions.size && actions[k].startsWith("Understood")) k++
+            k
+        }, line)
+        return EditDecision(plan, summary.copy(actions = actions.filterNot { it.startsWith("Picked the") }, timeline = EditTimeline.fromPlan(plan)))
+    }
+
     /** The best non-overlapping stretches of [length] seconds, best first. */
     fun pickMoments(analysis: Analysis, scores: Scores, units: List<Unit>, count: Int, length: Double): List<Segment> {
         val duration = analysis.info.duration
@@ -784,6 +906,13 @@ class EditPlanner {
 
         /** A highlight reel keeps at most this share of the footage unless the prompt asks for more. */
         const val MAX_REEL_SHARE = 0.6
+
+        /** Most plays in one montage. */
+        const val MAX_MONTAGE_PLAYS = 40
+        /** How long the slowed-down moment lasts in the footage (it plays twice as long). */
+        const val SLOW_MO_SECONDS = 0.8
+        /** The game sound's level under a montage's music. */
+        const val MONTAGE_SOURCE_GAIN = 0.45
 
         /** Around each part a command removes, a little extra goes too (the bike entering and leaving). */
         const val REMOVE_MARGIN = 0.3

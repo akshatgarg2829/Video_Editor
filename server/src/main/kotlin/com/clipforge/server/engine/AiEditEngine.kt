@@ -89,10 +89,10 @@ class AiEditEngine(
         if (request.manual == null && command.isSeries) {
             return series(input, output, read, analysis, intent, command, workDir, onProgress)
         }
-        val decision = if (request.manual != null) {
-            planner.manual(analysis, request, request.manual)
-        } else {
-            plan(analysis, read, intent)
+        val decision = when {
+            request.manual != null -> planner.manual(analysis, request, request.manual)
+            command.montage -> planner.planMontage(analysis, read, intent, command.montageBestFirst)
+            else -> plan(analysis, read, intent)
         }
         log.info("Plan ({}): {} clips, {} s → {} s", decision.summary.planner, decision.plan.clips.size, analysis.info.duration.toInt(), decision.plan.outputSeconds.toInt())
         onProgress(ProcessingStep.Planning, 1.0)
@@ -215,6 +215,8 @@ class AiEditEngine(
 
     override suspend fun filmstrip(video: Path, durationSeconds: Double, frames: Int, output: Path): Boolean =
         renderer.filmstrip(video, durationSeconds, frames, output)
+
+    override suspend fun durationOf(video: Path): Double = analyzer.probe(video).duration
 
     override suspend fun audioClip(video: Path, startSeconds: Double, endSeconds: Double, output: Path) =
         renderer.audioClip(video, startSeconds, endSeconds, output)

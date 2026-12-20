@@ -75,6 +75,8 @@ data class EditRequest(
     val shortsCount: Int? = null,
     /** Chosen in the app: each Short's length in seconds. Wins over the description's length. */
     val shortSeconds: Int? = null,
+    /** Several clips joined into one video: where each clip starts in it, in seconds (empty: one clip). */
+    val clipStarts: List<Double> = emptyList(),
 )
 
 // =====================================================================================
@@ -208,6 +210,8 @@ data class RenderPlan(
     val musicStart: Double = 0.0,
     /** Leave out the video's own sound (only the music, if any, is heard). */
     val muteSource: Boolean = false,
+    /** The video's own sound level under the music (1 = as recorded; a montage puts the music first). */
+    val sourceGain: Double = 1.0,
 ) {
     val outputSeconds: Double get() = clips.sumOf { it.outputLength }
 }

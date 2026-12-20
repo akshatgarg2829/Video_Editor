@@ -219,4 +219,4 @@ private class AndroidPlayBilling(context: Context) {
     private fun message(result: BillingResult) = "Google Play: ${result.debugMessage.ifBlank { "error ${result.responseCode}" }}"
 }
 
-private const val MAX_CLIPS = 9
+private const val MAX_CLIPS = com.clipforge.app.presentation.newproject.NewProjectUiState.MAX_CLIPS

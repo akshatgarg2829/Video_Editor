@@ -47,7 +47,7 @@ data class NewProjectUiState(
         }
 
     companion object {
-        const val MAX_CLIPS = 9
+        const val MAX_CLIPS = 20
     }
 }
 

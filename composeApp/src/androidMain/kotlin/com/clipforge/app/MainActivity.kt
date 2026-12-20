@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
             else -> return
         }
         lifecycleScope.launch {
-            val videos = withContext(Dispatchers.IO) { uris.take(9).mapNotNull { readVideoInfo(this@MainActivity, it) } }
+            val videos = withContext(Dispatchers.IO) { uris.take(com.clipforge.app.presentation.newproject.NewProjectUiState.MAX_CLIPS).mapNotNull { readVideoInfo(this@MainActivity, it) } }
             IncomingShares.offer(videos)
         }
     }

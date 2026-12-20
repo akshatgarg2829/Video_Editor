@@ -42,8 +42,12 @@ data class EditCommand(
     val shortsCount: Int? = null,
     /** How long each of those is, in seconds ("of 10 s each"); null: the usual Short length. */
     val shortSeconds: Int? = null,
+    /** "Make a montage": short plays cut on the music's beat, slow motion on the best, a build-up. */
+    val montage: Boolean = false,
+    /** "…best first": the montage opens with its best play instead of ending on it. */
+    val montageBestFirst: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = action == CommandAction.None && !muteSource && !denoise && shortsCount == null
+    val isEmpty: Boolean get() = action == CommandAction.None && !muteSource && !denoise && shortsCount == null && !montage
     val isSeries: Boolean get() = (shortsCount ?: 0) >= 2
 
     /** "remove every part with bike", "keep only the gunshots", "mute the video's own sound". */
@@ -60,6 +64,7 @@ data class EditCommand(
             CommandAction.KeepOnly -> add("keep only the parts with $things")
             CommandAction.None -> Unit
         }
+        if (montage) add("make a montage" + if (montageBestFirst) " opening with the best play" else " ending on the best play")
         shortsCount?.let { n -> add("make $n Shorts" + (shortSeconds?.let { " of $it s each" } ?: "") + " from the best moments") }
         if (muteSource) add("mute the video's own sound")
         if (denoise) add("clean up background noise")
@@ -206,6 +211,14 @@ object CommandReader {
             after = after?.coerceIn(0.0, 10.0),
             shortsCount = shortsCount,
             shortSeconds = shortSeconds,
+            montage = MONTAGE.any { has(it) },
+            montageBestFirst = BEST_FIRST.any { has(it) },
         )
     }
+
+    /** What a montage is called: "montage", "frag movie", "montage bana do". */
+    private val MONTAGE = listOf("montage", "montages", "frag movie", "fragmovie", "frag edit", "kill edit", "kills edit", "kill montage")
+
+    /** "Start with the best": open the montage with its best play. */
+    private val BEST_FIRST = listOf("best first", "start with the best", "begin with the best", "best play first", "best at the start", "open with the best", "hook first")
 }

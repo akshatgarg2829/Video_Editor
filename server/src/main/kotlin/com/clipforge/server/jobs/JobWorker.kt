@@ -135,7 +135,8 @@ class JobWorker(
             val input = folder.resolve("input")
             live?.log("Getting the footage (${footage.sizeBytes / 1_000_000} MB)")
             storage.download(footage.storageKey, input)
-            // Several clips: join them into one video first.
+            // Several clips: join them into one video first, noting where each starts (a montage keeps to them).
+            var clipStarts = emptyList<Double>()
             if (job.options.extraMediaIds.isNotEmpty()) {
                 val parts = mutableListOf(folder.resolve("part0").also { Files.move(input, it) })
                 job.options.extraMediaIds.forEachIndexed { i, id ->
@@ -145,6 +146,8 @@ class JobWorker(
                     parts.add(part)
                 }
                 live?.log("Joining ${parts.size} clips into one video")
+                val lengths = parts.map { processor.durationOf(it) }
+                if (lengths.all { it > 0 }) clipStarts = lengths.runningFold(0.0) { a, b -> a + b }.dropLast(1)
                 processor.join(parts, input)
                 parts.forEach { Files.deleteIfExists(it) }
                 // Kept so the Editor can show the joined footage ("before") next to the edit.
@@ -154,7 +157,7 @@ class JobWorker(
 
             // The footage's measurements from an earlier edit, if any: re-edits skip straight to planning.
             val base = if (job.manual != null) jobs.currentEdit(projects, job.userId, job.projectId)?.summary else null
-            val request = job.toEditRequest().copy(base = base)
+            val request = job.toEditRequest().copy(base = base, clipStarts = clipStarts)
             val cacheKey = analysisKey(job.userId, sourceId(job), request)
             val cached = loadAnalysis(cacheKey, folder)
             if (cached == null && job.kind == JobKind.Edit) makeThumbnail(job, input, folder, "src", 1.0)

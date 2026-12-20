@@ -151,6 +151,8 @@ class StudioApiTest {
             Files.write(output, byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1))
         }
 
+        override suspend fun durationOf(video: Path): Double = 10.0
+
         override suspend fun join(inputs: List<Path>, output: Path) {
             joined += inputs.size
             Files.write(output, ByteArray(20))
@@ -334,6 +336,21 @@ class StudioApiTest {
         client.waitFor(token, job.id)
         assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/projects/$projectId/active-job") { bearerAuth(token) }.status)
         fake.gate = null
+    }
+
+    @Test
+    fun `joined clips tell the engine where each starts, and 20 clips fit`() = apiTest { client ->
+        val token = client.signUp("montage@test.dev")
+        val projectId = client.project(token)
+        val ids = (1..20).map { client.upload(token) }
+        val job = client.startEdit(token, projectId, ids.first(), ids.drop(1)).body<JobDto>()
+        assertEquals(JobStatus.Done, client.waitFor(token, job.id).status)
+        val sent = fake.requests.last()
+        assertEquals((0 until 20).map { it * 10.0 }, sent.clipStarts)
+        // 21 clips is too many.
+        val more = (1..1).map { client.upload(token) }
+        val tooMany = client.startEdit(token, projectId, ids.first(), ids.drop(1) + more)
+        assertEquals(HttpStatusCode.BadRequest, tooMany.status)
     }
 
     // ------------------------------------------------------------------ live view

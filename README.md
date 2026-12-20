@@ -246,6 +246,9 @@ vertical videos from the best moments (one analysis), listed in the Editor to pl
 **Live view** ✅: watch an edit while the server works on it (the picture it's looking at with boxes, what's seen,
 bad shots, the plan, rendering, the log), in the app (**Watch live** on Processing) or in a browser on the PC.
 
+**Montage mode** ✅: "create a montage from them" (up to 20 clips): short plays cut on the music's beat, slow motion on the
+best plays, a build-up ending on the best one, every clip used, music first with the game sound under it.
+
 Other work:
 
 1. **Upload, part 2:** resume after a lost connection (instead of starting over).

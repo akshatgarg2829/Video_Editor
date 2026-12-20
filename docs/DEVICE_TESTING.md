@@ -369,6 +369,14 @@ Needs `VISION_MODEL` for objects (test 26).
 - [ ] Close the app completely during an edit, open it again and tap the project: the same progress screen.
 - [ ] A finished project still opens the Editor.
 
+### 31. Montage from several clips
+- [ ] New project: add 10 short gameplay clips (up to 20 allowed now), Gaming, description **"create a montage from them"**
+  (or the **Montage** template).
+- [ ] The result: many short plays (about 2.4 s), cut on the beat of energetic music, game sound lower under it, a slow-motion
+  moment on the best plays, ending on the best play. Every clip appears at least once.
+- [ ] "What the AI did": `Montage: N plays from 10 clips, cut on the beat (124 BPM), slow motion on …, ending on the best play.`
+- [ ] **"montage, best first"** opens with the best play; **"fast montage"** makes the plays shorter; **"montage, no music"** keeps the game sound.
+
 ### 13. Moving around the app (quick check)
 
 - [ ] Opening screens slides them in from the right; Back slides them out.

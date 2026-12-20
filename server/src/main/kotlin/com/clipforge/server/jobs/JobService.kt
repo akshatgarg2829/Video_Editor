@@ -282,6 +282,6 @@ class JobService(
     companion object {
         const val MAX_BRIEF_LENGTH = 2000
         const val MAX_SECONDS = 43_200
-        const val MAX_EXTRA_CLIPS = 8
+        const val MAX_EXTRA_CLIPS = 19
     }
 }

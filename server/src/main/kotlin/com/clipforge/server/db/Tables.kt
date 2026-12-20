@@ -99,7 +99,7 @@ object EditJobsTable : Table("edit_jobs") {
     val startedAt = timestampWithTimeZone("started_at").nullable()
     val finishedAt = timestampWithTimeZone("finished_at").nullable()
     val editType = varchar("edit_type", 20)        // added by V8
-    val options = varchar("options", 500)
+    val options = varchar("options", 2000)
     val kind = varchar("kind", 20)
     val summary = text("summary").nullable()
     val manual = text("manual").nullable() // added by V9
