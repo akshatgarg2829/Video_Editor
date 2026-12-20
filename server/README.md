@@ -664,6 +664,27 @@ edit summary lists them all (`shorts`: index, title, where it starts in the foot
 `mediaId`). Each can be downloaded with `GET /api/v1/media/{mediaId}/download`. In the app's Editor,
 **Your N Shorts** lists them: tap one to play it, **Save** / **Share** each, or **Save all** to the gallery.
 
+## Live view (watching an edit while the server works)
+
+Every running edit keeps a small **live state** in memory (`engine/Live.kt`): the step and progress,
+the **latest picture** being looked at (the right way up, at most 480 px, about 3 a second) with the
+**boxes** the detector found, what's been **seen** so far (1 s or more), the **bad shots**, the
+**video type** and **understood** line, the **plan** (kept / cut stretches, or the Shorts picked),
+"Rendering Short 3 of 10", and the last 14 **log** lines. The engine and the worker write to it as
+they go (through the coroutine context), so watching costs almost nothing. It stays 15 minutes
+after the edit ends.
+
+| Method and path | Does |
+|---|---|
+| `GET /api/v1/jobs/{id}/live` | the live state (JSON); 404 when there's none (finished long ago, or the server restarted) |
+| `GET /api/v1/jobs/{id}/live/frame` | the latest picture (JPEG) |
+| `GET /api/v1/jobs/{id}/live/link` | a 2-hour link to watch it in a browser: `/live/{id}?t=…` |
+| `GET /live/{id}?t=…` | the browser page (no login: the signed link is the permission) |
+
+In the app: **Watch live** on the Processing screen. The page on the computer: tap **Copy link** in
+the live view, or open `http://localhost:8080/live/{jobId}?t=…` there; it shows the same thing,
+bigger, refreshed every second.
+
 ## Captions (speech-to-text)
 
 Speech-to-text runs on the **footage**, in the `transcribing` stage, word by word (`whisper-cli -ml 1

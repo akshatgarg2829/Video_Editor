@@ -37,9 +37,15 @@ class MediaAnalyzer(
         onProgress: suspend (ProcessingPart, Double) -> Unit,
     ): Analysis {
         val info = probe(input)
+        val live = liveState()
+        live?.footage(info.duration)
+        live?.log("Footage: ${Summarizer.clock(info.duration)}, ${info.width}×${info.height}${if (info.hasAudio) "" else ", no sound"}")
+        live?.log("Measuring sound and motion" + if (scenes != null) ", and saving pictures to look at" else "")
         // One decode of the video gives both the sound/motion signals and small pictures to look at.
         val frames = if (scenes != null && info.width > 0) com.clipforge.server.engine.vision.SceneAnalyzer.framesFor(info, workDir) else null
         val signals = measureSignals(input, info, frames) { onProgress(ProcessingPart.Signals, it) }
+        live?.log("Sound measured: ${signals.silences.size} silences, ${signals.sceneCuts.size} scene changes, ${signals.bursts.values.sum().toInt()} sudden sounds")
+        if (frames != null) live?.log("Looking at the pictures (${frames.rate.let { if (it >= 1) "${it.toInt()} a second" else "1 every ${(1 / it).toInt()} s" }})")
         val pictures = if (scenes != null && frames != null) {
             try {
                 scenes.analyzeFrames(frames, info.duration) { onProgress(ProcessingPart.Pictures, it) }
@@ -51,6 +57,10 @@ class MediaAnalyzer(
         } else {
             com.clipforge.server.engine.vision.SceneTimeline.Empty
         }
+        if (!pictures.isEmpty) {
+            live?.log("Seen: " + pictures.labelSeconds().take(5).joinToString { "${it.first} ${it.second.toInt()} s" }.ifEmpty { "nothing recognised" })
+        }
+        if (speech != null && info.hasAudio) live?.log("Listening for speech (Whisper)")
         val transcript = if (speech != null && info.hasAudio) {
             try {
                 speech.recognize(input, workDir, language, wantFillers) { onProgress(ProcessingPart.Speech, it) }

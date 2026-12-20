@@ -17,6 +17,8 @@ sealed interface Screen {
     data class NewProject(val preset: EditType? = null, val shared: Boolean = false) : Screen
     data class AiSettings(val type: EditType, val mediaId: String, val extraMediaIds: List<String> = emptyList()) : Screen
     data class Processing(val jobId: String) : Screen
+    /** Watching the server work on an edit, live. */
+    data class Live(val jobId: String) : Screen
     data class Editor(val projectId: String) : Screen
     data class Export(val projectId: String) : Screen
     /** The hand editor (timeline, captions, text, music, versions). */

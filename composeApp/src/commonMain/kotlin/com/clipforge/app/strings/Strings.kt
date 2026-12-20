@@ -359,6 +359,36 @@ object Strings {
             "$tools on · $aspect · $length · about $minutes min to render"
     }
 
+    object Live {
+        const val TITLE = "Live: the server at work"
+        const val WATCH_LIVE = "Watch live"
+        const val LOADING = "Connecting to the server…"
+        const val UNAVAILABLE = "There's no live view for this edit any more. It finished a while ago, or the server was restarted."
+        const val RECONNECTING = "Reconnecting…"
+        const val LOOKING_AT = "What the server is looking at"
+        const val NO_PICTURE = "Pictures appear once the server starts looking at the video."
+        const val PROGRESS = "Progress"
+        const val SEEN = "Seen so far"
+        const val TIMELINE = "Timeline"
+        const val LOG = "Log"
+        const val VIDEO_TYPE = "Video type"
+        const val UNDERSTOOD = "Understood"
+        const val NOW = "Now"
+        const val SIDEWAYS = "Turned sideways (shown upright)"
+        const val UPRIGHT = "Upright"
+        const val DONE = "Done. Go back to see the result."
+        const val BAD_SHOTS = "Bad shots"
+        const val PLAN = "Plan"
+        const val SHORTS = "Shorts"
+        const val ON_COMPUTER = "Watch on your computer"
+        const val COPY_LINK = "Copy link"
+        const val LINK_COPIED = "Link copied. Open it in a browser on the computer running the server."
+        fun failed(message: String) = "Failed: $message"
+        fun moment(at: String, of: String) = "$at of $of"
+        fun pictures(n: Int) = "$n pictures"
+        fun brightness(value: Double) = "brightness " + ((value * 100).toInt() / 100.0)
+    }
+
     object Processing {
         const val TITLE_WORKING = "AI is editing"
         const val TITLE_DONE = "Your edit is ready"

@@ -93,6 +93,10 @@ class AppContainer(
     val mediaRepository: MediaRepository by lazy {
         RemoteMediaRepository(MediaApi(httpClient, tokenRefresher, apiBaseUrl), videoFileReader, engineApi)
     }
+    /** Watching an edit while the server works on it. */
+    val liveRepository: com.clipforge.app.domain.repository.LiveRepository by lazy {
+        com.clipforge.app.data.remote.RemoteLiveRepository(JobsApi(httpClient, tokenRefresher), apiBaseUrl)
+    }
     val editJobRepository: EditJobRepository by lazy {
         RemoteEditJobRepository(JobsApi(httpClient, tokenRefresher), projectRepository, appScope, engine = engineApi)
     }

@@ -61,7 +61,13 @@ class SceneAnalyzer(
             currentCoroutineContext().ensureActive()
             val frame = readJpeg(file) ?: continue
             val time = index / frames.rate
-            looks += time to look(frame)
+            val look = look(frame)
+            looks += time to look
+            // Someone may be watching this edit live: the picture (the right way up) and what's in it.
+            com.clipforge.server.engine.liveState()?.let { live ->
+                val picture = if (!live.wantsFrame()) null else if (look.turn == 0) frame else frame.rotated(look.turn == 1)
+                live.frame(time, 1 / frames.rate, picture, look.objects, look.sidewaysVote, look.brightness)
+            }
             file.delete()
             onProgress((time / duration).coerceIn(0.0, 1.0))
         }
@@ -71,7 +77,14 @@ class SceneAnalyzer(
     }
 
     /** What one frame shows. */
-    data class FrameLook(val objects: List<Detection>, val brightness: Double, val sharpness: Double, val sidewaysVote: Boolean)
+    data class FrameLook(
+        val objects: List<Detection>,
+        val brightness: Double,
+        val sharpness: Double,
+        val sidewaysVote: Boolean,
+        /** How the picture was turned to find [objects]: 0 as recorded, 1 a quarter turn clockwise, -1 anticlockwise. */
+        val turn: Int = 0,
+    )
 
     fun look(frame: Frame): FrameLook {
         val brightness = FrameStats.brightness(frame)
@@ -84,12 +97,14 @@ class SceneAnalyzer(
         // Clearly upright (several confident things found): no need to try other turns.
         if (uprightScore >= CLEARLY_UPRIGHT) return FrameLook(tiles.detect(frame, upright), brightness, sharpness, false)
         // Hardly anything found: maybe the picture is turned. Try both quarter turns.
-        val turned = listOf(true, false).map { frame.rotated(it).let { f -> f to d.detect(f) } }.maxByOrNull { orientationScore(it.second) }!!
-        val turnedScore = orientationScore(turned.second)
+        val turns = listOf(true, false).map { cw -> Triple(cw, frame.rotated(cw), null as List<Detection>?) }
+            .map { (cw, f, _) -> Triple(cw, f, d.detect(f)) }
+        val turned = turns.maxByOrNull { orientationScore(it.third!!) }!!
+        val turnedScore = orientationScore(turned.third!!)
         val sideways = turnedScore >= MIN_TURNED_SCORE && turnedScore >= uprightScore * 2 + 0.3
         // Then the objects, small ones included, in the picture the right way up.
-        val objects = if (sideways) tiles.detect(turned.first, turned.second) else tiles.detect(frame, upright)
-        return FrameLook(objects, brightness, sharpness, sideways)
+        val objects = if (sideways) tiles.detect(turned.second, turned.third!!) else tiles.detect(frame, upright)
+        return FrameLook(objects, brightness, sharpness, sideways, if (!sideways) 0 else if (turned.first) 1 else -1)
     }
 
     /** Frames → pieces. Sideways only counts when most frames over 1.5 s agree (no flicker). */

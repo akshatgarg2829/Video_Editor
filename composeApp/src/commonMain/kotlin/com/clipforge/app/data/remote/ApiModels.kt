@@ -263,6 +263,42 @@ data class EditSummaryDto(
 )
 
 @Serializable
+data class LiveBoxDto(val label: String, val confidence: Double, val x1: Double, val y1: Double, val x2: Double, val y2: Double)
+
+@Serializable
+data class LiveSpanDto(val start: Double, val end: Double, val label: String = "")
+
+/** `GET /api/v1/jobs/{id}/live`. */
+@Serializable
+data class LiveDto(
+    val step: String = "",
+    val progress: Int = 0,
+    val footageSeconds: Double = 0.0,
+    val frameAt: Double? = null,
+    val frameVersion: Int = 0,
+    val frameWidth: Int = 0,
+    val frameHeight: Int = 0,
+    val boxes: List<LiveBoxDto> = emptyList(),
+    val sideways: Boolean = false,
+    val brightness: Double? = null,
+    val piecesLooked: Int = 0,
+    val seen: List<SeenLabelDto> = emptyList(),
+    val badShots: List<LiveSpanDto> = emptyList(),
+    val kind: String? = null,
+    val understood: String? = null,
+    val kept: List<LiveSpanDto> = emptyList(),
+    val cut: List<LiveSpanDto> = emptyList(),
+    val shorts: List<LiveSpanDto> = emptyList(),
+    val rendering: String? = null,
+    val log: List<String> = emptyList(),
+    val finished: Boolean = false,
+    val error: String? = null,
+)
+
+@Serializable
+data class LiveLinkDto(val path: String, val expiresAt: String = "")
+
+@Serializable
 data class ShortClipDto(val index: Int, val title: String = "", val sourceStart: Double = 0.0, val seconds: Double = 0.0, val mediaId: String? = null)
 
 @Serializable

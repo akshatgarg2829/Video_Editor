@@ -41,6 +41,12 @@ class AiEditEngine(
     ): ProcessedVideo {
         val intent = PromptReader.read(request.brief)
         val language = intent.language ?: request.language.takeIf { it != "auto" }
+        val live = liveState()
+        if (cached != null) {
+            live?.footage(cached.info.duration)
+            live?.seen(cached.scenes.labelSeconds(), cached.scenes.chunks.size)
+            live?.log("Reusing the analysis of this footage from an earlier edit")
+        }
         val analysis = cached ?: analyzer.analyze(input, workDir, language, request.removeFillers) { part, fraction ->
             when (part) {
                 // Sound and motion first, then the pictures: half of "Analysing" each.
@@ -63,6 +69,8 @@ class AiEditEngine(
             )
         }
 
+        live?.log("Speech: ${analysis.words.size} words" + if (analysis.words.isNotEmpty()) " (${analysis.language})" else "")
+        live?.badShots(com.clipforge.server.engine.vision.ShotQuality.badShots(analysis.scenes).map { LiveSpan(it.start, it.end, it.problem.words) })
         onProgress(ProcessingStep.Planning, 0.0)
         val read = if (request.manual != null) request else readDescription(request)
         // The app's "how many clips / how long" fields win over numbers in the description.
@@ -71,6 +79,12 @@ class AiEditEngine(
             described.copy(shortsCount = request.shortsCount, shortSeconds = request.shortSeconds ?: described.shortSeconds)
         } else {
             described
+        }
+        if (live != null && request.manual == null) {
+            val kind = planner.look(analysis, read, intent).kind
+            val understood = command.describe().joinToString(", ").takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() }
+            live.understood(kind.kind.label, understood)
+            live.log("Video type: ${kind.kind.label}" + (understood?.let { "; understood: $it" } ?: ""))
         }
         if (request.manual == null && command.isSeries) {
             return series(input, output, read, analysis, intent, command, workDir, onProgress)
@@ -83,6 +97,13 @@ class AiEditEngine(
         log.info("Plan ({}): {} clips, {} s → {} s", decision.summary.planner, decision.plan.clips.size, analysis.info.duration.toInt(), decision.plan.outputSeconds.toInt())
         onProgress(ProcessingStep.Planning, 1.0)
 
+        live?.let { l ->
+            val kept = decision.plan.clips.map { it.source }
+            l.plan(kept.map { LiveSpan(it.start, it.end, "kept") }, gaps(kept, analysis.info.duration).map { LiveSpan(it.start, it.end, "cut") })
+            l.log("Plan: ${Summarizer.clock(analysis.info.duration)} → ${Summarizer.clock(decision.plan.outputSeconds)} in ${kept.size} pieces")
+            l.rendering("Rendering the edit (${decision.plan.width}×${decision.plan.height})")
+            l.log("Rendering with FFmpeg")
+        }
         onProgress(ProcessingStep.Rendering, 0.0)
         val rendered = renderer.render(input, analysis.info, decision.plan, output, workDir) { onProgress(ProcessingStep.Rendering, it) }
         onProgress(ProcessingStep.Rendering, 1.0)
@@ -130,11 +151,19 @@ class AiEditEngine(
         val decisions = planner.planSeries(analysis, request, intent, asked, seconds)
         if (decisions.isEmpty()) throw VideoProcessingException("Couldn't find any moments to make Shorts from.")
         log.info("Series: {} Shorts of {} s asked, {} made from {}", asked, seconds.toInt(), decisions.size, decisions.map { "%.1f s".format(it.plan.clips.first().source.start) })
+        val live = liveState()
+        live?.let { l ->
+            val spans = decisions.mapIndexed { i, d -> LiveSpan(d.plan.clips.first().source.start, d.plan.clips.last().source.end, "Short ${i + 1}") }
+            l.plan(emptyList(), emptyList(), spans)
+            l.log("Picked ${decisions.size} moments for $asked Shorts: " + spans.joinToString { Summarizer.clock(it.start) })
+        }
         onProgress(ProcessingStep.Planning, 1.0)
 
         onProgress(ProcessingStep.Rendering, 0.0)
         val files = decisions.mapIndexed { i, d ->
             val path = if (i == 0) output else workDir.resolve("short_${i + 1}.mp4")
+            live?.rendering("Rendering Short ${i + 1} of ${decisions.size}")
+            live?.log("Rendering Short ${i + 1} of ${decisions.size}")
             val rendered = renderer.render(input, analysis.info, d.plan, path, workDir) { f -> onProgress(ProcessingStep.Rendering, (i + f) / decisions.size) }
             Triple(path, analyzer.probe(path).duration, rendered.burnedCaptions)
         }
@@ -162,6 +191,10 @@ class AiEditEngine(
             extras = files.drop(1).map { (path, duration, _) -> ExtraVideo(path, duration.toInt(), Files.size(path)) },
         )
     }
+
+    /** The parts of 0…[duration] not in [kept]. */
+    private fun gaps(kept: List<com.clipforge.server.video.Segment>, duration: Double): List<com.clipforge.server.video.Segment> =
+        EditPlanner.subtract(listOf(com.clipforge.server.video.Segment(0.0, duration)), kept).filter { it.length > 0.05 }
 
     private suspend fun plan(analysis: Analysis, request: EditRequest, intent: PromptIntent): EditDecision {
         val local = planner.plan(analysis, request, intent)

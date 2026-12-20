@@ -12,6 +12,7 @@ import com.clipforge.app.domain.usecase.EditTemplate
 
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Visibility
 
 import com.clipforge.app.platform.rememberMultiVideoPicker
 
@@ -506,7 +507,7 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
 // ---------------------------------------------------------------- Processing
 
 @Composable
-fun ProcessingRoute(viewModel: ProcessingViewModel, onOpenEditor: (String) -> Unit, onHome: () -> Unit) {
+fun ProcessingRoute(viewModel: ProcessingViewModel, onOpenEditor: (String) -> Unit, onHome: () -> Unit, onWatchLive: (String) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     CollectEffects(viewModel.effects) { effect ->
@@ -514,6 +515,7 @@ fun ProcessingRoute(viewModel: ProcessingViewModel, onOpenEditor: (String) -> Un
             is ProcessingEffect.OpenEditor -> onOpenEditor(effect.projectId)
             ProcessingEffect.GoHome -> onHome()
             is ProcessingEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
+            is ProcessingEffect.OpenLive -> onWatchLive(effect.jobId)
         }
     }
     if (state.confirmCancel) {
@@ -542,6 +544,9 @@ fun ProcessingScreen(state: ProcessingUiState, onEvent: (ProcessingEvent) -> Uni
                     if (done) {
                         PrimaryButton(Strings.Processing.PREVIEW, { onEvent(ProcessingEvent.PreviewClicked) })
                     } else {
+                        if (state.error == null) {
+                            PrimaryButton(Strings.Live.WATCH_LIVE, { onEvent(ProcessingEvent.WatchLiveClicked) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Visibility)
+                        }
                         SecondaryButton(Strings.Processing.KEEP_IN_BACKGROUND, { onEvent(ProcessingEvent.KeepInBackgroundClicked) }, Modifier.fillMaxWidth())
                         if (state.error == null) {
                             LinkText(

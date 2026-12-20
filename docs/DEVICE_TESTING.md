@@ -354,6 +354,14 @@ Needs `VISION_MODEL` for objects (test 26).
   length row disappears; Processing says "5 clips × 0:15 from …"; the Editor shows **Your 5 Shorts**.
 - [ ] A 25 s clip with "make 10 shorts of 10s": 2 Shorts, and "Only found 2 separate moments for the 10 Shorts asked."
 
+### 29. Watching an edit live
+- [ ] Start an edit (a longer video is more fun to watch). On the Processing screen tap **Watch live**.
+- [ ] While "analysing": progress rises; then the **picture** changes about once a second with boxes on cars and
+  people, **Seen so far** grows (car · 0:12…), the **Timeline** shows bad shots (orange) and a white playhead.
+- [ ] After planning: the **Plan** lane (green kept, red cut) or the **Shorts** lane; **Now: Rendering Short 2 of 5**.
+- [ ] The **Log** shows each step. At the end: "Done. Go back to see the result."
+- [ ] **Copy link**, open it in a browser on the PC: the same live view, bigger. After 2 hours the link stops working.
+
 ### 13. Moving around the app (quick check)
 
 - [ ] Opening screens slides them in from the right; Back slides them out.

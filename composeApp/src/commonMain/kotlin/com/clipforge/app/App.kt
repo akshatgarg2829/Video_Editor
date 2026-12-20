@@ -202,6 +202,12 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
             viewModel = viewModel(entry) { ProcessingViewModel(screen.jobId, c.editJobRepository, c.studioRepository) },
             onOpenEditor = { nav.replace(Screen.Editor(it)) },
             onHome = { nav.selectTab(Tab.Home) },
+            onWatchLive = { nav.push(Screen.Live(it)) },
+        )
+
+        is Screen.Live -> com.clipforge.app.ui.screens.LiveRoute(
+            viewModel = viewModel(entry) { com.clipforge.app.presentation.live.LiveViewModel(screen.jobId, c.liveRepository) },
+            onBack = { nav.back() },
         )
 
         is Screen.Editor -> EditorRoute(

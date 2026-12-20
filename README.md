@@ -243,6 +243,9 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 **Several Shorts** ✅: "make 10 shorts of 10s each with the best killing moments" makes 10 separate
 vertical videos from the best moments (one analysis), listed in the Editor to play, save or share.
 
+**Live view** ✅: watch an edit while the server works on it (the picture it's looking at with boxes, what's seen,
+bad shots, the plan, rendering, the log), in the app (**Watch live** on Processing) or in a browser on the PC.
+
 Other work:
 
 1. **Upload, part 2:** resume after a lost connection (instead of starting over).

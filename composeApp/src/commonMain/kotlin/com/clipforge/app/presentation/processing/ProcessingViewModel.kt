@@ -36,12 +36,14 @@ sealed interface ProcessingEvent {
     data object CancelClicked : ProcessingEvent
     data object CancelConfirmed : ProcessingEvent
     data object CancelDismissed : ProcessingEvent
+    data object WatchLiveClicked : ProcessingEvent
 }
 
 sealed interface ProcessingEffect {
     data class OpenEditor(val projectId: String) : ProcessingEffect
     data object GoHome : ProcessingEffect
     data class ShowMessage(val message: String) : ProcessingEffect
+    data class OpenLive(val jobId: String) : ProcessingEffect
 }
 
 class ProcessingViewModel(
@@ -68,6 +70,7 @@ class ProcessingViewModel(
             ProcessingEvent.CancelClicked -> if (!currentState.isDone) setState { copy(confirmCancel = true) }
             ProcessingEvent.CancelDismissed -> setState { copy(confirmCancel = false) }
             ProcessingEvent.CancelConfirmed -> cancel()
+            ProcessingEvent.WatchLiveClicked -> sendEffect(ProcessingEffect.OpenLive(jobId))
         }
     }
 

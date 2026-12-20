@@ -26,6 +26,9 @@ import com.clipforge.server.account.SmtpMailer
 import com.clipforge.server.reports.ReportService
 import com.clipforge.server.routes.appRoutes
 import com.clipforge.server.routes.deviceRoutes
+import com.clipforge.server.routes.liveRoutes
+import com.clipforge.server.routes.liveWebRoutes
+import io.ktor.server.routing.routing
 import com.clipforge.server.routes.meRoutes
 import com.clipforge.server.routes.studioRoutes
 import com.clipforge.server.routes.trainingRoutes
@@ -202,11 +205,14 @@ fun Application.module(
         notificationRepository, userRepository, profiles, mail, scope = if (mailer == null) emailScope else null,
         push = push, devices = deviceTokens,
     )
+    // Live view: what each running edit is doing, for the app and a browser page.
+    val liveBoard = com.clipforge.server.engine.LiveBoard(config.jwt.secret, clock)
     val worker = JobWorker(
         jobRepository, projectRepository, mediaRepository, storage, engine,
         clock, Path.of(config.jobs.workDir),
         captions = captionRepository,
         notifications = notifier,
+        live = liveBoard,
     )
     worker.start()
     // Stop the worker *before* the database closes (ApplicationStopPreparing comes first).
@@ -272,6 +278,9 @@ fun Application.module(
         studioRoutes(studioService, jobService)
         trainingRoutes(training!!)
         deviceRoutes(deviceTokens, clock)
+        liveRoutes(liveBoard)
         meRoutes(authService, accountService, meService, profiles, billingService, google, config.account.googleClientIds.firstOrNull())
     }
+    // The live view's browser page (outside /api/v1: a signed link, no login).
+    routing { liveWebRoutes(liveBoard) }
 }

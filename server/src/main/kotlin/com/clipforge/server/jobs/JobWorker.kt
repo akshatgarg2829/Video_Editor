@@ -64,6 +64,8 @@ class JobWorker(
     /** Where "your edit is ready" goes (the Notifications screen, and email); null in tests that don't need it. */
     private val notifications: Notifier? = null,
     private val idleCheckMillis: Long = 3_000,
+    /** Where a running edit reports what it's doing, for the app's live view; null in tests that don't need it. */
+    private val live: com.clipforge.server.engine.LiveBoard? = null,
 ) {
     private val log = LoggerFactory.getLogger(JobWorker::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -111,13 +113,27 @@ class JobWorker(
         scope.cancel()
     }
 
+    /** Runs [job] with its live state in the coroutine context, so everything it calls can report to it. */
     private suspend fun run(job: EditJob) {
+        val state = live?.start(job.id, job.userId) ?: return runJob(job)
+        state.log(if (job.kind == JobKind.Edit) "Edit started" else "Export started")
+        try {
+            kotlinx.coroutines.withContext(com.clipforge.server.engine.LiveSink(state)) { runJob(job) }
+        } catch (e: CancellationException) {
+            if (state.finishedAt == null) state.finish("Cancelled.")
+            throw e
+        }
+    }
+
+    private suspend fun runJob(job: EditJob) {
+        val live = com.clipforge.server.engine.liveState()
         log.info("Job {} started ({} {})", job.id, job.kind.dbValue, job.type.dbValue)
         val folder = Files.createTempDirectory(workDir, job.id)
         try {
             val footage = media.find(job.userId, job.mediaId) ?: throw VideoProcessingException("The video was deleted.")
             report(job, JobStage.Analysing, 0.0)
             val input = folder.resolve("input")
+            live?.log("Getting the footage (${footage.sizeBytes / 1_000_000} MB)")
             storage.download(footage.storageKey, input)
             // Several clips: join them into one video first.
             if (job.options.extraMediaIds.isNotEmpty()) {
@@ -128,6 +144,7 @@ class JobWorker(
                     storage.download(more.storageKey, part)
                     parts.add(part)
                 }
+                live?.log("Joining ${parts.size} clips into one video")
                 processor.join(parts, input)
                 parts.forEach { Files.deleteIfExists(it) }
                 // Kept so the Editor can show the joined footage ("before") next to the edit.
@@ -149,6 +166,8 @@ class JobWorker(
             if (cached == null) result.analysis?.let { saveAnalysis(cacheKey, it, folder) }
 
             report(job, JobStage.Saving, 0.0)
+            live?.rendering(null)
+            live?.log("Saving the result" + if (result.extras.isNotEmpty()) " (${result.extras.size + 1} videos)" else "")
             val outputId = "med_" + job.id.removePrefix("job_")
             val key = "media/${job.userId}/$outputId"
             storage.upload(key, output, "video/mp4")
@@ -214,11 +233,15 @@ class JobWorker(
             jobs.markDone(job.id, outputId, now, summary.takeIf { job.kind == JobKind.Edit })
             notify(job, if (job.kind == JobKind.Edit) NotificationKind.EditReady else NotificationKind.ExportReady, title, result)
             log.info("Job {} done: {} s, {} bytes", job.id, result.durationSeconds, result.sizeBytes)
+            live?.log("Done: ${com.clipforge.server.engine.Summarizer.clock(result.durationSeconds.toDouble())}" + if (result.extras.isNotEmpty()) " (+${result.extras.size} more Shorts)" else "")
+            live?.finish(null)
         } catch (e: CancellationException) {
             throw e // server stopping: the job stays "running" and is re-queued on the next start
         } catch (e: Exception) {
             log.warn("Job {} failed", job.id, e)
             val message = (e as? VideoProcessingException)?.message ?: "Something went wrong while editing. Please try again."
+            live?.log("Failed: $message")
+            live?.finish(message)
             try {
                 jobs.markFailed(job.id, message, now())
                 if (job.kind == JobKind.Edit) {
@@ -340,6 +363,7 @@ class JobWorker(
         if (!stageStart && nowMillis - lastReport < 500) return
         lastReport = nowMillis
         lastProgress = progress
+        com.clipforge.server.engine.liveState()?.step(stage.dbValue, progress)
         jobs.updateProgress(job.id, stage, progress, now())
     }
 

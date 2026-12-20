@@ -339,3 +339,19 @@ class FakeAccountRepository(
         if (code != resetCode) Result.failure(IllegalArgumentException(Strings.Account.CODE_WRONG))
         else Result.success(Unit).also { password = newPassword }
 }
+
+/** A live view that moves along with each call (tests and previews). */
+class FakeLiveRepository(private val views: List<com.clipforge.app.domain.model.LiveView>) : com.clipforge.app.domain.repository.LiveRepository {
+    private var next = 0
+    val frameRequests = mutableListOf<Int>()
+
+    override suspend fun live(jobId: String): com.clipforge.app.domain.model.LiveView? =
+        views.getOrNull(next)?.also { if (next < views.size - 1) next++ } ?: views.lastOrNull()
+
+    override suspend fun frame(jobId: String): ByteArray? {
+        frameRequests += next
+        return byteArrayOf(1, 2, 3)
+    }
+
+    override suspend fun browserLink(jobId: String): String? = "http://localhost:8080/live/$jobId?t=abc"
+}

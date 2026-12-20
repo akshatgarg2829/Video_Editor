@@ -19,4 +19,13 @@ class JobsApi(
 
     /** `GET /api/v1/jobs/{id}`: where the edit is now. */
     suspend fun get(id: String): JobDto = authorizedCall(refresher) { client.get("$base/$id") }
+
+    /** `GET /api/v1/jobs/{id}/live`: what the server is doing with it right now. */
+    suspend fun live(id: String): LiveDto = authorizedCall(refresher) { client.get("$base/$id/live") }
+
+    /** `GET /api/v1/jobs/{id}/live/frame`: the latest picture looked at (JPEG). */
+    suspend fun liveFrame(id: String): ByteArray = authorizedCall(refresher) { client.get("$base/$id/live/frame") }
+
+    /** `GET /api/v1/jobs/{id}/live/link`: a browser link (path) valid 2 hours. */
+    suspend fun liveLink(id: String): LiveLinkDto = authorizedCall(refresher) { client.get("$base/$id/live/link") }
 }

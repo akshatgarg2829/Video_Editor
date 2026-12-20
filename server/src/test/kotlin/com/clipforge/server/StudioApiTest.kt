@@ -76,6 +76,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
@@ -104,6 +105,16 @@ class StudioApiTest {
             onProgress: suspend (ProcessingStep, Double) -> Unit,
         ): ProcessedVideo {
             requests += request
+            // What the real engine reports for the live view, in short.
+            com.clipforge.server.engine.liveState()?.let { live ->
+                live.footage(60.0)
+                live.frame(
+                    1.5, 1.0, com.clipforge.server.engine.vision.Frame(4, 2, ByteArray(24)),
+                    listOf(com.clipforge.server.engine.vision.Detection("car", 0.9, 0.1, 0.1, 0.5, 0.5)), false, 0.4,
+                )
+                live.log("Looking at the pictures")
+                live.plan(listOf(com.clipforge.server.engine.LiveSpan(2.0, 10.0, "kept")), listOf(com.clipforge.server.engine.LiveSpan(0.0, 2.0, "cut")))
+            }
             gate?.await()
             Files.write(output, ByteArray(40))
             val timeline = request.manual ?: EditTimeline(listOf(TimelineClip(2.0, 10.0), TimelineClip(20.0, 32.0, zoom = 1.2)))
@@ -306,6 +317,59 @@ class StudioApiTest {
             setBody(CreateJobRequest(projectId, mediaId, AspectRatio.Landscape, shortsCount = 50, shortSeconds = 1))
         }
         assertEquals(HttpStatusCode.BadRequest, tooMany.status)
+    }
+
+    // ------------------------------------------------------------------ live view
+
+    @Test
+    fun `a running edit can be watched live, in the app and in a browser`() = apiTest { client ->
+        val token = client.signUp("live@test.dev")
+        val projectId = client.project(token)
+        fake.gate = kotlinx.coroutines.CompletableDeferred()
+        val job = client.startEdit(token, projectId, client.upload(token)).body<JobDto>()
+        var live: com.clipforge.server.engine.LiveDto? = null
+        repeat(100) {
+            val r = client.get("/api/v1/jobs/${job.id}/live") { bearerAuth(token) }
+            if (r.status == HttpStatusCode.OK) live = r.body<com.clipforge.server.engine.LiveDto>().takeIf { it.frameVersion > 0 }
+            if (live != null) return@repeat
+            delay(30)
+        }
+        val now = assertNotNull(live)
+        assertFalse(now.finished)
+        assertEquals(60.0, now.footageSeconds)
+        assertEquals(1.5, now.frameAt)
+        assertEquals("car", now.boxes.single().label)
+        assertEquals("car", now.seen.single().label)
+        assertTrue("Looking at the pictures" in now.log)
+        assertEquals(listOf(2.0 to 10.0), now.kept.map { it.start to it.end })
+        val frame = client.get("/api/v1/jobs/${job.id}/live/frame") { bearerAuth(token) }
+        assertEquals(ContentType.Image.JPEG, frame.contentType()?.withoutParameters())
+        assertTrue(frame.body<ByteArray>().size > 100)
+        // Not someone else's.
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/jobs/${job.id}/live") { bearerAuth(client.signUp("peek@test.dev")) }.status)
+
+        // The browser link works without logging in; a wrong token doesn't.
+        val link = client.get("/api/v1/jobs/${job.id}/live/link") { bearerAuth(token) }.body<com.clipforge.server.routes.LiveLinkDto>()
+        assertTrue(link.path.startsWith("/live/${job.id}?t="))
+        val page = client.get(link.path)
+        assertEquals(HttpStatusCode.OK, page.status)
+        assertTrue("CLIPFORGE SERVER · LIVE EDIT" in page.bodyAsText())
+        val query = link.path.substringAfter('?')
+        assertEquals(1.5, client.get("/live/${job.id}/state?$query").body<com.clipforge.server.engine.LiveDto>().frameAt)
+        assertEquals(HttpStatusCode.Forbidden, client.get("/live/${job.id}?t=wrong.99999999999").status)
+
+        fake.gate!!.complete(Unit)
+        client.waitFor(token, job.id)
+        var end: com.clipforge.server.engine.LiveDto? = null
+        repeat(50) {
+            end = client.get("/api/v1/jobs/${job.id}/live") { bearerAuth(token) }.body<com.clipforge.server.engine.LiveDto>()
+            if (end!!.finished) return@repeat
+            delay(20)
+        }
+        assertTrue(end!!.finished)
+        assertEquals("done", end!!.step)
+        assertEquals(100, end!!.progress)
+        fake.gate = null
     }
 
     // ------------------------------------------------------------------ push notifications

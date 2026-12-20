@@ -358,3 +358,37 @@ data class Preferences(
     val uploadOnWifiOnly: Boolean = true,
     val autoPublish: Boolean = false,
 )
+
+// ----------------------------------------------------------------- Live view
+
+/** Something the server found in the live picture, in 0–1 coordinates of that picture. */
+data class LiveBox(val label: String, val confidence: Double, val x1: Float, val y1: Float, val x2: Float, val y2: Float)
+
+/** A stretch of the footage: kept, cut, a bad shot, or one of several Shorts. */
+data class LiveSpan(val start: Double, val end: Double, val label: String = "")
+
+/** What the server is doing with an edit right now. */
+data class LiveView(
+    val step: String,
+    val progress: Int,
+    val footageSeconds: Double,
+    val frameAt: Double?,
+    val frameVersion: Int,
+    val frameWidth: Int,
+    val frameHeight: Int,
+    val boxes: List<LiveBox>,
+    val sideways: Boolean,
+    val brightness: Double?,
+    val piecesLooked: Int,
+    val seen: List<SeenThing>,
+    val badShots: List<LiveSpan>,
+    val kind: String?,
+    val understood: String?,
+    val kept: List<LiveSpan>,
+    val cut: List<LiveSpan>,
+    val shorts: List<LiveSpan>,
+    val rendering: String?,
+    val log: List<String>,
+    val finished: Boolean,
+    val error: String?,
+)

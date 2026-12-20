@@ -188,3 +188,15 @@ interface ProfileRepository {
     /** Caption training data kept so far (only for accounts collecting it). */
     suspend fun trainingStats(): TrainingStats? = null
 }
+
+/** Watching an edit while the server works on it. */
+interface LiveRepository {
+    /** What the server is doing with [jobId] now; null when there's no live view (finished long ago). */
+    suspend fun live(jobId: String): com.clipforge.app.domain.model.LiveView?
+
+    /** The latest picture the server looked at (a small JPEG); null when there isn't one yet. */
+    suspend fun frame(jobId: String): ByteArray?
+
+    /** A link to watch the same thing in a browser on the computer running the server, valid 2 hours. */
+    suspend fun browserLink(jobId: String): String?
+}
