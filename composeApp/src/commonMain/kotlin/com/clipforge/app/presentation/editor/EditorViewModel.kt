@@ -65,6 +65,10 @@ data class EditorUiState(
     val report: EditReport? = null,
     /** The seen thing the user may remove (the confirm dialog is open); null: no dialog. */
     val confirmRemoveSeen: String? = null,
+    /** Which of several Shorts is in the player (1…N); null: the project's own video. */
+    val playingShort: Int? = null,
+    /** Shorts being saved to the gallery right now. */
+    val savingShorts: Set<Int> = emptySet(),
     /** A new edit with the applied suggestions is being started. */
     val isUpdating: Boolean = false,
     val confirmDelete: Boolean = false,
@@ -108,6 +112,11 @@ sealed interface EditorEvent {
     data class SeenTapped(val label: String) : EditorEvent
     data object RemoveSeenConfirmed : EditorEvent
     data object RemoveSeenDismissed : EditorEvent
+    /** Several Shorts: play one in the player, save one, share one, or save them all. */
+    data class PlayShort(val index: Int) : EditorEvent
+    data class SaveShort(val index: Int) : EditorEvent
+    data class ShareShort(val index: Int) : EditorEvent
+    data object SaveAllShorts : EditorEvent
     data object DeleteDismissed : EditorEvent
     /** The timeline was tapped at [fraction] (0 = start, 1 = end). */
     data class SeekTo(val fraction: Float) : EditorEvent
@@ -128,6 +137,8 @@ sealed interface EditorEffect {
     data object Closed : EditorEffect
     data class ShowMessage(val message: String) : EditorEffect
     data class OpenStudio(val projectId: String) : EditorEffect
+    /** Open the system share sheet for a saved video. */
+    data class ShareVideo(val uri: String, val text: String) : EditorEffect
 }
 
 class EditorViewModel(
@@ -136,6 +147,8 @@ class EditorViewModel(
     private val media: MediaRepository,
     /** Re-edits with suggestions; null in tests that don't need it. */
     private val editJobs: EditJobRepository? = null,
+    /** Saves Shorts to the gallery; null in tests that don't need it. */
+    private val exports: com.clipforge.app.domain.repository.ExportRepository? = null,
 ) : MviViewModel<EditorUiState, EditorEvent, EditorEffect>(EditorUiState()) {
 
     /** Simulated playback, only while there is no real video. */
@@ -235,6 +248,10 @@ class EditorViewModel(
                 sendEffect(EditorEffect.OpenExport(projectId))
             }
             EditorEvent.UpdateEditClicked -> updateEdit()
+            is EditorEvent.PlayShort -> playShort(event.index)
+            is EditorEvent.SaveShort -> saveShorts(listOf(event.index), share = false)
+            is EditorEvent.ShareShort -> saveShorts(listOf(event.index), share = true)
+            EditorEvent.SaveAllShorts -> saveShorts(currentState.report?.shorts.orEmpty().map { it.index }, share = false)
             is EditorEvent.SeenTapped -> setState { copy(confirmRemoveSeen = event.label) }
             EditorEvent.RemoveSeenDismissed -> setState { copy(confirmRemoveSeen = null) }
             EditorEvent.RemoveSeenConfirmed -> currentState.confirmRemoveSeen?.let { label ->
@@ -296,6 +313,60 @@ class EditorViewModel(
                 suggestions = suggestions.map { if (it.suggestion.id == last) it.copy(applied = false) else it },
                 history = history.dropLast(1),
             )
+        }
+    }
+
+    /** Puts one of several Shorts in the player, from the start. */
+    private fun playShort(index: Int) {
+        val clip = currentState.report?.shorts?.firstOrNull { it.index == index } ?: return
+        pause()
+        viewModelScope.launch {
+            val source = try {
+                media.sourceFor(clip.mediaId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (source == null) {
+                sendEffect(EditorEffect.ShowMessage(Strings.Editor.VIDEO_LOAD_FAILED))
+                return@launch
+            }
+            setState {
+                copy(
+                    video = source,
+                    playingShort = index,
+                    positionMillis = 0,
+                    durationSeconds = clip.seconds.toInt().coerceAtLeast(1),
+                    captions = emptyList(),
+                    showCaptions = false,
+                    aspectRatio = com.clipforge.app.domain.model.AspectRatio.Portrait,
+                    isPlaying = true,
+                )
+            }
+        }
+    }
+
+    /** Saves Shorts to the gallery one after another; with [share], opens the share sheet for it. */
+    private fun saveShorts(indexes: List<Int>, share: Boolean) {
+        val repo = exports ?: return
+        val clips = currentState.report?.shorts.orEmpty().filter { it.index in indexes && it.index !in currentState.savingShorts }
+        if (clips.isEmpty()) return
+        setState { copy(savingShorts = savingShorts + clips.map { it.index }) }
+        viewModelScope.launch {
+            var saved = 0
+            var lastUri: String? = null
+            for (clip in clips) {
+                repo.saveVideo(clip.mediaId).onSuccess { saved++; lastUri = it }
+                setState { copy(savingShorts = savingShorts - clip.index) }
+            }
+            val uri = lastUri
+            when {
+                saved == 0 -> sendEffect(EditorEffect.ShowMessage(Strings.Editor.SHORT_SAVE_FAILED))
+                share && uri != null -> sendEffect(EditorEffect.ShareVideo(uri, Strings.Editor.shareShortText(clips.first().index)))
+                clips.size == 1 -> sendEffect(EditorEffect.ShowMessage(Strings.Editor.savedShort(clips.first().index)))
+                else -> sendEffect(EditorEffect.ShowMessage(Strings.Editor.savedShorts(saved)))
+            }
         }
     }
 

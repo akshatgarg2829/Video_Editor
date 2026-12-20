@@ -54,7 +54,7 @@ object PromptReader {
 
     /** Things people ask a highlight reel to be about, and the spoken words that go with them. */
     private val TOPICS: Map<List<String>, Set<String>> = mapOf(
-        listOf("kill", "kills", "headshot", "headshots", "frag", "frags", "elimination", "eliminations") to
+        listOf("kill", "kills", "killing", "killed", "killer", "headshot", "headshots", "frag", "frags", "fragging", "elimination", "eliminations", "knock", "knocks", "finish", "finishes") to
             setOf("kill", "killed", "kills", "headshot", "dead", "down", "eliminated", "one", "shot", "ace", "double", "triple"),
         listOf("funny", "fun", "laugh", "comedy", "fails", "fail", "lol") to
             setOf("haha", "lol", "funny", "laugh", "what", "bro", "dude", "no", "why", "bhai"),

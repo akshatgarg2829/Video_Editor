@@ -160,7 +160,7 @@ class JobWorker(
                     id = outputId,
                     userId = job.userId,
                     fileName = when (job.kind) {
-                        JobKind.Edit -> footage.fileName.substringBeforeLast('.') + "_edit.mp4"
+                        JobKind.Edit -> footage.fileName.substringBeforeLast('.') + if (result.summary.shorts.isNotEmpty()) "_short1.mp4" else "_edit.mp4"
                         JobKind.Export -> title.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "clipforge" } + "_${job.options.quality.shortSide}p.mp4"
                     },
                     contentType = "video/mp4",
@@ -183,7 +183,35 @@ class JobWorker(
                 }
                 makeFilmstrip(job, input, folder, result.analysis?.info?.duration ?: cached?.info?.duration)
             }
-            jobs.markDone(job.id, outputId, now, result.summary.takeIf { job.kind == JobKind.Edit })
+            // "Make 10 Shorts": Shorts 2…N are saved as their own videos; the summary lists every one.
+            var summary = result.summary
+            if (job.kind == JobKind.Edit && summary.shorts.isNotEmpty()) {
+                val ids = mutableMapOf(1 to outputId)
+                result.extras.forEachIndexed { i, extra ->
+                    val n = i + 2
+                    val id = "${outputId}_s$n"
+                    val extraKey = "media/${job.userId}/$id"
+                    storage.upload(extraKey, extra.path, "video/mp4")
+                    media.create(
+                        Media(
+                            id = id,
+                            userId = job.userId,
+                            fileName = footage.fileName.substringBeforeLast('.') + "_short$n.mp4",
+                            contentType = "video/mp4",
+                            sizeBytes = extra.sizeBytes,
+                            durationSeconds = extra.durationSeconds,
+                            storageKey = extraKey,
+                            status = MediaStatus.Ready,
+                            createdAt = now,
+                            uploadedAt = now,
+                            burnedCaptions = result.burnedCaptions,
+                        ),
+                    )
+                    ids[n] = id
+                }
+                summary = summary.copy(shorts = summary.shorts.map { it.copy(mediaId = ids[it.index]) })
+            }
+            jobs.markDone(job.id, outputId, now, summary.takeIf { job.kind == JobKind.Edit })
             notify(job, if (job.kind == JobKind.Edit) NotificationKind.EditReady else NotificationKind.ExportReady, title, result)
             log.info("Job {} done: {} s, {} bytes", job.id, result.durationSeconds, result.sizeBytes)
         } catch (e: CancellationException) {

@@ -240,6 +240,9 @@ No connection keeps you logged in. Logging out also cancels the refresh token on
 7. **Next**: turn sideways parts upright instead of cutting them; a fine-tuned detector for game events (kill feed, ACE) and
    things COCO lacks (trees, autos); "erase" an object from the picture rather than cut the time.
 
+**Several Shorts** ✅: "make 10 shorts of 10s each with the best killing moments" makes 10 separate
+vertical videos from the best moments (one analysis), listed in the Editor to play, save or share.
+
 Other work:
 
 1. **Upload, part 2:** resume after a lost connection (instead of starting over).

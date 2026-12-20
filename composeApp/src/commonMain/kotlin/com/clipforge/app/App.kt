@@ -205,7 +205,7 @@ private fun Destination(entry: BackStackEntry, nav: Navigator, c: AppContainer) 
         )
 
         is Screen.Editor -> EditorRoute(
-            viewModel = viewModel(entry) { EditorViewModel(screen.projectId, c.projectRepository, c.mediaRepository, c.editJobRepository) },
+            viewModel = viewModel(entry) { EditorViewModel(screen.projectId, c.projectRepository, c.mediaRepository, c.editJobRepository, c.exportRepository) },
             onBack = { nav.back() },
             onExport = { nav.push(Screen.Export(it)) },
             // A new version of the edit: follow it, and come back to a fresh Editor when it's done.

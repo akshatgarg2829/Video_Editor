@@ -51,6 +51,8 @@ class ClaudePlanner(
         val unknown: List<String> = emptyList(),
         val before: Double? = null,
         val after: Double? = null,
+        val shorts: Int? = null,
+        @kotlinx.serialization.SerialName("short_seconds") val shortSeconds: Int? = null,
     )
 
     /**
@@ -97,6 +99,8 @@ class ClaudePlanner(
             unknownThings = a.unknown.map { it.take(40) }.take(5),
             before = a.before?.coerceIn(0.0, 10.0),
             after = a.after?.coerceIn(0.0, 10.0),
+            shortsCount = a.shorts?.takeIf { it >= 2 }?.coerceAtMost(CommandReader.MAX_SHORTS),
+            shortSeconds = a.shortSeconds?.coerceIn(3, 180),
             readBy = "claude",
         )
     }
@@ -200,8 +204,10 @@ class ClaudePlanner(
             - denoise: true if background noise should be cleaned but the sound kept.
             - unknown: things asked about that aren't in the object list and aren't sounds or words (e.g. "trees").
             - before / after: seconds of margin if the request says so, else null.
+            - shorts: how many separate videos to make if the request asks for several ("10 shorts", "5 reels"), else null.
+            - short_seconds: the length of each of those in seconds ("of 10 s each"), else null.
             Answer with only the JSON object:
-            {"action": "...", "objects": [], "gunshots": false, "words": [], "said": "", "mute": false, "denoise": false, "unknown": [], "before": null, "after": null}
+            {"action": "...", "objects": [], "gunshots": false, "words": [], "said": "", "mute": false, "denoise": false, "unknown": [], "before": null, "after": null, "shorts": null, "short_seconds": null}
         """.trimIndent()
 
         private val SYSTEM = """

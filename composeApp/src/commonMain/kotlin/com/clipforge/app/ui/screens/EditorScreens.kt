@@ -166,8 +166,10 @@ private val EditorTool.icon: ImageVector
 fun EditorRoute(viewModel: EditorViewModel, onBack: () -> Unit, onExport: (String) -> Unit, onOpenProcessing: (String) -> Unit = {}, onOpenStudio: (String) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
+    val sharer = rememberVideoSharer()
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
+            is EditorEffect.ShareVideo -> sharer.share(effect.uri, null, effect.text)
             is EditorEffect.OpenExport -> onExport(effect.projectId)
             is EditorEffect.ShowMessage -> launch { snackbar.showSnackbar(effect.message) }
             is EditorEffect.OpenProcessing -> onOpenProcessing(effect.jobId)
@@ -418,6 +420,7 @@ fun EditorScreen(state: EditorUiState, onEvent: (EditorEvent) -> Unit, onBack: (
                 leading = { Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = CfColors.TextPrimary, modifier = Modifier.size(18.dp)) },
             )
             state.report?.let { report ->
+                if (report.shorts.size > 1) YourShorts(report.shorts, state.playingShort, state.savingShorts, onEvent)
                 WhatTheAiDid(report)
                 if (report.seen.isNotEmpty()) WhatsInYourVideo(report.seen, enabled = !state.isUpdating) { onEvent(EditorEvent.SeenTapped(it)) }
             }
@@ -519,6 +522,58 @@ private fun WhatTheAiDid(report: com.clipforge.app.domain.model.EditReport) {
                 report.videoKind?.let { Text(Strings.Editor.videoKind(it), style = MaterialTheme.typography.labelSmall, color = CfColors.PrimaryText) }
                 report.actions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = CfColors.TextPrimary) }
                 report.highlights.forEach { Text("★ $it", style = MaterialTheme.typography.bodySmall, color = CfColors.Lime) }
+            }
+        }
+    }
+}
+
+/** "Make 10 Shorts": each Short with Play, Save and Share, and Save all. */
+@Composable
+private fun YourShorts(shorts: List<com.clipforge.app.domain.model.ShortClip>, playing: Int?, saving: Set<Int>, onEvent: (EditorEvent) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CfColors.Surface)
+            .border(1.dp, CfColors.Border, RoundedCornerShape(16.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(Strings.Editor.yourShorts(shorts.size), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = CfColors.TextPrimary)
+                Text(Strings.Editor.SHORTS_HINT, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+            }
+            SecondaryButton(
+                Strings.Editor.SAVE_ALL, { onEvent(EditorEvent.SaveAllShorts) },
+                loading = saving.isNotEmpty() && saving.size > 1, enabled = saving.isEmpty(),
+            )
+        }
+        shorts.forEach { short ->
+            val isPlaying = playing == short.index
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (isPlaying) CfColors.Elevated else CfColors.Surface)
+                    .border(1.dp, if (isPlaying) CfColors.Primary else CfColors.Border, RoundedCornerShape(12.dp))
+                    .pressable(RoundedCornerShape(12.dp)) { onEvent(EditorEvent.PlayShort(short.index)) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = Strings.Editor.PLAY, tint = if (isPlaying) CfColors.PrimaryText else CfColors.TextPrimary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        Strings.Editor.shortLabel(short.index) + if (isPlaying) "  ·  " + Strings.Editor.PLAYING else "",
+                        style = MaterialTheme.typography.labelMedium, color = CfColors.TextPrimary,
+                    )
+                    Text(Strings.Editor.shortDetail(short.length, short.from), style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+                }
+                if (short.index in saving) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CfColors.PrimaryText)
+                } else {
+                    androidx.compose.material3.TextButton(onClick = { onEvent(EditorEvent.SaveShort(short.index)) }) {
+                        Text(Strings.Editor.SAVE, style = MaterialTheme.typography.labelMedium, color = CfColors.PrimaryText)
+                    }
+                    androidx.compose.material3.TextButton(onClick = { onEvent(EditorEvent.ShareShort(short.index)) }) {
+                        Text(Strings.Editor.SHARE, style = MaterialTheme.typography.labelMedium, color = CfColors.PrimaryText)
+                    }
+                }
             }
         }
     }

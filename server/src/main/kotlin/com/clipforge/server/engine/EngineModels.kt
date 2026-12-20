@@ -224,6 +224,20 @@ data class Suggestion(
 @Serializable
 data class Highlight(val atSeconds: Double, val label: String)
 
+/**
+ * One of several Shorts made from the same footage: where it comes from, how long it is, and its
+ * video file (the server fills [mediaId] in once it's saved).
+ */
+@Serializable
+data class ShortClip(
+    val index: Int,
+    val title: String,
+    /** Where it starts in the footage, in seconds. */
+    val sourceStart: Double,
+    val seconds: Double,
+    val mediaId: String? = null,
+)
+
 /** Something seen in the video ("car") and its total time on screen. */
 @Serializable
 data class SeenLabel(val label: String, val seconds: Double)
@@ -249,6 +263,8 @@ data class EditSummary(
     val understood: String? = null,
     /** What's in the video and for how long, most seen first. */
     val seen: List<SeenLabel> = emptyList(),
+    /** "Make 10 Shorts": every Short made from this footage, best first (empty for a normal edit). */
+    val shorts: List<ShortClip> = emptyList(),
 ) {
     companion object {
         val Empty = EditSummary()

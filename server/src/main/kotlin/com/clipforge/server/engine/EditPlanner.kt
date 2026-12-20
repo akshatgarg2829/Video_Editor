@@ -512,6 +512,55 @@ class EditPlanner {
      * before (the build-up) and after (the reaction), stretch to whole sentences so nobody is cut
      * off mid-word, and repeat until the target length is reached. Then put them back in order.
      */
+    /**
+     * "Make 10 Shorts of 10 s each": the [count] best moments of the whole footage, as separate
+     * vertical videos, best first. Each is one continuous stretch of [seconds] (a fight with its
+     * build-up and reaction isn't chopped up), no two overlap, and dead time or bad shots count
+     * against a stretch. With fewer good moments than asked, fewer Shorts are made.
+     */
+    fun planSeries(original: Analysis, request: EditRequest, intent: PromptIntent, count: Int, seconds: Double): List<EditDecision> {
+        val vertical = request.copy(
+            aspectRatio = if (request.aspectRatio == AspectRatio.Landscape) AspectRatio.Portrait else request.aspectRatio,
+            targetSeconds = null,
+        )
+        val analysis = trusted(original, vertical)
+        val base = context(analysis, vertical, intent)
+        val length = min(seconds, analysis.info.duration)
+        val context = base.copy(highlightMode = false, target = length.roundToInt().coerceAtLeast(1))
+        val moments = pickMoments(analysis, base.scores, base.units, count, length)
+        return moments.mapIndexed { i, window ->
+            val decision = finish(analysis, vertical, intent, listOf(window), context)
+            decision.copy(summary = decision.summary.copy(title = "Short ${i + 1}: ${decision.summary.title}".take(100)))
+        }
+    }
+
+    /** The best non-overlapping stretches of [length] seconds, best first. */
+    fun pickMoments(analysis: Analysis, scores: Scores, units: List<Unit>, count: Int, length: Double): List<Segment> {
+        val duration = analysis.info.duration
+        val step = scores.step
+        val n = scores.total.size
+        if (n == 0 || duration <= 0) return emptyList()
+        val span = max(1, (length / step).roundToInt())
+        val prefix = DoubleArray(n + 1).also { p -> for (i in 0 until n) p[i + 1] = p[i] + scores.total[i] }
+        val dead = units.filter { it.dead }.map { it.span } +
+            com.clipforge.server.engine.vision.ShotQuality.badShots(analysis.scenes).map { Segment(it.start, it.end) }
+        fun badShare(a: Double, b: Double) = dead.sumOf { max(0.0, min(b, it.end) - max(a, it.start)) } / (b - a)
+        val candidates = (0..max(0, n - span)).map { k ->
+            val a = k * step
+            val b = min(duration, a + length)
+            val mean = (prefix[min(n, k + span)] - prefix[k]) / span
+            Triple(Segment(a, b), mean - 1.5 * badShare(a, b), k)
+        }.sortedByDescending { it.second }
+        val chosen = mutableListOf<Segment>()
+        for ((window, _, _) in candidates) {
+            if (chosen.size >= count) break
+            // Separate moments: at least a second apart.
+            if (chosen.any { window.start < it.end + 1.0 && window.end > it.start - 1.0 }) continue
+            chosen += window
+        }
+        return chosen
+    }
+
     fun pickHighlights(analysis: Analysis, scores: Scores, units: List<Unit>, style: EditStyle, target: Int, intent: PromptIntent): List<Segment> {
         val duration = analysis.info.duration
         if (duration <= target + 1) {

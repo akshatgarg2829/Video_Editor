@@ -87,6 +87,29 @@ class EditorSuggestionsTest {
         assertEquals(null, vm.state.value.confirmRemoveSeen)
     }
 
+    @Test fun severalShortsCanBePlayedSavedAndShared() = runTest {
+        repo.reportShorts = (1..3).map { com.clipforge.app.domain.model.ShortClip(it, "Short $it", it * 20.0, 10.0, "m$it") }
+        val exports = com.clipforge.app.data.fake.FakeExportRepository(repo, latencyMs = 0)
+        val vm = EditorViewModel("1", repo, media, FakeEditJobRepository(repo, backgroundScope), exports).also { advanceUntilIdle() }
+        assertEquals(listOf(1, 2, 3), vm.state.value.report!!.shorts.map { it.index })
+        assertEquals("0:40", vm.state.value.report!!.shorts[1].from)
+
+        vm.onEvent(EditorEvent.PlayShort(2))
+        advanceUntilIdle()
+        assertEquals("m2", vm.state.value.video?.mediaId)
+        assertEquals(2, vm.state.value.playingShort)
+        assertEquals(com.clipforge.app.domain.model.AspectRatio.Portrait, vm.state.value.aspectRatio)
+
+        vm.effects.test {
+            vm.onEvent(EditorEvent.SaveAllShorts)
+            assertEquals(EditorEffect.ShowMessage("Saved 3 Shorts to your gallery."), awaitItem())
+            vm.onEvent(EditorEvent.ShareShort(1))
+            assertEquals(EditorEffect.ShareVideo("content://fake/m1", "Short 1, made with Clipforge"), awaitItem())
+        }
+        assertEquals(listOf("m1", "m2", "m3", "m1"), exports.saved)
+        assertTrue(vm.state.value.savingShorts.isEmpty())
+    }
+
     @Test fun nothingToUpdateWithoutAppliedSuggestions() = runTest {
         val jobs = FakeEditJobRepository(repo, backgroundScope)
         val vm = editor(jobs)

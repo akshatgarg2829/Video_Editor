@@ -38,8 +38,13 @@ data class EditCommand(
     val after: Double? = null,
     /** "words" (the built-in reader) or "claude". */
     val readBy: String = "words",
+    /** "Make 10 Shorts": how many separate videos to make from the best moments (2 or more). */
+    val shortsCount: Int? = null,
+    /** How long each of those is, in seconds ("of 10 s each"); null: the usual Short length. */
+    val shortSeconds: Int? = null,
 ) {
-    val isEmpty: Boolean get() = action == CommandAction.None && !muteSource && !denoise
+    val isEmpty: Boolean get() = action == CommandAction.None && !muteSource && !denoise && shortsCount == null
+    val isSeries: Boolean get() = (shortsCount ?: 0) >= 2
 
     /** "remove every part with bike", "keep only the gunshots", "mute the video's own sound". */
     fun describe(): List<String> = buildList {
@@ -55,6 +60,7 @@ data class EditCommand(
             CommandAction.KeepOnly -> add("keep only the parts with $things")
             CommandAction.None -> Unit
         }
+        shortsCount?.let { n -> add("make $n Shorts" + (shortSeconds?.let { " of $it s each" } ?: "") + " from the best moments") }
         if (muteSource) add("mute the video's own sound")
         if (denoise) add("clean up background noise")
     }
@@ -118,9 +124,34 @@ object CommandReader {
         "dont want", "don t want", "do not want", "dont show", "don t show", "skip", "drop", "get rid", "trim out", "no",
     )
 
+    /** Number words, English and Hindi, for "ten shorts" / "das short". */
+    private val NUMBERS = mapOf(
+        "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10,
+        "eleven" to 11, "twelve" to 12, "fifteen" to 15, "twenty" to 20,
+        "teen" to 3, "char" to 4, "chaar" to 4, "paanch" to 5, "panch" to 5, "chhe" to 6, "saat" to 7,
+        "aath" to 8, "nau" to 9, "das" to 10, "bees" to 20,
+    )
+
+    /** Most separate videos one request may make. */
+    const val MAX_SHORTS = 20
+
+    /** "make 10 shorts of 10s each", "5 reels", "das short bana do" → (10, 10). */
+    fun readSeries(text: String): Pair<Int?, Int?> {
+        val count = Regex("\\b(\\d{1,2}|${NUMBERS.keys.joinToString("|")})\\s+(?:different\\s+|separate\\s+|best\\s+)?(?:shorts?|reels?|clips?|videos?|highlights?|tiktoks?)\\b")
+            .find(text)?.groupValues?.get(1)?.let { it.toIntOrNull() ?: NUMBERS[it] }
+            ?.takeIf { it >= 2 }?.coerceAtMost(MAX_SHORTS)
+        if (count == null) return null to null
+        val seconds = Regex("\\b(\\d{1,3})\\s*(seconds?|secs?|sec|s|minutes?|mins?|min)\\b").find(text)?.let { m ->
+            val n = m.groupValues[1].toInt()
+            if (m.groupValues[2].startsWith("m")) n * 60 else n
+        }?.coerceIn(3, 180)
+        return count to seconds
+    }
+
     fun read(prompt: String): EditCommand {
         val text = " " + prompt.lowercase().replace("'", " ").replace(Regex("[^\\p{L}\\p{N}.]+"), " ").replace(Regex("\\s+"), " ").trim() + " "
         fun has(phrase: String) = " $phrase " in text
+        val (shortsCount, shortSeconds) = readSeries(text)
 
         // Sound: mute or clean up.
         val noise = Regex("\\b(noise|noisy|hiss|hum|wind|disturbance)\\b").containsMatchIn(text) ||
@@ -173,6 +204,8 @@ object CommandReader {
             unknownThings = unknown.distinct(),
             before = before?.coerceIn(0.0, 10.0),
             after = after?.coerceIn(0.0, 10.0),
+            shortsCount = shortsCount,
+            shortSeconds = shortSeconds,
         )
     }
 }

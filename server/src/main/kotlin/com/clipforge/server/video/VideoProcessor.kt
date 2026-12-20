@@ -25,7 +25,12 @@ data class ProcessedVideo(
     val thumbnailAt: Double = 0.0,
     /** The measurements of the footage, to save for the next edit of the same video. */
     val analysis: Analysis? = null,
+    /** "Make 10 Shorts": Shorts 2…N (the first is the main [output]), in order. */
+    val extras: List<ExtraVideo> = emptyList(),
 )
+
+/** One more finished video from the same edit (a Short of a series), not yet saved. */
+data class ExtraVideo(val path: Path, val durationSeconds: Int, val sizeBytes: Long)
 
 /**
  * Turns the uploaded footage at [input] into the edited video at [output].

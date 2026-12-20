@@ -56,6 +56,8 @@ import com.clipforge.server.studio.TimelineDto
 import com.clipforge.server.studio.VariantDto
 import com.clipforge.server.studio.VariantRequest
 import com.clipforge.server.studio.VersionListDto
+import com.clipforge.server.engine.ShortClip
+import com.clipforge.server.video.ExtraVideo
 import com.clipforge.server.video.ProcessedVideo
 import com.clipforge.server.video.ProcessingStep
 import com.clipforge.server.video.VideoProcessor
@@ -105,7 +107,13 @@ class StudioApiTest {
             gate?.await()
             Files.write(output, ByteArray(40))
             val timeline = request.manual ?: EditTimeline(listOf(TimelineClip(2.0, 10.0), TimelineClip(20.0, 32.0, zoom = 1.2)))
+            // "make 3 shorts": three videos, like the real engine's series.
+            val series = "3 shorts" in request.brief
+            val extras = if (!series) emptyList() else (2..3).map { n ->
+                ExtraVideo(workDir.resolve("short_$n.mp4").also { Files.write(it, ByteArray(30 + n)) }, 10, 30L + n)
+            }
             return ProcessedVideo(
+                extras = extras,
                 durationSeconds = timeline.outputSeconds.toInt(), sizeBytes = 40,
                 summary = EditSummary(
                     title = request.base?.title ?: "Best moments", tags = listOf("gaming"),
@@ -113,6 +121,7 @@ class StudioApiTest {
                     sourceSeconds = 60.0, outputSeconds = timeline.outputSeconds,
                     planner = if (request.manual != null) "manual" else "local",
                     timeline = timeline,
+                    shorts = if (!series) emptyList() else (1..3).map { ShortClip(it, "Short $it", it * 10.0, 10.0) },
                 ),
                 analysis = Analysis(
                     VideoInfo(60.0, 1920, 1080, true), Timeline(0.5, List(120) { -30.0 + (it % 10) }), Timeline.Empty, emptyList(), emptyList(),
@@ -252,6 +261,29 @@ class StudioApiTest {
         client.edited(token)
         assertTrue(mailer.sent.isEmpty())
         assertEquals(2, client.get("/api/v1/notifications") { bearerAuth(token) }.body<NotificationListDto>().unread)
+    }
+
+    // ------------------------------------------------------------------ several Shorts
+
+    @Test
+    fun `asking for several Shorts saves every one as its own video`() = apiTest { client ->
+        val token = client.signUp("series@test.dev")
+        val projectId = client.project(token)
+        val job = client.post("/api/v1/jobs") {
+            bearerAuth(token); contentType(ContentType.Application.Json)
+            setBody(CreateJobRequest(projectId, client.upload(token), AspectRatio.Landscape, brief = "make 3 shorts of 10s each"))
+        }.body<JobDto>()
+        assertEquals(JobStatus.Done, client.waitFor(token, job.id).status)
+        val summary = client.get("/api/v1/projects/$projectId/edit") { bearerAuth(token) }.body<EditSummary>()
+        assertEquals(listOf(1, 2, 3), summary.shorts.map { it.index })
+        val ids = summary.shorts.map { assertNotNull(it.mediaId) }
+        assertEquals(3, ids.toSet().size)
+        for ((i, id) in ids.withIndex()) {
+            val link = client.get("/api/v1/media/$id/download") { bearerAuth(token) }.body<DownloadDto>()
+            assertTrue(link.fileName.endsWith("_short${i + 1}.mp4"), link.fileName)
+        }
+        // Someone else can't fetch them.
+        assertEquals(HttpStatusCode.NotFound, client.get("/api/v1/media/${ids[1]}/download") { bearerAuth(client.signUp("other@test.dev")) }.status)
     }
 
     // ------------------------------------------------------------------ push notifications

@@ -58,6 +58,31 @@ class RemoteExportRepository(
     private val pollMillis: Long = 1_000,
 ) : ExportRepository {
 
+    override suspend fun saveVideo(mediaId: String, onProgress: (Float) -> Unit): Result<String> = try {
+        Result.success(downloadToGallery(engine.download(mediaId), onProgress))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: ApiException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        Result.failure(IllegalStateException(e.message ?: Strings.Errors.EXPORT_FAILED, e))
+    }
+
+    /** Streams a finished video from its signed link into the phone's gallery; returns its address. */
+    private suspend fun downloadToGallery(link: DownloadDto, onProgress: (Float) -> Unit): String =
+        client.prepareGet(link.url) {
+            attributes.put(SkipAuth, true) // the signed link is the permission
+            timeout {
+                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                socketTimeoutMillis = 60_000
+            }
+        }.execute { response ->
+            if (!response.status.isSuccess()) throw ApiException.Http(response.status.value, null, Strings.Errors.EXPORT_FAILED)
+            saver.saveVideo(link.fileName, link.sizeBytes, response.bodyAsChannel()) { written ->
+                onProgress(if (link.sizeBytes > 0) written.toFloat() / link.sizeBytes else 0f)
+            }
+        }
+
     override suspend fun export(projectId: String, settings: ExportSettings, onProgress: (ExportProgress) -> Unit): Result<ExportResult> = try {
         onProgress(ExportProgress.Rendering(0f))
         var job = engine.export(projectId, ExportRequestDto(settings.quality.apiValue, settings.frameRate.fps))
@@ -74,18 +99,7 @@ class RemoteExportRepository(
 
         val link = engine.download(job.outputMediaId!!)
         onProgress(ExportProgress.Saving(0f))
-        val uri = client.prepareGet(link.url) {
-            attributes.put(SkipAuth, true) // the signed link is the permission
-            timeout {
-                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-                socketTimeoutMillis = 60_000
-            }
-        }.execute { response ->
-            if (!response.status.isSuccess()) throw ApiException.Http(response.status.value, null, Strings.Errors.EXPORT_FAILED)
-            saver.saveVideo(link.fileName, link.sizeBytes, response.bodyAsChannel()) { written ->
-                onProgress(ExportProgress.Saving(if (link.sizeBytes > 0) written.toFloat() / link.sizeBytes else 0f))
-            }
-        }
+        val uri = downloadToGallery(link) { onProgress(ExportProgress.Saving(it)) }
         Result.success(
             ExportResult(
                 projectId = projectId,

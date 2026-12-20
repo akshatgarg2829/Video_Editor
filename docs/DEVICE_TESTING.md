@@ -345,6 +345,13 @@ Needs `VISION_MODEL` for objects (test 26).
 - [ ] In the Editor, **What's in your video** lists things with times; tap **car** → "Remove every part with car?" →
   **Remove**: the Processing screen opens, and the new edit has no car parts.
 
+### 28. Several Shorts from one video
+- [ ] A long gameplay video (a few minutes or more), Gaming, description **"make 5 shorts of 10s each with the best killing moments"**.
+  The log says `Series: 5 Shorts of 10 s asked, 5 made from […]`; Processing shows rendering for all of them.
+- [ ] Editor: **Your 5 Shorts**, best first, each "0:10 · from 3:24". Tap one: it plays upright in the player.
+- [ ] **Save** one → "Saved Short 2 to your gallery." **Share** one → the share sheet. **Save all** → 5 videos in Movies/Clipforge.
+- [ ] A 25 s clip with "make 10 shorts of 10s": 2 Shorts, and "Only found 2 separate moments for the 10 Shorts asked."
+
 ### 13. Moving around the app (quick check)
 
 - [ ] Opening screens slides them in from the right; Back slides them out.

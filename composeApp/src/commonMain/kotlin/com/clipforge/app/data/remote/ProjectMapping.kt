@@ -54,6 +54,7 @@ fun EditSummaryDto.toDomain() = EditReport(
     videoKind = videoKind,
     understood = understood,
     seen = seen.map { com.clipforge.app.domain.model.SeenThing(it.label, it.seconds) },
+    shorts = shorts.mapNotNull { s -> s.mediaId?.let { com.clipforge.app.domain.model.ShortClip(s.index, s.title, s.sourceStart, s.seconds, it) } },
 )
 
 /** "2025-12-16T10:00:00Z" → "10 min ago" (empty if it can't be read). */

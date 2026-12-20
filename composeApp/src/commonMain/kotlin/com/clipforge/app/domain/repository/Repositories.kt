@@ -51,6 +51,9 @@ interface MediaRepository {
      */
     suspend fun playbackFor(projectId: String): VideoSource?
 
+    /** A video file to play by its id (one of several Shorts); null when it can't be played here. */
+    suspend fun sourceFor(mediaId: String): VideoSource? = null
+
     /**
      * The captions of the video file [mediaId], in order. Null when it has none.
      * Throws when the server can't be reached.
@@ -96,6 +99,13 @@ interface ExportRepository {
      * says how far it is. Fails with a message the screen can show.
      */
     suspend fun export(projectId: String, settings: ExportSettings, onProgress: (ExportProgress) -> Unit = {}): Result<ExportResult>
+
+    /**
+     * Saves a finished video file (one of several Shorts) to the phone's gallery as it is, and
+     * returns its address on the phone (for sharing). [onProgress] goes 0…1.
+     */
+    suspend fun saveVideo(mediaId: String, onProgress: (Float) -> Unit = {}): Result<String> =
+        Result.failure(UnsupportedOperationException(com.clipforge.app.strings.Strings.Errors.EXPORT_NOT_ON_THIS_PHONE))
 }
 
 interface NotificationRepository {

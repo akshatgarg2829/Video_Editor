@@ -644,6 +644,22 @@ The app's Editor shows the video type and the understood line in "What the AI di
 in your video** list (car 0:13, person 0:10…). Tapping one asks, then edits again with the description
 "remove the parts with car" (`POST /projects/{id}/reedit` with `{"changes": {"brief": "…"}}`).
 
+### Several Shorts from one video
+
+"make 10 shorts of 10s each with the best killing moments", "5 reels of 30 seconds", "das short
+bana do" (up to 20; without a length, 30 s each). The engine (`AiEditEngine.series`,
+`EditPlanner.planSeries`) analyses the footage **once**, then picks the N best **separate** moments:
+every stretch of that length is scored (the same moment scores as a highlight reel: loudness,
+gunfire, motion, excited words), dead time and bad shots count against it, and the best ones that
+don't overlap (at least 1 s apart) win, best first. Each is one continuous piece (a fight isn't
+chopped up), rendered as its own **vertical** video (gameplay kept whole over a blurred background).
+Fewer good moments than asked (a short video) makes fewer Shorts, and says so.
+
+Short 1 is the edit's main video; Shorts 2…N are saved as their own media (`med_…_s2`, …), and the
+edit summary lists them all (`shorts`: index, title, where it starts in the footage, length,
+`mediaId`). Each can be downloaded with `GET /api/v1/media/{mediaId}/download`. In the app's Editor,
+**Your N Shorts** lists them: tap one to play it, **Save** / **Share** each, or **Save all** to the gallery.
+
 ## Captions (speech-to-text)
 
 Speech-to-text runs on the **footage**, in the `transcribing` stage, word by word (`whisper-cli -ml 1

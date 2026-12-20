@@ -254,7 +254,12 @@ data class EditSummaryDto(
     val understood: String? = null,
     /** What's in the video and for how long. */
     val seen: List<SeenLabelDto> = emptyList(),
+    /** "Make 10 Shorts": every Short, best first, with its own video file. */
+    val shorts: List<ShortClipDto> = emptyList(),
 )
+
+@Serializable
+data class ShortClipDto(val index: Int, val title: String = "", val sourceStart: Double = 0.0, val seconds: Double = 0.0, val mediaId: String? = null)
 
 @Serializable
 data class SeenLabelDto(val label: String, val seconds: Double)

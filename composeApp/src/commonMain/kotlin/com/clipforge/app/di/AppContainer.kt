@@ -91,7 +91,7 @@ class AppContainer(
         RemoteProjectRepository(ProjectsApi(httpClient, tokenRefresher), currentUserId = { authRepository.currentUser.value?.id }, engine = engineApi)
     }
     val mediaRepository: MediaRepository by lazy {
-        RemoteMediaRepository(MediaApi(httpClient, tokenRefresher, apiBaseUrl), videoFileReader)
+        RemoteMediaRepository(MediaApi(httpClient, tokenRefresher, apiBaseUrl), videoFileReader, engineApi)
     }
     val editJobRepository: EditJobRepository by lazy {
         RemoteEditJobRepository(JobsApi(httpClient, tokenRefresher), projectRepository, appScope, engine = engineApi)

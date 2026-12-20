@@ -97,6 +97,9 @@ class InMemoryProjectRepository(
     private val projects = MutableStateFlow(initial)
     private var nextId = (initial.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1
 
+    /** Shorts the edit report lists ("make 10 Shorts"); empty by default. */
+    var reportShorts: List<com.clipforge.app.domain.model.ShortClip> = emptyList()
+
     override fun observeProjects(): Flow<List<Project>> = projects.asStateFlow()
 
     override suspend fun getProject(id: String): Project? = projects.value.firstOrNull { it.id == id }
@@ -134,6 +137,7 @@ class InMemoryProjectRepository(
             // Each sample suggestion "changes" one option, like the server's do.
             suggestions = SampleData.suggestionsFor(project.type).map { it.copy(changes = it.changes.ifEmpty { mapOf(it.id to "true") }) },
             videoKind = "street",
+            shorts = reportShorts,
             seen = listOf(com.clipforge.app.domain.model.SeenThing("car", 9.0), com.clipforge.app.domain.model.SeenThing("person", 6.5)),
         )
     }
@@ -178,6 +182,8 @@ class FakeMediaRepository(
     val videos = mutableMapOf<String, VideoSource>()
 
     override suspend fun playbackFor(projectId: String): VideoSource? = videos[projectId]
+
+    override suspend fun sourceFor(mediaId: String): VideoSource? = VideoSource("fake://$mediaId", 10, edited = true, burnedCaptions = true, mediaId = mediaId)
 
     /** Captions by media id. Empty by default: no video has captions. */
     val captions = mutableMapOf<String, List<Caption>>()
@@ -244,6 +250,16 @@ class FakeExportRepository(
     private val latencyMs: Long = 1200,
     private val estimateSize: EstimateExportSizeUseCase = EstimateExportSizeUseCase(),
 ) : ExportRepository {
+    /** Media ids saved with [saveVideo], in order. */
+    val saved = mutableListOf<String>()
+
+    override suspend fun saveVideo(mediaId: String, onProgress: (Float) -> Unit): Result<String> {
+        delay(latencyMs / 4)
+        onProgress(1f)
+        saved += mediaId
+        return Result.success("content://fake/$mediaId")
+    }
+
     override suspend fun export(projectId: String, settings: ExportSettings, onProgress: (ExportProgress) -> Unit): Result<ExportResult> {
         onProgress(ExportProgress.Rendering(0.5f))
         delay(latencyMs)

@@ -232,7 +232,18 @@ data class EditReport(
     val understood: String? = null,
     /** What's in the video, most seen first. */
     val seen: List<SeenThing> = emptyList(),
+    /** "Make 10 Shorts": each Short (best first) with its own video; empty for a normal edit. */
+    val shorts: List<ShortClip> = emptyList(),
 )
+
+/** One of several Shorts made from the same footage. */
+data class ShortClip(val index: Int, val title: String, val sourceStart: Double, val seconds: Double, val mediaId: String) {
+    private fun clock(s: Double) = s.toInt().let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" }
+    /** "0:10" */
+    val length: String get() = clock(seconds)
+    /** Where it comes from in the footage: "12:05". */
+    val from: String get() = clock(sourceStart)
+}
 
 /** Something seen in the video ("car") and how long it's on screen. */
 data class SeenThing(val label: String, val seconds: Double) {

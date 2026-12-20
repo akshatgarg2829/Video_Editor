@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.conflate
 class RemoteMediaRepository(
     private val api: MediaApi,
     private val reader: VideoFileReader,
+    /** Download links for finished videos (several Shorts); null in tests that don't need it. */
+    private val engine: EngineApi? = null,
 ) : MediaRepository {
 
     /** Media this app uploaded, so the next screen doesn't have to ask the server again. */
@@ -61,6 +63,12 @@ class RemoteMediaRepository(
     } catch (e: ApiException.Http) {
         // No video for this project (e.g. a sample project): show the placeholder, not an error.
         if (e.status == 404) null else throw e
+    }
+
+    override suspend fun sourceFor(mediaId: String): VideoSource? {
+        val link = engine?.download(mediaId) ?: return null
+        // A Short is a finished edit: its captions, if any, are drawn into the picture.
+        return VideoSource(link.url, durationSeconds = 0, edited = true, burnedCaptions = true, mediaId = mediaId)
     }
 
     override suspend fun captionsFor(mediaId: String): List<Caption>? = try {

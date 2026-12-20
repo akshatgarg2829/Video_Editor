@@ -1,7 +1,9 @@
 package com.clipforge.server.engine
 
+import com.clipforge.server.video.ExtraVideo
 import com.clipforge.server.video.ProcessedVideo
 import com.clipforge.server.video.ProcessingStep
+import com.clipforge.server.video.VideoProcessingException
 import com.clipforge.server.video.VideoProcessor
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -62,10 +64,15 @@ class AiEditEngine(
         }
 
         onProgress(ProcessingStep.Planning, 0.0)
+        val read = if (request.manual != null) request else readDescription(request)
+        val command = read.command ?: CommandReader.read(read.brief)
+        if (request.manual == null && command.isSeries) {
+            return series(input, output, read, analysis, intent, command, workDir, onProgress)
+        }
         val decision = if (request.manual != null) {
             planner.manual(analysis, request, request.manual)
         } else {
-            plan(analysis, request, intent)
+            plan(analysis, read, intent)
         }
         log.info("Plan ({}): {} clips, {} s → {} s", decision.summary.planner, decision.plan.clips.size, analysis.info.duration.toInt(), decision.plan.outputSeconds.toInt())
         onProgress(ProcessingStep.Planning, 1.0)
@@ -93,9 +100,9 @@ class AiEditEngine(
         )
     }
 
-    private suspend fun plan(analysis: Analysis, original: EditRequest, intent: PromptIntent): EditDecision {
-        // With Claude on, it reads the description (any phrasing); else the built-in word list does.
-        val request = smartPlanner?.takeIf { original.brief.isNotBlank() && original.command == null }?.let { claude ->
+    /** With Claude on, it reads the description (any phrasing); else the built-in word list does (later). */
+    private suspend fun readDescription(original: EditRequest): EditRequest =
+        smartPlanner?.takeIf { original.brief.isNotBlank() && original.command == null }?.let { claude ->
             try {
                 claude.readCommand(original.brief)?.let { original.copy(command = it) }
             } catch (e: Exception) {
@@ -103,6 +110,54 @@ class AiEditEngine(
                 null
             }
         } ?: original
+
+    /**
+     * "Make 10 Shorts of 10 s each": the best separate moments, each rendered as its own vertical
+     * video from the one analysis. The first is the main output; the others come back as extras.
+     */
+    private suspend fun series(
+        input: Path, output: Path, request: EditRequest, analysis: Analysis, intent: PromptIntent, command: EditCommand,
+        workDir: Path, onProgress: suspend (ProcessingStep, Double) -> Unit,
+    ): ProcessedVideo {
+        val asked = command.shortsCount!!
+        val seconds = (command.shortSeconds ?: intent.targetSeconds ?: DEFAULT_SHORT_SECONDS).toDouble()
+        val decisions = planner.planSeries(analysis, request, intent, asked, seconds)
+        if (decisions.isEmpty()) throw VideoProcessingException("Couldn't find any moments to make Shorts from.")
+        log.info("Series: {} Shorts of {} s asked, {} made from {}", asked, seconds.toInt(), decisions.size, decisions.map { "%.1f s".format(it.plan.clips.first().source.start) })
+        onProgress(ProcessingStep.Planning, 1.0)
+
+        onProgress(ProcessingStep.Rendering, 0.0)
+        val files = decisions.mapIndexed { i, d ->
+            val path = if (i == 0) output else workDir.resolve("short_${i + 1}.mp4")
+            val rendered = renderer.render(input, analysis.info, d.plan, path, workDir) { f -> onProgress(ProcessingStep.Rendering, (i + f) / decisions.size) }
+            Triple(path, analyzer.probe(path).duration, rendered.burnedCaptions)
+        }
+        onProgress(ProcessingStep.Rendering, 1.0)
+
+        val first = decisions.first()
+        val shorts = decisions.mapIndexed { i, d ->
+            ShortClip(i + 1, d.summary.title, d.plan.clips.first().source.start, files[i].second)
+        }
+        val made = "Made ${decisions.size} Shorts of ${Summarizer.clock(seconds)} each from the best moments: " +
+            shorts.joinToString { Summarizer.clock(it.sourceStart) } + "."
+        val fewer = if (decisions.size < asked) listOf("Only found ${decisions.size} separate moments for the $asked Shorts asked.") else emptyList()
+        val words = planner.trusted(analysis, request).words
+        return ProcessedVideo(
+            durationSeconds = files.first().second.toInt(),
+            sizeBytes = Files.size(output),
+            captions = if (words.isEmpty()) null else CaptionBuilder.transcript(first.plan.captions, words, first.plan.clips, analysis.language),
+            burnedCaptions = files.first().third,
+            summary = first.summary.copy(
+                actions = listOf(made) + fewer + first.summary.actions.filterNot { it.startsWith("Cut ") },
+                shorts = shorts,
+            ),
+            thumbnailAt = first.plan.thumbnailAt,
+            analysis = analysis,
+            extras = files.drop(1).map { (path, duration, _) -> ExtraVideo(path, duration.toInt(), Files.size(path)) },
+        )
+    }
+
+    private suspend fun plan(analysis: Analysis, request: EditRequest, intent: PromptIntent): EditDecision {
         val local = planner.plan(analysis, request, intent)
         return smartPlanner?.let { claude ->
             try {
@@ -127,4 +182,9 @@ class AiEditEngine(
 
     override suspend fun cover(video: Path, atSeconds: Double, text: String, look: String, width: Int, height: Int, workDir: Path, output: Path) =
         renderer.cover(video, atSeconds, text, look, width, height, workDir, output)
+
+    companion object {
+        /** A Short's length when the request doesn't say ("make 5 shorts"). */
+        const val DEFAULT_SHORT_SECONDS = 30
+    }
 }
