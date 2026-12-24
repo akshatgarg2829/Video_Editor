@@ -24,6 +24,14 @@ kotlin {
 }
 
 dependencies {
+    // Newer versions of libraries that come in through others, for known security problems:
+    // Netty (Ktor's network engine: request smuggling and denial-of-service fixes), Guava (via the
+    // Google key library) and OpenTelemetry (via the Anthropic client). See docs/SECURITY_REVIEW.md.
+    implementation(platform(libs.netty.bom))
+    constraints {
+        implementation(libs.guava) { because("GHSA-xxph-c9ww-hj94") }
+        implementation(libs.opentelemetry.api) { because("GHSA-ccrj-gw8r-854m") }
+    }
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.netty)                 // the HTTP engine
     implementation(libs.ktor.server.content.negotiation)   // JSON in / JSON out

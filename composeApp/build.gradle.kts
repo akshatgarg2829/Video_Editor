@@ -33,6 +33,8 @@ kotlin {
 
     sourceSets {
         androidMain.dependencies {
+            // Guava comes in through Google's libraries; this version fixes GHSA-xxph-c9ww-hj94.
+            implementation(libs.guava.android)
             implementation(libs.androidx.activity.compose)
             // Provides Dispatchers.Main on Android (used by viewModelScope).
             implementation(libs.kotlinx.coroutines.android)

@@ -4,8 +4,9 @@ Date: 25 Dec 2026 · Branch: `feature/security-hardening` (built on `feature/sce
 
 ## Summary
 
-- **13 problems found and fixed.** 3 high, 7 medium, 3 low.
+- **14 problems found and fixed.** 4 high, 7 medium, 3 low. One of the high ones is outdated libraries with published vulnerabilities (S11).
 - **8 items still open.** None is urgent while the server runs only on your PC. Fix 2 of them before launch.
+- **Libraries:** all 370 the app and server use were checked against the OSV vulnerability database; after the updates, **none has a known problem**.
 - **Tests:** server **236/236** pass (19 new), app **261/261** pass, and the Android debug build succeeds.
 - **Not tested on a real phone yet.** The Android changes are small (see A1–A3).
 
@@ -39,6 +40,7 @@ New settings, also listed in `server/README.md`:
 | S8 | Medium | **Email flooding:** "Forgot password" could send unlimited emails to someone, and fetch unlimited fresh codes to guess at. | At most 1 code a minute and 5 an hour per person and purpose. The answer looks the same either way. |
 | S9 | Medium | **Deleted accounts left data behind:** thumbnails, saved analyses (which include the transcript of what was said), profile photos, covers, filmstrips and joined clips stayed on disk. The Play Store requires deleting everything. | Account deletion now removes every per-user storage folder (local and S3). |
 | S10 | Low–Medium | **Fake videos:** a "video" that is really a playlist (HLS, ffconcat…) makes FFmpeg open the files or web addresses listed inside it. FFmpeg 6.1+ already refuses this for our file names. | Defence in depth: such files are refused at the first check (`ffprobe`). |
+| S11 | High | **Outdated libraries:** the server's network engine, **Netty 4.2.7** (it comes in through Ktor), had 33 published vulnerabilities, including HTTP request smuggling, denial of service and one marked critical. **Guava** 32.1.2 / 33.3.1 and **OpenTelemetry** 1.62 also had one each. | Pinned **Netty 4.2.22**, **Guava 33.8.0** and **OpenTelemetry 1.69.1** (in `gradle/libs.versions.toml`, `server/build.gradle.kts` and `composeApp/build.gradle.kts`). The re-check found 0 problems; server tests and the Android build pass. |
 | A1 | Medium | **Share → Clipforge accepted any link:** any app can send a "share". It could point at the app's own private files (`file://…`) and get them uploaded as if they were a video. This needed the user to tap through. | Only `content://` links from other apps are accepted. |
 | A2 | Low | `allowBackup="true"`: app data went into Android cloud backups. | Turned off. |
 | A3 | Low | The file-sharing provider (`FileProvider`) could expose the app's whole private folder. | Limited to the app's own `Clipforge/` folder. |
@@ -50,7 +52,7 @@ Every fix has tests, for example `ClientAddressTest`, `LoginGuardTest`, `AppConf
 | # | Severity | Problem | What to do |
 |---|---|---|---|
 | O1 | Medium (**before launch**) | **Google-only accounts can't delete the account or change the password in the app**, because both ask for the current password, and a Google-made account has a random one. The workaround is "Forgot password" to set one. The Play Store requires deletion inside the app. | Let deletion be confirmed by an emailed code or by signing in with Google again. About half a day of work on the app and server. |
-| O2 | Medium (**before launch**) | **Library vulnerability check not done.** It needs a vulnerability database, and the advisory database and osv.dev are blocked in this session. **Dependabot alerts are switched off** on your GitHub repo. | Turn on GitHub → repo **Settings → Code security → Dependabot alerts** (free). Keep FFmpeg, whisper.cpp and the libraries updated, because they read files that users upload. Run the server in a container with limited permissions. |
+| O2 | Medium (**before launch**) | **No automatic library checks.** Today's check (S11) is a one-off, and new vulnerabilities are published every week. **Dependabot alerts are switched off** on your GitHub repo. | Turn on GitHub → repo **Settings → Code security → Dependabot alerts** (free). Also keep **FFmpeg and whisper.cpp** on your PC updated, because they read the files that users upload. Online, run the server in a container with limited permissions. |
 | O3 | Low | After logout, a password change or account deletion, an access token keeps working until it expires (up to 1 hour). The refresh token stops at once. | Accept it (common), or shorten `JWT_TTL_SECONDS` to 900, or add a "token version" check per user. |
 | O4 | Low (only with several servers) | Rate limits, the wrong-password lock and the live view live in one server's memory. A restarting server also re-queues jobs that **other** servers are running. | Fix when running more than one server, as in the scaling plan. |
 | O5 | Low | Without `SMTP_HOST`, reset and verification codes are printed in the server log. | Set SMTP on the real server. |
@@ -91,4 +93,5 @@ Every fix has tests, for example `ClientAddressTest`, `LoginGuardTest`, `AppConf
 - **Read** every server route, the services behind them, the storage, the token and Google code, the account and email-code code, the FFmpeg and subtitle code, and the Android manifest, providers and session storage.
 - **Tried** the playlist trick against FFmpeg 6.1 directly.
 - **Ran** all server and app tests and the Android build after the fixes.
-- **Not done:** the library vulnerability lookup (O2), and testing on a real phone.
+- **Checked** all 370 libraries in the server and the Android release build against **OSV** (osv.dev, Google's open-source vulnerability database), before and after the updates.
+- **Not done:** testing on a real phone, and checking FFmpeg and whisper.cpp themselves (they're separate programs on your PC, not libraries in the project).
