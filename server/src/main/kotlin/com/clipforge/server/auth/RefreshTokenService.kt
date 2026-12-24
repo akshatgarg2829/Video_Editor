@@ -59,6 +59,9 @@ class RefreshTokenService(
         return RotateResult.Success(record.userId, issue(record.userId, record.familyId))
     }
 
+    /** Ends every login of [userId] on every device. */
+    suspend fun revokeAll(userId: String) = repository.revokeAllForUser(userId, clock.instant())
+
     /** Logout: ends the login this token belongs to. Unknown tokens are ignored. */
     suspend fun revoke(token: String) {
         val record = repository.findByHash(hash(token)) ?: return

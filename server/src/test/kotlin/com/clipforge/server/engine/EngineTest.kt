@@ -6,6 +6,7 @@ import com.clipforge.server.projects.ProjectType
 import com.clipforge.server.video.Segment
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -223,6 +224,14 @@ class EngineTest {
         """.trimIndent()
         val info = MediaAnalyzer.parseProbe(portraitPhone)
         assertEquals(VideoInfo(12.5, 1080, 1920, hasAudio = true), info)
+    }
+
+    @Test
+    fun `a playlist disguised as a video is refused, so FFmpeg never opens what it lists`() {
+        val playlist = """{"streams":[{"codec_type":"video","width":320,"height":240}],"format":{"duration":"2.0","format_name":"hls"}}"""
+        assertFailsWith<com.clipforge.server.video.VideoProcessingException> { MediaAnalyzer.parseProbe(playlist) }
+        val mp4 = """{"streams":[{"codec_type":"video","width":320,"height":240}],"format":{"duration":"2.0","format_name":"mov,mp4,m4a,3gp,3g2,mj2"}}"""
+        assertEquals(320, MediaAnalyzer.parseProbe(mp4).width)
     }
 
     @Test

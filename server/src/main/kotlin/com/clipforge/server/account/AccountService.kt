@@ -14,6 +14,7 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -85,6 +86,10 @@ class AccountService(
         for (file in media.listForUser(userId)) {
             runCatching { storage.delete(file.storageKey) }.onFailure { log.warn("Couldn't delete {}: {}", file.storageKey, it.message) }
         }
+        // Everything else kept per user: thumbnails, filmstrips, joined clips, saved analyses, photos, covers.
+        for (folder in USER_FOLDERS) {
+            runCatching { storage.deleteFolder("$folder/$userId") }.onFailure { log.warn("Couldn't delete {}/{}: {}", folder, userId, it.message) }
+        }
         users.deleteAccount(userId)
         log.info("Deleted account {}", userId)
         return AccountResult.Success(Unit)
@@ -96,6 +101,7 @@ class AccountService(
      */
     suspend fun forgotPassword(request: ForgotPasswordRequest) {
         val user = users.findByEmail(request.email.trim().lowercase()) ?: return
+        if (!mayIssue(user.id, PURPOSE_RESET)) return
         val code = issueCode(user.id, PURPOSE_RESET)
         sendCode(
             user.email,
@@ -119,6 +125,7 @@ class AccountService(
     suspend fun sendVerification(userId: String): AccountResult<Unit> {
         val user = users.findById(userId) ?: return AccountResult.NotFound
         if (profiles?.get(userId)?.emailVerified == true) return AccountResult.Success(Unit)
+        if (!mayIssue(user.id, PURPOSE_VERIFY)) return AccountResult.Success(Unit)
         val code = issueCode(user.id, PURPOSE_VERIFY)
         sendCode(
             user.email,
@@ -136,6 +143,26 @@ class AccountService(
         }
         profiles?.setEmailVerified(userId, true)
         return AccountResult.Success(Unit)
+    }
+
+    /**
+     * At most one code a minute and [MAX_CODES_PER_HOUR] an hour per person and purpose, so nobody can
+     * flood someone's inbox through "forgot password" (the address limit alone can be dodged), and
+     * fresh codes can't be fetched endlessly to keep guessing.
+     */
+    private suspend fun mayIssue(userId: String, purpose: String): Boolean {
+        val now = clock.instant()
+        val recent = db.query {
+            PasswordResetsTable.selectAll()
+                .where {
+                    (PasswordResetsTable.userId eq userId) and (PasswordResetsTable.purpose eq purpose) and
+                        (PasswordResetsTable.createdAt greater now.minusSeconds(3600).atOffset(ZoneOffset.UTC))
+                }
+                .map { it[PasswordResetsTable.createdAt].toInstant() }
+        }
+        val ok = recent.size < MAX_CODES_PER_HOUR && recent.none { it.isAfter(now.minusSeconds(CODE_COOLDOWN_SECONDS)) }
+        if (!ok) log.info("Not sending another {} code to {} yet", purpose, userId)
+        return ok
     }
 
     /** Saves a new one-time code (hashed, like a password) and returns it to be emailed. */
@@ -194,6 +221,11 @@ class AccountService(
     companion object {
         const val RESET_TTL_SECONDS = 30L * 60
         const val MAX_ATTEMPTS = 5
+
+        /** Storage folders that hold files per user (each as "<folder>/<user id>/..."). */
+        val USER_FOLDERS = listOf("media", "thumbs", "filmstrip", "sources", "analysis", "avatars", "covers")
+        const val CODE_COOLDOWN_SECONDS = 60L
+        const val MAX_CODES_PER_HOUR = 5
         const val PURPOSE_RESET = "reset"
         const val PURPOSE_VERIFY = "verify"
     }

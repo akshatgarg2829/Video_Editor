@@ -18,6 +18,8 @@ data class AppConfig(
     /** Where "forgot password" emails go out; null: they're written to the log instead. */
     val smtp: com.clipforge.server.account.SmtpConfig? = null,
     val account: AccountConfig = AccountConfig(),
+    /** Creates demo@clipforge.ai (with its public password) and sample projects. Off in production. */
+    val demoAccount: Boolean = true,
 ) {
     companion object {
         /** A secret that is only safe on your own machine. Never use it in production. */
@@ -25,23 +27,48 @@ data class AppConfig(
 
         private val log = LoggerFactory.getLogger(AppConfig::class.java)
 
+        /** Shortest JWT_SECRET accepted in production: 32 characters (256 bits for HMAC-SHA256). */
+        const val MIN_SECRET_LENGTH = 32
+
         fun fromEnvironment(env: Map<String, String> = System.getenv()): AppConfig {
-            val secret = env["JWT_SECRET"] ?: DEV_JWT_SECRET.also {
-                log.warn("JWT_SECRET is not set: using the development secret. Set it before deploying.")
+            // APP_ENV=production: the server is for real users, so unsafe development defaults are refused.
+            val production = env["APP_ENV"].equals("production", ignoreCase = true)
+            val secret = env["JWT_SECRET"]?.takeIf { it.isNotBlank() }
+            if (production) {
+                check(secret != null && secret.length >= MIN_SECRET_LENGTH) {
+                    "APP_ENV=production needs JWT_SECRET set to a long random value (at least $MIN_SECRET_LENGTH characters)."
+                }
+                check(!env["BILLING_TEST_MODE"].equals("true", ignoreCase = true)) {
+                    "BILLING_TEST_MODE can't be on with APP_ENV=production: anyone could make their account Pro for free."
+                }
+            }
+            // On your PC the server only listens to this computer (the phone reaches it through adb
+            // reverse; the emulator through 10.0.2.2). In production it listens on every address.
+            val host = env["HOST"]?.takeIf { it.isNotBlank() } ?: if (production) "0.0.0.0" else "127.0.0.1"
+            if (secret == null) {
+                check(host in LOCAL_HOSTS) {
+                    "JWT_SECRET isn't set, so the server would use the public development secret while listening on $host, " +
+                        "where other computers can reach it and could forge logins. Set JWT_SECRET, or use HOST=127.0.0.1."
+                }
+                log.warn("JWT_SECRET is not set: using the development secret. Fine on your PC; set it before deploying.")
             }
             return AppConfig(
-                host = env["HOST"] ?: "0.0.0.0",
+                demoAccount = env["DEMO_ACCOUNT"]?.toBooleanStrictOrNull() ?: !production,
+                host = host,
                 port = env["PORT"]?.toIntOrNull() ?: 8080,
                 jwt = JwtConfig(
-                    secret = secret,
+                    secret = secret ?: DEV_JWT_SECRET,
                     issuer = env["JWT_ISSUER"] ?: "clipforge-api",
                     audience = env["JWT_AUDIENCE"] ?: "clipforge-app",
                     accessTokenTtlSeconds = env["JWT_TTL_SECONDS"]?.toLongOrNull() ?: 3600,
                     refreshTokenTtlSeconds = env["REFRESH_TTL_SECONDS"]?.toLongOrNull() ?: JwtConfig.THIRTY_DAYS,
                 ),
                 loginRateLimit = RateLimitConfig(
-                    maxAttempts = env["LOGIN_MAX_ATTEMPTS"]?.toIntOrNull() ?: 5,
+                    // Per address. Generous, because many people share one address on mobile
+                    // networks; guessing one account's password is stopped per email (LoginGuard).
+                    maxAttempts = env["LOGIN_MAX_ATTEMPTS"]?.toIntOrNull() ?: 20,
                     perSeconds = env["LOGIN_WINDOW_SECONDS"]?.toLongOrNull() ?: 60,
+                    trustProxy = env["TRUST_PROXY"].equals("true", ignoreCase = true),
                 ),
                 // Defaults match the local setup in server/README.md (database and user "clipforge").
                 database = DatabaseConfig(
@@ -53,7 +80,7 @@ data class AppConfig(
                 uploads = UploadConfig(
                     maxUploadBytes = env["MAX_UPLOAD_MB"]?.toLongOrNull()?.let { it * 1024 * 1024 } ?: UploadConfig.TWO_GIGABYTES,
                     linkTtlSeconds = env["UPLOAD_LINK_TTL_SECONDS"]?.toLongOrNull() ?: 3600,
-                    storage = storageFrom(env, secret),
+                    storage = storageFrom(env, secret ?: DEV_JWT_SECRET),
                 ),
                 smtp = env["SMTP_HOST"]?.takeIf { it.isNotBlank() }?.let { host ->
                     com.clipforge.server.account.SmtpConfig(
@@ -93,6 +120,8 @@ data class AppConfig(
                 ),
             )
         }
+
+        private val LOCAL_HOSTS = setOf("127.0.0.1", "localhost", "::1")
 
         /** STORAGE=s3 uses an S3 bucket (see README); anything else keeps files in a local folder. */
         private fun storageFrom(env: Map<String, String>, jwtSecret: String): StorageConfig =
@@ -135,6 +164,8 @@ data class JwtConfig(
 data class RateLimitConfig(
     val maxAttempts: Int,
     val perSeconds: Long,
+    /** A reverse proxy sits in front: take the caller's address from X-Forwarded-For (see ClientAddress.kt). */
+    val trustProxy: Boolean = false,
 )
 
 /** Where the database is and how to log in to it. */

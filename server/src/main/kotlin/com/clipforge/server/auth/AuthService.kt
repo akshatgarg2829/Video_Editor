@@ -13,6 +13,8 @@ class AuthService(
     private val refreshTokens: RefreshTokenService,
     /** Makes ids for new users, e.g. "usr_3f2a9c...". Tests can pass a fixed one. */
     private val newUserId: () -> String = { "usr_" + UUID.randomUUID().toString().replace("-", "") },
+    /** Counts wrong passwords per email, so one account can't be guessed at from many addresses. */
+    private val guard: LoginGuard = LoginGuard(),
 ) {
 
     // Hash of a throwaway password, made once. Only used to spend the same time as a real check.
@@ -31,6 +33,7 @@ class AuthService(
             }
         }
         if (errors.isNotEmpty()) return LoginResult.InvalidInput(errors)
+        if (guard.isLocked(email)) return LoginResult.TooManyAttempts
 
         // 2. Find the user and check the password.
         val user = users.findByEmail(email)
@@ -38,11 +41,14 @@ class AuthService(
             // Still run a hash check so "unknown email" takes as long as "wrong password".
             // Otherwise an attacker could time responses to find out which emails exist.
             passwordHasher.verify(request.password, dummyHash)
+            guard.failed(email)
             return LoginResult.InvalidCredentials
         }
         if (!passwordHasher.verify(request.password, user.passwordHash)) {
+            guard.failed(email)
             return LoginResult.InvalidCredentials
         }
+        guard.succeeded(email)
 
         // 3. Success: issue an access token and start a new refresh-token family.
         return LoginResult.Success(signedInResponse(user, refreshTokens.issueNew(user.id)))
@@ -104,6 +110,14 @@ class AuthService(
         val user = linked ?: run {
             if (!identity.emailVerified) return LoginResult.InvalidCredentials
             val existing = users.findByEmail(identity.email)
+            if (existing != null && profiles.get(existing.id)?.emailVerified != true) {
+                // Nobody had proved owning this address, so whoever signed up with it may not be its
+                // owner. Google has just proved it, so the account becomes the owner's: the old password
+                // stops working and every device signed in with it is signed out. Otherwise someone could
+                // sign up first with another person's email and keep a way into their account.
+                users.updatePasswordHash(existing.id, passwordHasher.hash(UUID.randomUUID().toString() + UUID.randomUUID()))
+                refreshTokens.revokeAll(existing.id)
+            }
             val user = existing ?: try {
                 users.create(
                     User(

@@ -44,12 +44,21 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> listOfNotNull(intent.streamUri())
             Intent.ACTION_SEND_MULTIPLE -> intent.streamUris()
             else -> return
-        }
+        }.filter { it.isSharedByAnotherApp() }
+        if (uris.isEmpty()) return
         lifecycleScope.launch {
             val videos = withContext(Dispatchers.IO) { uris.take(com.clipforge.app.presentation.newproject.NewProjectUiState.MAX_CLIPS).mapNotNull { readVideoInfo(this@MainActivity, it) } }
             IncomingShares.offer(videos)
         }
     }
+
+    /**
+     * Only content:// links that another app shares. Any app can send us a share, so a file:// path
+     * or a link to our own files could otherwise trick the app into uploading its private data
+     * (like the saved login) as if it were a video.
+     */
+    private fun Uri.isSharedByAnotherApp(): Boolean =
+        scheme == "content" && authority != null && authority != "$packageName.files"
 
     private fun Intent.streamUri(): Uri? =
         if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") getParcelableExtra(Intent.EXTRA_STREAM)

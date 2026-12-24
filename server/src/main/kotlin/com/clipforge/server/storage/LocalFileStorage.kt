@@ -117,6 +117,13 @@ class LocalFileStorage(
         withContext(Dispatchers.IO) { Files.deleteIfExists(pathOf(key)) }
     }
 
+    override suspend fun deleteFolder(prefix: String) {
+        withContext(Dispatchers.IO) {
+            val folder = pathOf(prefix)
+            if (Files.isDirectory(folder)) folder.toFile().deleteRecursively()
+        }
+    }
+
     override suspend fun download(key: String, target: Path) {
         withContext(Dispatchers.IO) { Files.copy(pathOf(key), target, StandardCopyOption.REPLACE_EXISTING) }
     }

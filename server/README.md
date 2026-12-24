@@ -855,12 +855,15 @@ In psql: `SELECT start_ms, end_ms, text FROM caption_segments ORDER BY media_id,
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8080` | Port to listen on |
-| `HOST` | `0.0.0.0` | Address to listen on |
+| `APP_ENV` | `development` | `production`: refuses to start without a strong `JWT_SECRET` (32+ characters) or with `BILLING_TEST_MODE`, turns the demo account off, and listens on every address |
+| `HOST` | `127.0.0.1` (`0.0.0.0` in production) | Address to listen on. Without `JWT_SECRET`, only this computer's own addresses are allowed |
 | `JWT_SECRET` | a development value (logs a warning) | Signs tokens. **Must** be a long random secret in production |
 | `JWT_ISSUER` / `JWT_AUDIENCE` | `clipforge-api` / `clipforge-app` | Written into each token |
 | `JWT_TTL_SECONDS` | `3600` | How long an access token is valid |
 | `REFRESH_TTL_SECONDS` | `2592000` (30 days) | How long an unused refresh token is valid |
-| `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_SECONDS` | `5` / `60` | Login rate limit |
+| `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_SECONDS` | `20` / `60` | Login, sign-up and code attempts per address. Separately, 10 wrong passwords in 15 minutes lock that email's password login for a while |
+| `TRUST_PROXY` | `false` | `true` when a reverse proxy (Caddy, Nginx, a load balancer) sits in front: the caller's address is read from `X-Forwarded-For`. Leave it off otherwise |
+| `DEMO_ACCOUNT` | `true` (`false` in production) | Creates demo@clipforge.ai with its public password and sample projects |
 | `DATABASE_URL` | `jdbc:postgresql://localhost:5432/clipforge` | Where the database is |
 | `DATABASE_USER` / `DATABASE_PASSWORD` | `clipforge` / `clipforge` | Database login. **Must** be secret values in production |
 | `DATABASE_POOL_SIZE` | `10` | How many connections to keep open |

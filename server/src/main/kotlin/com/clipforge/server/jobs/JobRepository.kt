@@ -50,6 +50,9 @@ interface JobRepository {
 
     /** Queued or running → cancelled. False if it had already finished. */
     suspend fun markCancelled(id: String, now: Instant): Boolean
+
+    /** How many of [userId]'s jobs are queued or running now. */
+    suspend fun activeCount(userId: String): Int
 }
 
 class DatabaseJobRepository(private val db: Database) : JobRepository {
@@ -175,6 +178,12 @@ class DatabaseJobRepository(private val db: Database) : JobRepository {
             it[updatedAt] = now.atOffset(ZoneOffset.UTC)
             it[finishedAt] = now.atOffset(ZoneOffset.UTC)
         } == 1
+    }
+
+    override suspend fun activeCount(userId: String): Int = db.query {
+        EditJobsTable.selectAll()
+            .where { (EditJobsTable.userId eq userId) and (EditJobsTable.status inList listOf(JobStatus.Queued.dbValue, JobStatus.Running.dbValue)) }
+            .count().toInt()
     }
 
     override suspend fun requeueRunning(now: Instant): Int = db.query {

@@ -131,4 +131,20 @@ class S3FileStorage(private val settings: S3Settings, private val clock: Clock) 
             client.deleteObject(DeleteObjectRequest.builder().bucket(settings.bucket).key(key).build())
         }
     }
+
+    override suspend fun deleteFolder(prefix: String) {
+        withContext(Dispatchers.IO) {
+            val list = software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder().bucket(settings.bucket).prefix("$prefix/").build()
+            // Up to 1000 keys per delete request, which is also the size of one page of the listing.
+            client.listObjectsV2Paginator(list).forEach { page ->
+                val ids = page.contents().map { software.amazon.awssdk.services.s3.model.ObjectIdentifier.builder().key(it.key()).build() }
+                if (ids.isNotEmpty()) {
+                    client.deleteObjects(
+                        software.amazon.awssdk.services.s3.model.DeleteObjectsRequest.builder().bucket(settings.bucket)
+                            .delete(software.amazon.awssdk.services.s3.model.Delete.builder().objects(ids).build()).build(),
+                    )
+                }
+            }
+        }
+    }
 }

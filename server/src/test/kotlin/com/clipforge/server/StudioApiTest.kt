@@ -216,6 +216,10 @@ class StudioApiTest {
         block(createClient { install(ContentNegotiation) { json() } })
     }
 
+    private suspend fun HttpClient.login(email: String, password: String) = post("/api/v1/auth/login") {
+        contentType(ContentType.Application.Json); setBody(com.clipforge.server.auth.LoginRequest(email, password))
+    }
+
     private suspend fun HttpClient.signUp(email: String): String = post("/api/v1/auth/register") {
         contentType(ContentType.Application.Json); setBody(RegisterRequest("Test User", email, "secret-123"))
     }.body<LoginResponse>().accessToken
@@ -519,6 +523,8 @@ class StudioApiTest {
         val token = client.signUp("studio@test.dev")
         val linked = client.post("/api/v1/auth/google") { contentType(ContentType.Application.Json); setBody(GoogleSignInRequest("google-existing")) }.body<LoginResponse>()
         assertEquals(client.get("/api/v1/me/profile") { bearerAuth(token) }.body<ProfileDto>().user.id, linked.user.id)
+        // The email was never confirmed, so the password set at sign-up (maybe by someone else) stops working.
+        assertEquals(HttpStatusCode.Unauthorized, client.login("studio@test.dev", "secret-123").status)
 
         val bad = client.post("/api/v1/auth/google") { contentType(ContentType.Application.Json); setBody(GoogleSignInRequest("forged")) }
         assertEquals(HttpStatusCode.Unauthorized, bad.status)

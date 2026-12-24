@@ -90,7 +90,7 @@ class MediaAnalyzer(
     suspend fun probe(file: Path): VideoInfo {
         val output = StringBuilder()
         runProgram(
-            listOf(ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height:stream_side_data=rotation", "-of", "json", file.toString()),
+            listOf(ffprobe, "-v", "error", "-show_entries", "format=duration,format_name:stream=codec_type,width,height:stream_side_data=rotation", "-of", "json", file.toString()),
             missingMessage = MISSING_FFMPEG,
             failedMessage = "This file doesn't look like a video we can read.",
         ) { output.appendLine(it) }
@@ -148,6 +148,9 @@ class MediaAnalyzer(
         private const val BURST_MIN_DB = -40.0
         const val MISSING_FFMPEG = "The video tools (FFmpeg) aren't installed on the server."
 
+        /** Container formats that point at other files or addresses instead of holding the video. */
+        val PLAYLIST_FORMATS = setOf("hls", "applehttp", "dash", "concat", "ffconcat", "sdp", "rtsp", "rtp", "tee", "lavfi")
+
         /** A picture change bigger than this between half-second frames is a new scene. */
         private const val SCENE_THRESHOLD = 0.3
 
@@ -157,6 +160,11 @@ class MediaAnalyzer(
             } catch (e: Exception) {
                 throw VideoProcessingException("This file doesn't look like a video we can read.", e)
             }
+            // A "video" that is really a playlist (HLS, DASH, ffconcat…) makes FFmpeg open the files or
+            // addresses listed inside it, which could put files from this server into someone's edit.
+            // Uploads must be real video files, so these are refused outright.
+            val formats = root["format"]?.jsonObject?.get("format_name")?.jsonPrimitive?.contentOrNull.orEmpty().split(',')
+            if (formats.any { it.trim() in PLAYLIST_FORMATS }) throw VideoProcessingException("This file isn't a video we can read.")
             val duration = root["format"]?.jsonObject?.get("duration")?.jsonPrimitive?.doubleOrNull
                 ?: throw VideoProcessingException("Couldn't tell how long this video is.")
             val streams = root["streams"]?.jsonArray.orEmpty().map { it.jsonObject }

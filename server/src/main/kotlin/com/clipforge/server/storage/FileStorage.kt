@@ -26,6 +26,9 @@ interface FileStorage {
     /** Deletes the file if it exists. */
     suspend fun delete(key: String)
 
+    /** Deletes every file whose key starts with [prefix] + "/" (e.g. all of one user's thumbnails). */
+    suspend fun deleteFolder(prefix: String)
+
     /**
      * A link that lets anyone holding it *read* the file at [key] until [expiresAt], served as
      * [contentType]. The video player uses it: players fetch the file in pieces ("Range"

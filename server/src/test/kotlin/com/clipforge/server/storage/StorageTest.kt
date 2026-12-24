@@ -28,6 +28,21 @@ class LocalFileStorageTest {
     }
 
     @Test
+    fun `deleting a user's folder removes only that user's files`() = runBlocking {
+        val s = storage()
+        val src = Files.createTempFile("src", ".bin").also { Files.writeString(it, "x") }
+        s.upload("thumbs/u1/a", src, "image/jpeg")
+        s.upload("thumbs/u1/b", src, "image/jpeg")
+        s.upload("thumbs/u10/a", src, "image/jpeg")
+        s.deleteFolder("thumbs/u1")
+        assertNull(s.sizeOf("thumbs/u1/a"))
+        assertNull(s.sizeOf("thumbs/u1/b"))
+        assertEquals(1L, s.sizeOf("thumbs/u10/a"))
+        assertFailsWith<IllegalArgumentException> { s.deleteFolder("../outside") }
+        Unit
+    }
+
+    @Test
     fun `a fresh link verifies`() {
         val url = storage().presignUpload("media/u1/m1", "video/mp4", 10, now.plusSeconds(60)).url
         assertTrue(url.startsWith("/api/v1/storage/media/u1/m1?"))

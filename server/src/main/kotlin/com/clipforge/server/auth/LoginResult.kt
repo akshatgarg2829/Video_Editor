@@ -14,6 +14,9 @@ sealed interface LoginResult {
 
     /** Wrong email or password. We never say which one. Maps to HTTP 401. */
     data object InvalidCredentials : LoginResult
+
+    /** Too many wrong passwords for this email lately ([LoginGuard]). Maps to HTTP 429. */
+    data object TooManyAttempts : LoginResult
 }
 
 /** Everything that can come out of `POST /auth/refresh`. */

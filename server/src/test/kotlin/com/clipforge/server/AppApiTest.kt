@@ -305,6 +305,10 @@ class AppApiTest {
         val ok = client.post("/api/v1/auth/reset-password") { contentType(ContentType.Application.Json); setBody(ResetPasswordRequest("forgot@test.dev", code, "brand-new-1")) }
         assertEquals(HttpStatusCode.NoContent, ok.status)
         assertEquals(HttpStatusCode.OK, client.login("forgot@test.dev", "brand-new-1").status)
+        // Asking again straight away sends nothing (one code a minute), but answers the same.
+        mailer.sent.clear()
+        assertEquals(HttpStatusCode.OK, client.post("/api/v1/auth/forgot-password") { contentType(ContentType.Application.Json); setBody(ForgotPasswordRequest("forgot@test.dev")) }.status)
+        assertTrue(mailer.sent.isEmpty())
         // The code works only once.
         val again = client.post("/api/v1/auth/reset-password") { contentType(ContentType.Application.Json); setBody(ResetPasswordRequest("forgot@test.dev", code, "another-one-1")) }
         assertEquals(HttpStatusCode.BadRequest, again.status)

@@ -49,6 +49,13 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `too many wrong passwords lock that email, even with the right password`() = runBlocking<Unit> {
+        val locked = AuthService(users, hasher, FakeTokens(), refreshTokens, guard = LoginGuard(maxFailures = 3))
+        repeat(3) { assertIs<LoginResult.InvalidCredentials>(locked.login(LoginRequest("asha@clipforge.ai", "wrong"))) }
+        assertIs<LoginResult.TooManyAttempts>(locked.login(LoginRequest("asha@clipforge.ai", "correct-horse")))
+    }
+
+    @Test
     fun `correct email and password returns a token and the user`() = runBlocking<Unit> {
         val result = service.login(LoginRequest("asha@clipforge.ai", "correct-horse"))
 

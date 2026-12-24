@@ -48,6 +48,12 @@ fun Route.authRoutes(authService: AuthService, afterSignUp: suspend (userId: Str
                             HttpStatusCode.Unauthorized,
                             ApiError(ErrorCodes.INVALID_CREDENTIALS, "Incorrect email or password."),
                         )
+
+                    LoginResult.TooManyAttempts ->
+                        call.respond(
+                            HttpStatusCode.TooManyRequests,
+                            ApiError(ErrorCodes.TOO_MANY_REQUESTS, "Too many wrong passwords. Wait 15 minutes, or reset your password."),
+                        )
                 }
             }
         }

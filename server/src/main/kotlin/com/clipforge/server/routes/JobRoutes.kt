@@ -3,6 +3,7 @@ package com.clipforge.server.routes
 import com.clipforge.server.jobs.CreateJobRequest
 import com.clipforge.server.jobs.CreateJobResult
 import com.clipforge.server.jobs.JobService
+import com.clipforge.server.jobs.MAX_ACTIVE_JOBS_PER_USER
 import com.clipforge.server.plugins.JWT_AUTH
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
@@ -81,4 +82,8 @@ suspend fun ApplicationCall.respondCreateJob(result: CreateJobResult) = when (re
         ApiError(ErrorCodes.QUOTA_EXCEEDED, "You've used this month's AI minutes (${result.minutesLeft} left). Upgrade to Pro for more."),
     )
     CreateJobResult.PlanRequired -> respond(HttpStatusCode.PaymentRequired, ApiError(ErrorCodes.PLAN_REQUIRED, "4K export is part of Pro."))
+    CreateJobResult.TooManyJobs -> respond(
+        HttpStatusCode.TooManyRequests,
+        ApiError(ErrorCodes.TOO_MANY_REQUESTS, "You already have $MAX_ACTIVE_JOBS_PER_USER edits in progress. Wait for one to finish."),
+    )
 }

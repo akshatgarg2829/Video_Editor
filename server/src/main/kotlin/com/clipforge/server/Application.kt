@@ -44,6 +44,7 @@ import com.clipforge.server.projects.ProjectService
 import com.clipforge.server.plugins.configureMonitoring
 import com.clipforge.server.plugins.configureRateLimits
 import com.clipforge.server.plugins.configureSecurity
+import com.clipforge.server.plugins.configureBodyLimit
 import com.clipforge.server.plugins.configureSerialization
 import com.clipforge.server.plugins.configureStatusPages
 import com.clipforge.server.routes.configureRouting
@@ -89,6 +90,7 @@ fun Application.module(
 ) {
     // 1. Plugins: cross-cutting behaviour that applies to every request.
     configureSerialization()
+    configureBodyLimit()
     configureMonitoring()
     configureStatusPages()
     configureRateLimits(config)
@@ -106,10 +108,12 @@ fun Application.module(
     val userRepository = DatabaseUserRepository(database)
     val projectRepository = DatabaseProjectRepository(database)
     val profiles = com.clipforge.server.account.DatabaseProfileRepository(database)
-    runBlocking {
-        DemoUser.ensureExists(userRepository, passwordHasher)
-        profiles.setEmailVerified(DemoUser.ID, true)
-        DemoProjects.ensureExist(projectRepository, clock)
+    if (config.demoAccount) {
+        runBlocking {
+            DemoUser.ensureExists(userRepository, passwordHasher)
+            profiles.setEmailVerified(DemoUser.ID, true)
+            DemoProjects.ensureExist(projectRepository, clock)
+        }
     }
     val tokenService = JwtTokenService(config.jwt, clock)
     val refreshTokenService = RefreshTokenService(

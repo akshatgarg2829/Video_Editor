@@ -28,7 +28,17 @@ sealed interface CreateJobResult {
     data class QuotaExceeded(val minutesLeft: Int) : CreateJobResult
     /** That export quality needs Pro. */
     data object PlanRequired : CreateJobResult
+
+    /** This user already has [MAX_ACTIVE_JOBS_PER_USER] edits waiting or running. */
+    data object TooManyJobs : CreateJobResult
 }
+
+/**
+ * Edits waiting or running per user. The server edits one video at a time, so without a limit one
+ * account could queue hundreds of re-edits (re-editing the same footage costs no AI minutes) and
+ * everyone else would wait behind them.
+ */
+const val MAX_ACTIVE_JOBS_PER_USER = 3
 
 /** Reply to `GET /api/v1/jobs/estimate`: what an edit will cost and roughly how long it takes. */
 @kotlinx.serialization.Serializable
@@ -96,6 +106,7 @@ class JobService(
             ?: settings(userId)?.captionLanguage ?: "auto"
 
         val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        if (jobs.activeCount(userId) >= MAX_ACTIVE_JOBS_PER_USER) return CreateJobResult.TooManyJobs
         val job = jobs.create(
             EditJob(
                 id = "job_" + UUID.randomUUID().toString().replace("-", ""),
@@ -179,6 +190,7 @@ class JobService(
         if (problems.isNotEmpty()) return CreateJobResult.InvalidInput(mapOf("timeline" to problems.first()))
         val project = projects.find(userId, projectId) ?: return CreateJobResult.ProjectNotFound
         val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        if (jobs.activeCount(userId) >= MAX_ACTIVE_JOBS_PER_USER) return CreateJobResult.TooManyJobs
         val job = jobs.create(
             base.copy(
                 id = "job_" + UUID.randomUUID().toString().replace("-", ""),
@@ -242,6 +254,7 @@ class JobService(
         if (fps != 30 && fps != 60) return CreateJobResult.InvalidInput(mapOf("fps" to "Pick 30 or 60 frames per second."))
         if (usage != null && quality.shortSide > usage.plan(userId).maxQuality.shortSide) return CreateJobResult.PlanRequired
         val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        if (jobs.activeCount(userId) >= MAX_ACTIVE_JOBS_PER_USER) return CreateJobResult.TooManyJobs
         val job = jobs.create(
             last.copy(
                 id = "job_" + UUID.randomUUID().toString().replace("-", ""),
