@@ -124,10 +124,20 @@ class RemoteAuthRepositoryTest {
     }
 
     @Test
-    fun tooManyAttemptsShowsWaitMessage() = runTest {
+    fun tooManyAttemptsShowsTheServersReason() = runTest {
+        val reason = "Too many wrong passwords. Wait 15 minutes, or reset your password."
         val repo = repository {
-            json(HttpStatusCode.TooManyRequests, """{"code":"TOO_MANY_REQUESTS","message":"Too many attempts."}""")
+            json(HttpStatusCode.TooManyRequests, """{"code":"TOO_MANY_REQUESTS","message":"$reason"}""")
         }
+
+        val result = repo.login("asha@clipforge.ai", "password1")
+
+        assertEquals(reason, result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun tooManyAttemptsWithoutAReasonShowsWaitMessage() = runTest {
+        val repo = repository { respond("", HttpStatusCode.TooManyRequests) }
 
         val result = repo.login("asha@clipforge.ai", "password1")
 

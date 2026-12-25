@@ -77,7 +77,8 @@ internal fun apiErrorMessage(status: Int, error: ApiErrorDto?): String = when {
     error?.code == ApiErrorCodes.INVALID_UPLOAD_LINK -> Strings.Errors.UPLOAD_LINK_EXPIRED
     error?.code == ApiErrorCodes.FILE_TOO_LARGE || status == 413 -> Strings.Errors.FILE_TOO_LARGE
     error?.code == ApiErrorCodes.EMAIL_TAKEN || status == 409 -> Strings.Errors.EMAIL_TAKEN
-    error?.code == ApiErrorCodes.TOO_MANY_REQUESTS || status == 429 -> Strings.Errors.TOO_MANY_ATTEMPTS
+    // The server says why (a locked login, too many edits at once); the general text is the fallback.
+    error?.code == ApiErrorCodes.TOO_MANY_REQUESTS || status == 429 -> error?.message?.takeIf { it.isNotBlank() } ?: Strings.Errors.TOO_MANY_ATTEMPTS
     error?.code == ApiErrorCodes.VALIDATION_FAILED ->
         error.fieldErrors?.values?.firstOrNull() ?: error.message
     status >= 500 -> Strings.Errors.SERVER_ERROR

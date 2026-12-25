@@ -44,7 +44,11 @@ fun Application.configureStatusPages() {
                 ApiError(ErrorCodes.INTERNAL, "Something went wrong. Please try again."),
             )
         }
+        // The rate limiter answers 429 with no body; this gives it a message. Routes that answer 429
+        // with their own message (a locked password login, too many edits) mark the call, so their
+        // more precise message is kept.
         status(HttpStatusCode.TooManyRequests) { call, status ->
+            if (call.attributes.contains(OwnTooManyMessage)) return@status
             call.respond(
                 status,
                 ApiError(ErrorCodes.TOO_MANY_REQUESTS, "Too many attempts. Please wait a minute and try again."),
@@ -71,3 +75,11 @@ internal fun Throwable.isClientGone(): Boolean =
                     .any { it in m.lowercase() }
             })
     }
+
+private val OwnTooManyMessage = io.ktor.util.AttributeKey<Unit>("OwnTooManyMessage")
+
+/** Answers 429 with [error], keeping it (the generic "too many attempts" text isn't put in its place). */
+suspend fun io.ktor.server.application.ApplicationCall.respondTooMany(error: ApiError) {
+    attributes.put(OwnTooManyMessage, Unit)
+    respond(HttpStatusCode.TooManyRequests, error)
+}

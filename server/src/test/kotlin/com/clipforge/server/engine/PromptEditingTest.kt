@@ -178,6 +178,8 @@ class PromptEditingTest {
         // Nothing real in the picture, lots of gunfire: a game recording.
         val empty = SceneTimeline(List(20) { SceneChunk(it * 0.5, it * 0.5 + 0.5) }, detector = "test")
         assertEquals(VideoKind.Gaming, VideoKindDetector.guess(footage(10.0, empty, shotsAt = (0 until 10).map { it.toDouble() }), ProjectType.YouTube, intent).kind)
+        // Talking over a black screen: the sudden sounds are the starts of words, not gunfire.
+        assertEquals(VideoKind.Talking, VideoKindDetector.guess(footage(10.0, empty, shotsAt = (0 until 10).map { it.toDouble() }, words = talk), ProjectType.YouTube, intent).kind)
     }
 
     @Test

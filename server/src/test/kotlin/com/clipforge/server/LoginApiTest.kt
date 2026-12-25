@@ -114,6 +114,16 @@ class LoginApiTest {
 
         assertEquals(HttpStatusCode.TooManyRequests, response.status)
         assertEquals(ErrorCodes.TOO_MANY_REQUESTS, response.body<ApiError>().code)
+        assertTrue("wait a minute" in response.body<ApiError>().message)
+    }
+
+    @Test
+    fun `the rate limiter's 429 says to wait a minute, a locked login says why`() = apiTest(maxAttempts = 100) { client ->
+        client.post("/api/v1/auth/register") { contentType(ContentType.Application.Json); setBody(com.clipforge.server.auth.RegisterRequest("Lock", "lock@test.dev", "secret-123")) }
+        repeat(10) { client.login(LoginRequest("lock@test.dev", "wrong")) }
+        val locked = client.login(LoginRequest("lock@test.dev", "secret-123"))
+        assertEquals(HttpStatusCode.TooManyRequests, locked.status)
+        assertTrue("15 minutes" in locked.body<ApiError>().message, locked.body<ApiError>().message)
     }
 
     @Test

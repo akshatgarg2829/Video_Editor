@@ -12,6 +12,7 @@ import com.clipforge.server.plugins.RefreshRateLimit
 import com.clipforge.server.plugins.RegisterRateLimit
 import io.ktor.http.HttpStatusCode
 import com.clipforge.server.plugins.JWT_AUTH
+import com.clipforge.server.plugins.respondTooMany
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
@@ -50,10 +51,7 @@ fun Route.authRoutes(authService: AuthService, afterSignUp: suspend (userId: Str
                         )
 
                     LoginResult.TooManyAttempts ->
-                        call.respond(
-                            HttpStatusCode.TooManyRequests,
-                            ApiError(ErrorCodes.TOO_MANY_REQUESTS, "Too many wrong passwords. Wait 15 minutes, or reset your password."),
-                        )
+                        call.respondTooMany(ApiError(ErrorCodes.TOO_MANY_REQUESTS, "Too many wrong passwords. Wait 15 minutes, or reset your password."))
                 }
             }
         }

@@ -45,7 +45,13 @@ object VideoKindDetector {
         val vehicles = share { c -> c.objects.any { it.label in VEHICLES } }
         val anything = share { it.objects.isNotEmpty() }
         val motion = analysis.motion.values.takeIf { it.isNotEmpty() }?.average() ?: 0.0
-        val bursts = analysis.bursts.values.sum() / duration
+        // Only sudden sounds outside speech count as gunfire: the start of a spoken word is sudden too,
+        // so a person talking over a black screen would otherwise look like a game recording.
+        val step = analysis.bursts.step
+        val bursts = analysis.bursts.values.withIndex().sumOf { (i, v) ->
+            val t = i * step
+            if (analysis.words.any { t + step > it.start - 0.1 && t < it.end + 0.1 }) 0.0 else v
+        } / duration
         val pct = { v: Double -> "${(v * 100).toInt()}%" }
 
         return when {
