@@ -160,6 +160,22 @@ enum class AiTool(val title: String, val description: String, val enabledByDefau
     }
 }
 
+/** What a montage is made of. [apiValue] is what the server expects; null: no montage. */
+enum class MontageType(val label: String, val hint: String, val apiValue: String?) {
+    None(Strings.Montage.OFF, "", null),
+    Kills(Strings.Montage.KILLS, Strings.Montage.KILLS_HINT, "kills"),
+    Funny(Strings.Montage.FUNNY, Strings.Montage.FUNNY_HINT, "funny"),
+    Hype(Strings.Montage.HYPE, Strings.Montage.HYPE_HINT, "hype"),
+    Mix(Strings.Montage.MIX, Strings.Montage.MIX_HINT, "mix"),
+}
+
+/** The order of a montage's plays. */
+enum class MontageOrder(val label: String, val apiValue: String) {
+    BuildUp(Strings.Montage.BUILD_UP, "buildup"),
+    BestFirst(Strings.Montage.BEST_FIRST, "best_first"),
+    Story(Strings.Montage.STORY, "story"),
+}
+
 data class EditSettings(
     val type: EditType,
     val brief: String,
@@ -172,8 +188,13 @@ data class EditSettings(
     val shortsCount: Int = 1,
     /** How long each of those Shorts is, in seconds. */
     val shortSeconds: Int = 30,
+    /** Make a montage, and of what (None: a normal edit). */
+    val montage: MontageType = MontageType.None,
+    /** The montage's order. */
+    val montageOrder: MontageOrder = MontageOrder.BuildUp,
 ) {
-    val makesShorts: Boolean get() = shortsCount >= 2
+    val makesShorts: Boolean get() = shortsCount >= 2 && montage == MontageType.None
+    val makesMontage: Boolean get() = montage != MontageType.None
 
     companion object {
         const val MAX_SHORTS = 20

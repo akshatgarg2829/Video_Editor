@@ -377,6 +377,18 @@ Needs `VISION_MODEL` for objects (test 26).
 - [ ] "What the AI did": `Montage: N plays from 10 clips, cut on the beat (124 BPM), slow motion on …, ending on the best play.`
 - [ ] **"montage, best first"** opens with the best play; **"fast montage"** makes the plays shorter; **"montage, no music"** keeps the game sound.
 
+### 32. Montage types (kill shots, funny, hype, mix)
+- [ ] AI settings → **Montage**: Off / Kill shots / Funny / Hype / Mix. Picking one shows what it does and **Order of the
+  plays**: Build-up / Best first / As it happened. "How many clips" is replaced by "A montage is one video".
+- [ ] **Kill shots** on a match with gunfights: every play is a gunfight that ends in the kill (the shots, then the enemy
+  going down). No talking-only parts. The best kill is last and in slow motion. "What the AI did":
+  `Montage of kill shots: N kills … ending on the best kill.`
+- [ ] **Funny** on a video where you laugh or react: each play starts with the setup and ends after the laugh, no slow motion.
+- [ ] **Mix**: kills, with a funny moment after every two; ends on the best kill. **As it happened**: plays in time order.
+- [ ] **Kill shots** on a video without gunfights: "No gunfights were heard, so this is a hype montage …".
+- [ ] The **Montage** template picks **Kill shots**. Writing "kill montage" / "funny moments montage" / "kills and funny"
+  in the description works too when Montage is Off.
+
 ### 13. Moving around the app (quick check)
 
 - [ ] Opening screens slides them in from the right; Back slides them out.

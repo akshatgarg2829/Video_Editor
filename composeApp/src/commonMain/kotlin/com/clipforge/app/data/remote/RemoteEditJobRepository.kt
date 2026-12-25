@@ -54,6 +54,8 @@ class RemoteEditJobRepository(
                 type = settings.type.apiValue,
                 shortsCount = settings.shortsCount.takeIf { settings.makesShorts },
                 shortSeconds = settings.shortSeconds.takeIf { settings.makesShorts },
+                montageStyle = settings.montage.apiValue,
+                montageOrder = settings.montageOrder.apiValue.takeIf { settings.makesMontage },
                 removeFillers = AiTool.RemoveFillers in settings.tools,
                 hypeFx = AiTool.HypeFx in settings.tools,
                 music = AiTool.Music in settings.tools,

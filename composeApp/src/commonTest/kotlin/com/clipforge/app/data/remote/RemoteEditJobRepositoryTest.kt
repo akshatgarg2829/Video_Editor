@@ -1,6 +1,8 @@
 package com.clipforge.app.data.remote
 
 import com.clipforge.app.data.fake.InMemoryProjectRepository
+import com.clipforge.app.domain.model.MontageOrder
+import com.clipforge.app.domain.model.MontageType
 import com.clipforge.app.domain.model.AiTool
 import com.clipforge.app.domain.model.AspectRatio
 import com.clipforge.app.domain.model.EditSettings
@@ -83,6 +85,16 @@ class RemoteEditJobRepositoryTest {
         val project = projects.getProject("prj_1")!!
         assertEquals(ProjectStatus.Ready, project.status)
         assertEquals(42, project.durationSeconds)
+    }
+
+    @Test
+    fun aMontageSendsItsTypeAndOrder() = runTest {
+        val repo = repository(server(jobJson("done", 100)))
+        repo.startJob(projects.getProject("prj_1")!!, "med_1", settings.copy(montage = MontageType.Kills, montageOrder = MontageOrder.Story, shortsCount = 5))
+        val sent = Json.decodeFromString<CreateJobRequestDto>(requests.first().body.toByteArray().decodeToString())
+        assertEquals("kills", sent.montageStyle)
+        assertEquals("story", sent.montageOrder)
+        assertEquals(null, sent.shortsCount, "a montage is one video")
     }
 
     @Test

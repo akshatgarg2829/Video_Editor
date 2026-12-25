@@ -38,10 +38,13 @@ class SceneAnalyzer(
         runProgramStreaming(command, MISSING_FFMPEG, "Couldn't look at the video's pictures.") { stream ->
             val bytes = ByteArray(w * h * 3)
             var index = 0
+            var previous: Frame? = null
             while (readFully(stream, bytes)) {
                 currentCoroutineContext().ensureActive()
                 val time = index / rate
-                frames += time to look(Frame(w, h, bytes.copyOf()))
+                val frame = Frame(w, h, bytes.copyOf())
+                frames += time to look(frame).copy(corner = FrameStats.cornerChange(previous, frame))
+                previous = frame
                 index++
                 onProgress((time / info.duration).coerceIn(0.0, 1.0))
             }
@@ -57,11 +60,13 @@ class SceneAnalyzer(
     suspend fun analyzeFrames(frames: FrameFiles, duration: Double, onProgress: suspend (Double) -> Unit = {}): SceneTimeline {
         val files = frames.directory.toFile().listFiles { f -> f.name.endsWith(".jpg") }.orEmpty().sortedBy { it.name }
         val looks = mutableListOf<Pair<Double, FrameLook>>()
+        var previous: Frame? = null
         for ((index, file) in files.withIndex()) {
             currentCoroutineContext().ensureActive()
             val frame = readJpeg(file) ?: continue
             val time = index / frames.rate
-            val look = look(frame)
+            val look = look(frame).copy(corner = FrameStats.cornerChange(previous, frame))
+            previous = frame
             looks += time to look
             // Someone may be watching this edit live: the picture (the right way up) and what's in it.
             com.clipforge.server.engine.liveState()?.let { live ->
@@ -84,6 +89,8 @@ class SceneAnalyzer(
         val sidewaysVote: Boolean,
         /** How the picture was turned to find [objects]: 0 as recorded, 1 a quarter turn clockwise, -1 anticlockwise. */
         val turn: Int = 0,
+        /** See [FrameStats.cornerChange]. */
+        val corner: Double = 0.0,
     )
 
     fun look(frame: Frame): FrameLook {
@@ -137,6 +144,7 @@ class SceneAnalyzer(
                 brightness = (look.brightness * 1000).roundToInt() / 1000.0,
                 sharpness = (look.sharpness * 10).roundToInt() / 10.0,
                 sideways = filled[i],
+                corner = (look.corner * 1000).roundToInt() / 1000.0,
             )
         }
     }

@@ -83,6 +83,7 @@ class MediaAnalyzer(
             language = transcript.language,
             bursts = signals.bursts,
             scenes = pictures,
+            laughs = transcript.laughs,
         )
     }
 
@@ -144,7 +145,10 @@ class MediaAnalyzer(
         const val AUDIO_STEP_SECONDS = 0.1
 
         /** A burst: this many dB louder than the second before it, and not quiet itself. */
-        private const val BURST_JUMP_DB = 9.0
+        // A shot is at least this much louder than the second before it, and than the video's usual
+        // level. With game music or commentary mixed in, shots are often only 6–9 dB above the rest.
+        private const val BURST_JUMP_DB = 6.0
+        private const val BURST_ABOVE_USUAL_DB = 6.0
         private const val BURST_MIN_DB = -40.0
         const val MISSING_FFMPEG = "The video tools (FFmpeg) aren't installed on the server."
 
@@ -226,8 +230,10 @@ class MediaAnalyzer(
             }
             if (per > 1) {
                 val window = (1.0 / audioStep).toInt()
+                val audible = (0 until fineCount).filter { heard[it] && fine[it] > -60 }.map { fine[it] }.sorted()
+                val usual = if (audible.isEmpty()) -30.0 else audible[audible.size / 2]
                 for (j in 1 until fineCount) {
-                    if (!heard[j] || fine[j] < BURST_MIN_DB) continue
+                    if (!heard[j] || fine[j] < BURST_MIN_DB || fine[j] - usual < BURST_ABOVE_USUAL_DB) continue
                     val before = (maxOf(0, j - window) until j).filter { heard[it] }.map { fine[it] }.sorted()
                     if (before.isEmpty()) continue
                     if (fine[j] - before[before.size / 2] >= BURST_JUMP_DB) {

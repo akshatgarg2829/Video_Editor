@@ -77,6 +77,10 @@ data class EditRequest(
     val shortSeconds: Int? = null,
     /** Several clips joined into one video: where each clip starts in it, in seconds (empty: one clip). */
     val clipStarts: List<Double> = emptyList(),
+    /** Chosen in the app: make a montage of these moments. Wins over the description. */
+    val montageStyle: MontageStyle? = null,
+    /** Chosen in the app: the order of the montage's plays. */
+    val montageOrder: MontageOrder? = null,
 )
 
 // =====================================================================================
@@ -140,6 +144,8 @@ data class Analysis(
     val bursts: Timeline = Timeline.Empty,
     /** What the camera saw, piece by piece: objects, brightness, sharpness, sideways. */
     val scenes: com.clipforge.server.engine.vision.SceneTimeline = com.clipforge.server.engine.vision.SceneTimeline.Empty,
+    /** When Whisper heard laughter, in seconds (funny moments). */
+    val laughs: List<Double> = emptyList(),
 )
 
 // =====================================================================================

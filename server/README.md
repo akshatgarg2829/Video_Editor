@@ -668,8 +668,23 @@ template says it too). Instead of a highlight reel (`EditPlanner.planMontage`):
   renders as usual. One FFmpeg run would keep every frame between plays in memory, which runs out
   of RAM on 4K footage. Clips moved around in **Edit by hand** use the same path.
 
-"What the AI did" says, e.g., `Montage: 14 plays from 10 clips, cut on the beat (124 BPM), slow motion
-on 2 plays, ending on the best play.`
+"What the AI did" says, e.g., `Montage of kill shots: 14 kills from 10 clips, cut on the beat (124 BPM),
+slow motion on 2 kills, ending on the best kill.`
+
+**Montage types** (`MontageStyle`, chosen in the app's AI settings, or read from the description;
+`engine/Montage.kt`, `MomentFinder`):
+
+| Type | Made of | How a moment is found |
+|---|---|---|
+| **Kill shots** (`kills`) | gunfights that end in a kill | a run of gunshot-like sounds with gaps under 2.5 s; the fight lasts while it stays 5 dB above the usual level and the **kill is where it ends**. Shots at the start of a spoken word don't count. Stronger with more shots, louder, longer, the **kill feed** (the top-right corner changing on its own just after: `FrameStats.cornerChange`) and cheers after it. Play: 6 beats, 70 % before the kill. |
+| **Funny** (`funny`) | laughs and reactions | laughter Whisper hears ("[laughter]", "(laughs)", kept out of the captions), reaction words ("bro", "what", "no way", "haha", "bhai", "kya"), shouts (8 dB above your usual voice). Play: the whole sentence (its setup) plus 1 s, 6–12 beats, never slow motion. |
+| **Hype** (`hype`) | the loudest, busiest moments | the general moment score (the old montage). |
+| **Mix** (`mix`) | mostly kills, a funny moment after every two | both of the above. |
+
+Gaming defaults to **Mix**, anything else to **Hype**. No kills found → a hype montage, and "What the
+AI did" says so. **Order** (`MontageOrder`): `buildup` (best last), `best_first`, `story` (as it
+happened). Without music the plays still keep a steady rhythm. Gunshot-like sounds: 6 dB above the
+second before and above the video's usual level (was 9 dB, which missed shots under game music).
 
 ### Several Shorts from one video
 

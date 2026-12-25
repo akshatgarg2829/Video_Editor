@@ -328,6 +328,24 @@ object Strings {
         fun clipNumber(n: Int) = "Clip $n"
     }
 
+    object Montage {
+        const val LABEL = "Montage"
+        const val ORDER_LABEL = "Order of the plays"
+        const val OFF = "Off"
+        const val KILLS = "Kill shots"
+        const val FUNNY = "Funny"
+        const val HYPE = "Hype"
+        const val MIX = "Mix"
+        const val KILLS_HINT = "Only gunfights that end in a kill: the shots, then the enemy going down. Cut on the beat, the best kill in slow motion."
+        const val FUNNY_HINT = "Laughs, shouts and reactions, each with its setup. No slow motion, so the timing stays funny."
+        const val HYPE_HINT = "The loudest, busiest moments of any kind."
+        const val MIX_HINT = "Mostly kills, with a funny moment after every two."
+        const val BUILD_UP = "Build-up"
+        const val BEST_FIRST = "Best first"
+        const val STORY = "As it happened"
+        const val ONE_VIDEO = "A montage is one video, so \"How many clips\" is off."
+    }
+
     object AiSettings {
         const val TITLE = "AI edit settings"
         const val BRIEF_LABEL = "Tell the AI what you want"

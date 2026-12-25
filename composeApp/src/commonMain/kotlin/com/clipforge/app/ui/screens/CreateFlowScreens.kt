@@ -443,8 +443,25 @@ fun AiSettingsScreen(state: AiSettingsUiState, onEvent: (AiSettingsEvent) -> Uni
             )
         }
 
-        // How many videos, and how long each: separate Shorts of the best moments.
+        // Montage: what it's made of, and in what order.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldLabel(Strings.Montage.LABEL)
+            FilterChips(com.clipforge.app.domain.model.MontageType.entries, settings.montage, { it.label }) {
+                onEvent(AiSettingsEvent.MontageSelected(it))
+            }
+            if (settings.makesMontage) {
+                Text(settings.montage.hint, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+                FieldLabel(Strings.Montage.ORDER_LABEL)
+                ChoicePills(com.clipforge.app.domain.model.MontageOrder.entries, settings.montageOrder, { it.label }) {
+                    onEvent(AiSettingsEvent.MontageOrderSelected(it))
+                }
+            }
+        }
+
+        // How many videos, and how long each: separate Shorts of the best moments.
+        if (settings.makesMontage) {
+            Text(Strings.Montage.ONE_VIDEO, style = MaterialTheme.typography.labelSmall, color = CfColors.TextSecondary)
+        } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FieldLabel(Strings.AiSettings.CLIPS_LABEL)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.FilledTonalIconButton(

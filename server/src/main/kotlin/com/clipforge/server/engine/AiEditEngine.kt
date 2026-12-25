@@ -91,7 +91,17 @@ class AiEditEngine(
         }
         val decision = when {
             request.manual != null -> planner.manual(analysis, request, request.manual)
-            command.montage -> planner.planMontage(analysis, read, intent, command.montageBestFirst)
+            command.montage || request.montageStyle != null -> {
+                // The app's choice wins; then the description; gameplay defaults to kills (with funny moments).
+                val style = request.montageStyle ?: command.montageStyle
+                    ?: if (request.type == com.clipforge.server.projects.ProjectType.Gaming || intent.game != null) MontageStyle.Mix else MontageStyle.Hype
+                val order = request.montageOrder ?: when {
+                    command.montageStory -> MontageOrder.Story
+                    command.montageBestFirst -> MontageOrder.BestFirst
+                    else -> MontageOrder.BuildUp
+                }
+                planner.planMontage(analysis, read, intent, style, order)
+            }
             else -> plan(analysis, read, intent)
         }
         log.info("Plan ({}): {} clips, {} s → {} s", decision.summary.planner, decision.plan.clips.size, analysis.info.duration.toInt(), decision.plan.outputSeconds.toInt())

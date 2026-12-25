@@ -31,6 +31,29 @@ class Frame(val width: Int, val height: Int, val rgb: ByteArray) {
 
 /** Brightness and sharpness of a frame, measured in plain Kotlin (no extra libraries). */
 object FrameStats {
+    /**
+     * How much the top-right corner changed since [previous], beyond what changed in the middle.
+     * Shooters show the kill feed there ("You ▸ Enemy"): a new entry appears while the rest of
+     * the picture barely changes. When the whole picture moves (turning the camera), both change
+     * and this stays near 0. Returns the share of corner pixels that changed, 0 … 1.
+     */
+    fun cornerChange(previous: Frame?, frame: Frame): Double {
+        if (previous == null || previous.width != frame.width || previous.height != frame.height) return 0.0
+        val a = previous.luma(); val b = frame.luma()
+        val w = frame.width; val h = frame.height
+        fun changed(x0: Int, x1: Int, y0: Int, y1: Int): Double {
+            var n = 0; var c = 0
+            for (y in y0 until y1 step 2) for (x in x0 until x1 step 2) {
+                n++
+                if (kotlin.math.abs(a[y * w + x] - b[y * w + x]) > 40) c++
+            }
+            return if (n == 0) 0.0 else c.toDouble() / n
+        }
+        val corner = changed((w * 0.62).toInt(), w, 0, (h * 0.3).toInt())
+        val middle = changed((w * 0.25).toInt(), (w * 0.75).toInt(), (h * 0.35).toInt(), (h * 0.85).toInt())
+        return (corner - middle).coerceAtLeast(0.0)
+    }
+
     /** Average brightness, 0 … 1. */
     fun brightness(frame: Frame): Double = frame.luma().average() / 255.0
 

@@ -7,7 +7,8 @@ import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.nio.file.Path
 
-data class SpeechResult(val words: List<Word>, val language: String)
+/** [laughs]: times Whisper heard laughter ("[laughter]", "(laughs)", "hahahaha"), for funny moments. */
+data class SpeechResult(val words: List<Word>, val language: String, val laughs: List<Double> = emptyList())
 
 /** Writes down what's said in a video, word by word with timings. */
 interface SpeechRecognizer {
@@ -82,6 +83,11 @@ class WhisperWordRecognizer(
 
         fun parse(text: String): SpeechResult {
             val output = json.decodeFromString<Output>(text)
+            // Laughter isn't a word (it's left out of the captions), but it marks a funny moment.
+            val laughs = output.transcription.filter { e ->
+                val t = e.text.trim().lowercase()
+                ((t.startsWith("[") || t.startsWith("(") || t.startsWith("*")) && LAUGH.containsMatchIn(t)) || Regex("^(ha){3,}h?!*$").matches(t)
+            }.map { it.offsets.from / 1000.0 }
             val raw = output.transcription.mapNotNull { entry ->
                 val word = entry.text.trim()
                 if (word.isEmpty() || word.startsWith("[") || word.startsWith("(")) return@mapNotNull null
@@ -89,8 +95,10 @@ class WhisperWordRecognizer(
                 val confidence = if (tokens.isEmpty()) 1.0 else tokens.map { it.p }.average()
                 Word(entry.offsets.from / 1000.0, entry.offsets.to / 1000.0, word, confidence)
             }
-            return SpeechResult(cleanWords(fixTimings(raw)), output.result?.language ?: "und")
+            return SpeechResult(cleanWords(fixTimings(raw)), output.result?.language ?: "und", laughs)
         }
+
+        private val LAUGH = Regex("laugh|chuckl|giggl")
 
         /**
          * Whisper sometimes gives a word no length (start = end) or lets the last word of a

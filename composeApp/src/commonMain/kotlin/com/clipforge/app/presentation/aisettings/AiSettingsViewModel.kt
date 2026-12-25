@@ -10,6 +10,8 @@ import com.clipforge.app.domain.model.AspectRatio
 import com.clipforge.app.domain.model.EditSettings
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.MediaFile
+import com.clipforge.app.domain.model.MontageOrder
+import com.clipforge.app.domain.model.MontageType
 import com.clipforge.app.domain.model.TargetLength
 import com.clipforge.app.domain.repository.MediaRepository
 import com.clipforge.app.domain.usecase.DefaultEditSettingsUseCase
@@ -57,6 +59,9 @@ sealed interface AiSettingsEvent {
     /** "How many clips": 1 is one edit, 2–20 make separate Shorts. */
     data class ShortsCountChanged(val count: Int) : AiSettingsEvent
     data class ShortSecondsSelected(val seconds: Int) : AiSettingsEvent
+    /** "Montage": what it's made of (None turns it off). */
+    data class MontageSelected(val type: MontageType) : AiSettingsEvent
+    data class MontageOrderSelected(val order: MontageOrder) : AiSettingsEvent
     data object SeePlans : AiSettingsEvent
     data object Generate : AiSettingsEvent
 }
@@ -106,12 +111,17 @@ class AiSettingsViewModel(
             }
             is AiSettingsEvent.TemplateSelected -> {
                 val t = event.template
-                update { copy(brief = t.brief, aspectRatio = t.aspectRatio, targetLength = t.targetLength, tools = t.tools) }
+                update { copy(brief = t.brief, aspectRatio = t.aspectRatio, targetLength = t.targetLength, tools = t.tools, montage = t.montage) }
                 setState { copy(selectedTemplate = t, briefError = null, toolsError = null) }
                 refreshEstimate()
             }
             is AiSettingsEvent.ShortsCountChanged -> update { copy(shortsCount = event.count.coerceIn(1, EditSettings.MAX_SHORTS)) }
             is AiSettingsEvent.ShortSecondsSelected -> update { copy(shortSeconds = event.seconds.coerceIn(3, 180)) }
+            is AiSettingsEvent.MontageSelected -> {
+                // A montage is one video: separate Shorts go back to 1.
+                update { copy(montage = event.type, shortsCount = if (event.type != MontageType.None) 1 else shortsCount) }
+            }
+            is AiSettingsEvent.MontageOrderSelected -> update { copy(montageOrder = event.order) }
             AiSettingsEvent.SeePlans -> sendEffect(AiSettingsEffect.OpenPlans)
             AiSettingsEvent.Generate -> generate()
         }

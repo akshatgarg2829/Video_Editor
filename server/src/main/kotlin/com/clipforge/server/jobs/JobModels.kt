@@ -85,12 +85,17 @@ data class JobOptions(
     val shortsCount: Int? = null,
     /** How long each of those is, in seconds; null: the usual length. */
     val shortSeconds: Int? = null,
+    /** A montage of these moments ("kills", "funny", "hype", "mix"); null: not chosen in the app. */
+    val montageStyle: String? = null,
+    /** The montage's order ("buildup", "best_first", "story"). */
+    val montageOrder: String? = null,
 ) {
     fun encode(): String = listOfNotNull(
         "fillers=$removeFillers", "captionStyle=${captionStyle.dbValue}", "hypeFx=$hypeFx", "music=$music",
         "colorGrade=$colorGrade", "cleanAudio=$cleanAudio", "quality=${quality.dbValue}", "fps=$fps",
         "more=${extraMediaIds.joinToString(",")}", "lang=$language",
         shortsCount?.let { "clips=$it" }, shortSeconds?.let { "clipSec=$it" },
+        montageStyle?.let { "mStyle=$it" }, montageOrder?.let { "mOrder=$it" },
     ).joinToString(";")
 
     companion object {
@@ -110,6 +115,8 @@ data class JobOptions(
                 language = map["lang"]?.takeIf { it.isNotBlank() } ?: "auto",
                 shortsCount = map["clips"]?.toIntOrNull(),
                 shortSeconds = map["clipSec"]?.toIntOrNull(),
+                montageStyle = map["mStyle"]?.takeIf { com.clipforge.server.engine.MontageStyle.fromId(it) != null },
+                montageOrder = map["mOrder"]?.takeIf { com.clipforge.server.engine.MontageOrder.fromId(it) != null },
             )
         }
     }
@@ -165,6 +172,8 @@ data class EditJob(
         language = options.language,
         shortsCount = options.shortsCount,
         shortSeconds = options.shortSeconds,
+        montageStyle = com.clipforge.server.engine.MontageStyle.fromId(options.montageStyle),
+        montageOrder = com.clipforge.server.engine.MontageOrder.fromId(options.montageOrder),
     )
 }
 
@@ -194,6 +203,10 @@ data class CreateJobRequest(
     val shortsCount: Int? = null,
     /** How long each of those Shorts is, in seconds (3–180); left out: 30 s or the description's length. */
     val shortSeconds: Int? = null,
+    /** Make a montage of: "kills", "funny", "hype" or "mix"; left out: not a montage unless the description asks. */
+    val montageStyle: String? = null,
+    /** The montage's order: "buildup" (best last), "best_first" or "story" (as it happened). */
+    val montageOrder: String? = null,
 )
 
 /** A job as the app sees it. */

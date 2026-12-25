@@ -21,6 +21,8 @@ data class SceneChunk(
     val sharpness: Double = 0.0,
     /** The picture is turned 90° (the phone was rotated while recording). */
     val sideways: Boolean = false,
+    /** Top-right corner changed on its own (a kill-feed entry popping up in a shooter), 0 … 1. */
+    val corner: Double = 0.0,
 ) {
     fun has(label: String) = objects.any { it.label == label }
 }

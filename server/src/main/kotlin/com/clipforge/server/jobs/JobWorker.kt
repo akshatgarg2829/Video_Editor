@@ -383,7 +383,7 @@ class JobWorker(
         const val FILMSTRIP_FRAMES = 24
 
         /** Bumped when the analysis measures something new, so older saved analyses are redone. */
-        private const val ANALYSIS_VERSION = "_a4"
+        private const val ANALYSIS_VERSION = "_a5"
 
         fun filmstripKey(userId: String, sourceId: String) = "filmstrip/$userId/$sourceId"
         fun joinedSourceKey(userId: String, sourceId: String) = "sources/$userId/$sourceId"

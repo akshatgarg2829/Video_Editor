@@ -84,6 +84,8 @@ class JobService(
             request.targetSeconds?.let { if (it !in 5..MAX_SECONDS) put("targetSeconds", "The target length must be between 5 seconds and 12 hours.") }
             request.shortsCount?.let { if (it !in 1..com.clipforge.server.engine.CommandReader.MAX_SHORTS) put("shortsCount", "Make between 1 and ${com.clipforge.server.engine.CommandReader.MAX_SHORTS} clips.") }
             request.shortSeconds?.let { if (it !in 3..180) put("shortSeconds", "Each clip must be between 3 seconds and 3 minutes.") }
+            request.montageStyle?.let { if (com.clipforge.server.engine.MontageStyle.fromId(it) == null) put("montageStyle", "Pick kills, funny, hype or mix.") }
+            request.montageOrder?.let { if (com.clipforge.server.engine.MontageOrder.fromId(it) == null) put("montageOrder", "Pick buildup, best_first or story.") }
         }
         if (errors.isNotEmpty()) return CreateJobResult.InvalidInput(errors)
 
@@ -137,6 +139,8 @@ class JobService(
                     language = language,
                     shortsCount = request.shortsCount?.takeIf { it >= 2 },
                     shortSeconds = request.shortSeconds,
+                    montageStyle = request.montageStyle,
+                    montageOrder = request.montageOrder,
                 ),
             ),
         )
@@ -173,6 +177,8 @@ class JobService(
             language = o.language,
             shortsCount = changes["shorts"]?.toIntOrNull() ?: o.shortsCount,
             shortSeconds = changes["shortSeconds"]?.toIntOrNull() ?: o.shortSeconds,
+            montageStyle = changes["montageStyle"] ?: o.montageStyle,
+            montageOrder = changes["montageOrder"] ?: o.montageOrder,
         )
         return create(userId, request)
     }

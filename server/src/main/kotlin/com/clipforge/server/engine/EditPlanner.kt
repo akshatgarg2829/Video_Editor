@@ -537,46 +537,72 @@ class EditPlanner {
     /**
      * A montage (a "frag movie"): many short plays, one around each strong moment, cut so every
      * cut lands on a beat of the music, with slow motion on the best plays and a build-up that ends
-     * on the best one ([bestFirst]: opens with it). Several clips: each clip gives at least its own
+     * on the best one, or another [order]. [style] says what the plays are: kill shots, funny
+     * moments, hype moments or a mix (see [MomentFinder]). Several clips: each clip gives at least its own
      * best play, and no play runs across the edge of a clip. The music leads; the game sound
      * stays under it, so gunshots still punch through.
      */
-    fun planMontage(original: Analysis, request: EditRequest, intent: PromptIntent, bestFirst: Boolean): EditDecision {
+    fun planMontage(
+        original: Analysis,
+        request: EditRequest,
+        intent: PromptIntent,
+        style: MontageStyle = MontageStyle.Hype,
+        order: MontageOrder = MontageOrder.BuildUp,
+    ): EditDecision {
         val analysis = trusted(original, request)
         val context = context(analysis, request, intent).copy(highlightMode = true)
-        val style = context.style
+        val look = context.style
         val info = analysis.info
         val duration = info.duration
         val scores = context.scores
         val music = if (intent.music == false) null else intent.musicMood ?: MusicMood.Energetic
+        // Without music the plays still keep a steady rhythm, on the same grid.
         val beat = 60.0 / MusicSynth.bpm(music ?: MusicMood.Energetic)
-        val beatsPerPlay = when (intent.fastPace) {
-            true -> 4
-            false -> 8
-            null -> 5
-        }
-        val playLength = beatsPerPlay * beat
+        val pace = when (intent.fastPace) { true -> -1; false -> 2; null -> 0 }
 
         // The clips' edges (one clip: the whole video).
         val starts = request.clipStarts.filter { it < duration - 0.5 }.ifEmpty { listOf(0.0) }.sorted()
         val clips = starts.mapIndexed { i, s -> Segment(s, starts.getOrNull(i + 1) ?: duration) }
         val avoid = context.units.filter { it.dead }.map { it.span } +
             com.clipforge.server.engine.vision.ShotQuality.badShots(analysis.scenes).map { Segment(it.start, it.end) }
+        fun usable(m: Moment) = m.at < duration && avoid.none { m.at >= it.start && m.at < it.end }
 
-        // Strong moments: the highest score within a second and a half either side.
-        val step = scores.step
-        val reach = max(1, (1.5 / step).roundToInt())
-        val peaks = scores.total.indices.filter { i ->
-            val t = i * step
-            t < duration && avoid.none { t >= it.start && t < it.end } &&
-                (max(0, i - reach)..min(scores.total.size - 1, i + reach)).all { scores.total[it] <= scores.total[i] }
-        }.sortedByDescending { scores.total[it] }
+        // The moments this kind of montage is made of; if there are none, a hype montage instead.
+        fun find(s: MontageStyle): List<Moment> = when (s) {
+            MontageStyle.Kills -> MomentFinder.kills(analysis)
+            MontageStyle.Funny -> MomentFinder.funny(analysis)
+            MontageStyle.Hype -> MomentFinder.hype(scores, duration)
+            MontageStyle.Mix -> MomentFinder.kills(analysis) + MomentFinder.funny(analysis)
+        }.filter(::usable)
+        var used = style
+        var moments = find(style)
+        var note: String? = null
+        if (style == MontageStyle.Mix && moments.none { it.kind == MomentKind.Kill }) {
+            used = MontageStyle.Funny; moments = moments.filter { it.kind == MomentKind.Funny }
+            note = "No gunfights were heard, so the montage is made of funny moments."
+        }
+        if (moments.isEmpty() && used != MontageStyle.Hype) {
+            note = when (used) {
+                MontageStyle.Kills -> "No gunfights were heard, so this is a hype montage of the loudest moments instead."
+                else -> "No laughs or reactions were heard, so this is a hype montage of the loudest moments instead."
+            }
+            used = MontageStyle.Hype; moments = find(MontageStyle.Hype)
+        }
 
-        fun window(i: Int): Segment? {
-            val t = i * step
-            val clip = clips.firstOrNull { t >= it.start && t < it.end } ?: return null
-            val length = if (clip.length >= playLength) playLength else (kotlin.math.floor(clip.length / beat) * beat).takeIf { it >= 2 * beat } ?: return null
-            var a = t - 0.45 * length
+        fun beats(m: Moment) = when (m.kind) {
+            MomentKind.Kill -> 6 + pace
+            MomentKind.Hype -> 5 + pace
+            MomentKind.Funny -> kotlin.math.ceil((m.to - m.from) / beat).toInt().coerceIn(6, 12)
+        }.coerceAtLeast(3)
+        fun window(m: Moment): Segment? {
+            val clip = clips.firstOrNull { m.at >= it.start && m.at < it.end } ?: return null
+            val want = beats(m) * beat
+            val length = if (clip.length >= want) want else (kotlin.math.floor(clip.length / beat) * beat).takeIf { it >= 2 * beat } ?: return null
+            var a = when (m.kind) {
+                MomentKind.Kill -> m.at - 0.7 * length // the shots before, the enemy going down after
+                MomentKind.Funny -> min(m.from - 0.2, m.at - 0.5) // from the start of the sentence: the setup
+                MomentKind.Hype -> m.at - 0.45 * length
+            }
             a = a.coerceIn(clip.start, clip.end - length)
             return Segment(a, a + length)
         }
@@ -584,51 +610,90 @@ class EditPlanner {
         val target = intent.targetSeconds?.toDouble()
             ?: request.targetSeconds?.toDouble()?.takeIf { it < duration * 0.6 }
             ?: (duration * 0.25).coerceIn(min(15.0, duration), 90.0)
-        val count = max(clips.size, (target / playLength).roundToInt()).coerceIn(1, MAX_MONTAGE_PLAYS)
-        val chosen = mutableListOf<Pair<Segment, Int>>() // the play and its peak (score index)
-        fun take(i: Int): Boolean {
-            val w = window(i) ?: return false
+        val typical = moments.map { beats(it) * beat }.average().takeIf { !it.isNaN() } ?: (5 * beat)
+        val count = max(clips.size, (target / typical).roundToInt()).coerceIn(1, MAX_MONTAGE_PLAYS)
+        val chosen = mutableListOf<Pair<Segment, Moment>>()
+        fun take(m: Moment): Boolean {
+            if (chosen.size >= count) return false
+            val w = window(m) ?: return false
             if (chosen.any { (c, _) -> w.start < c.end + 0.5 && w.end > c.start - 0.5 }) return false
-            chosen += w to i
+            chosen += w to m
             return true
         }
-        // Every clip's own best play first, then the strongest of the rest.
-        for (clip in clips) peaks.firstOrNull { it * step >= clip.start && it * step < clip.end && take(it) }
-        for (i in peaks) {
-            if (chosen.size >= count) break
-            take(i)
+        val ranked = moments.sortedByDescending { it.strength }
+        // Every clip's own best moment first, then the strongest of the rest.
+        for (clip in clips) ranked.firstOrNull { it.at >= clip.start && it.at < clip.end && take(it) }
+        if (used == MontageStyle.Mix) {
+            // Mostly kills, about one funny moment for every two kills.
+            val kills = ranked.filter { it.kind == MomentKind.Kill }.toMutableList()
+            val funny = ranked.filter { it.kind == MomentKind.Funny }.toMutableList()
+            while (chosen.size < count && (kills.isNotEmpty() || funny.isNotEmpty())) {
+                val k = chosen.count { it.second.kind == MomentKind.Kill }
+                val f = chosen.size - k
+                val next = if (funny.isNotEmpty() && (kills.isEmpty() || f * 2 < k)) funny.removeAt(0) else kills.removeAt(0)
+                take(next)
+            }
+        } else {
+            for (m in ranked) { if (chosen.size >= count) break; take(m) }
         }
         if (chosen.isEmpty()) return plan(original, request, intent)
+        // A mix that found no funny moments is a kill montage (and the other way round).
+        if (used == MontageStyle.Mix && chosen.none { it.second.kind == MomentKind.Funny }) used = MontageStyle.Kills
+        if (used == MontageStyle.Mix && chosen.none { it.second.kind == MomentKind.Kill }) used = MontageStyle.Funny
 
-        // Build-up: weaker plays first, the best last (or the best first).
-        val ordered = if (bestFirst) chosen.sortedByDescending { scores.total[it.second] } else chosen.sortedBy { scores.total[it.second] }
-        val slowMo = chosen.sortedByDescending { scores.total[it.second] }.take(max(1, min(3, chosen.size / 5))).map { it.second }.toSet()
+        fun arrange(list: List<Pair<Segment, Moment>>) = when (order) {
+            MontageOrder.Story -> list.sortedBy { it.second.at }
+            MontageOrder.BestFirst -> list.sortedByDescending { it.second.strength }
+            MontageOrder.BuildUp -> list.sortedBy { it.second.strength }
+        }
+        val ordered = if (used == MontageStyle.Mix && order != MontageOrder.Story) {
+            // A pattern: kill, kill, funny, kill, kill, funny… with the kills in the chosen order
+            // (so a build-up still ends on the best kill).
+            val k = ArrayDeque(arrange(chosen.filter { it.second.kind == MomentKind.Kill }))
+            val f = ArrayDeque(arrange(chosen.filter { it.second.kind == MomentKind.Funny }))
+            buildList {
+                while (k.isNotEmpty() || f.isNotEmpty()) {
+                    repeat(2) { if (k.size > 1 || (k.isNotEmpty() && f.isEmpty())) add(k.removeFirst()) }
+                    if (f.isNotEmpty()) add(f.removeFirst())
+                    if (k.size == 1 && f.isEmpty()) add(k.removeFirst())
+                }
+            }
+        } else {
+            arrange(chosen)
+        }
+        // Slow motion on the best kills or hype plays (never on a joke: it would kill the timing).
+        val slowMo = chosen.filter { it.second.kind != MomentKind.Funny }.sortedByDescending { it.second.strength }
+            .take(max(1, min(3, chosen.size / 5))).map { it.second }.toSet()
         val planned = mutableListOf<PlannedClip>()
-        ordered.forEachIndexed { n, (w, i) ->
-            val t = i * step
+        ordered.forEachIndexed { n, (w, m) ->
+            val t = m.at
             val flash = n > 0
-            if (i in slowMo && w.length >= 3 * beat) {
-                // Half speed for the moment itself; the play is shortened so it still lasts whole beats.
+            if (m in slowMo && w.length >= 3 * beat) {
+                // Half speed for the moment itself; the play is shortened so it still lasts whole beats
+                // (half speed doubles the slow part). It's shortened on the side away from the moment,
+                // so a kill late in its play keeps the enemy going down.
                 val slow = min(SLOW_MO_SECONDS, w.length / 3)
-                val end = w.end - slow // half speed doubles the slow part: the output keeps w.length
-                val s0 = (t - slow / 2).coerceIn(w.start + 0.1, end - slow - 0.1)
-                planned += PlannedClip(Segment(w.start, s0), flash = flash)
-                planned += PlannedClip(Segment(s0, s0 + slow), zoom = style.peakZoom, speed = 0.5)
+                val late = t - w.start > w.length / 2
+                val from = if (late) w.start + slow else w.start
+                val end = if (late) w.end else w.end - slow
+                val s0 = (t - slow / 2).coerceIn(from + 0.1, end - slow - 0.1)
+                planned += PlannedClip(Segment(from, s0), flash = flash)
+                planned += PlannedClip(Segment(s0, s0 + slow), zoom = look.peakZoom, speed = 0.5)
                 planned += PlannedClip(Segment(s0 + slow, end))
             } else {
-                planned += PlannedClip(w, zoom = if (n % 3 == 2) 1.06 else 1.0, flash = flash)
+                planned += PlannedClip(w, zoom = if (m.kind != MomentKind.Funny && n % 3 == 2) 1.06 else 1.0, flash = flash)
             }
         }
         val (width, height) = EditStyle.outputSize(request.aspectRatio, request.quality)
         val wantCaptions = intent.captions == true
-        val captionStyle = if (wantCaptions) style.captionStyle else CaptionStyle.None
+        val captionStyle = if (wantCaptions) look.captionStyle else CaptionStyle.None
         val plan = RenderPlan(
             clips = planned,
             width = width,
             height = height,
             fps = request.fps,
             reframe = EditStyle.reframe(request.type, request.aspectRatio, info.width, info.height),
-            color = intent.color ?: if (request.colorGrade) style.color else null,
+            color = intent.color ?: if (request.colorGrade) look.color else null,
             denoise = false,
             levelLoudness = request.cleanAudio,
             music = music,
@@ -642,10 +707,24 @@ class EditPlanner {
         )
         val summary = Summarizer.summarize(analysis, request, intent, plan, scores, context.units, 0, 0, true, BadShotCut(emptyList()), context)
         val bpm = MusicSynth.bpm(music ?: MusicMood.Energetic).roundToInt()
-        val line = "Montage: ${chosen.size} plays" + (if (clips.size > 1) " from ${clips.size} clips" else "") +
-            (if (music != null) ", cut on the beat ($bpm BPM)" else "") +
-            ", slow motion on ${slowMo.size} ${if (slowMo.size == 1) "play" else "plays"}, " +
-            (if (bestFirst) "opening with the best play." else "ending on the best play.")
+        fun many(n: Int, one: String, more: String) = "$n ${if (n == 1) one else more}"
+        val kills = chosen.count { it.second.kind == MomentKind.Kill }
+        val funny = chosen.count { it.second.kind == MomentKind.Funny }
+        val what = when (used) {
+            MontageStyle.Kills -> many(kills, "kill", "kills")
+            MontageStyle.Funny -> many(funny, "funny moment", "funny moments")
+            MontageStyle.Mix -> many(kills, "kill", "kills") + " and " + many(funny, "funny moment", "funny moments")
+            MontageStyle.Hype -> many(chosen.size, "play", "plays")
+        }
+        val unit = when (used) { MontageStyle.Kills, MontageStyle.Mix -> "kill"; MontageStyle.Funny -> "moment"; MontageStyle.Hype -> "play" }
+        val line = "Montage of ${used.label}: $what" + (if (clips.size > 1) " from ${clips.size} clips" else "") +
+            (if (music != null) ", cut on the beat ($bpm BPM)" else ", cut to a steady rhythm") +
+            (if (slowMo.isNotEmpty()) ", slow motion on ${many(slowMo.size, unit, unit + "s")}" else "") + ", " +
+            when (order) {
+                MontageOrder.BestFirst -> "opening with the best $unit."
+                MontageOrder.Story -> "in the order they happened."
+                MontageOrder.BuildUp -> "ending on the best $unit."
+            }
         val actions = summary.actions.toMutableList()
         actions.add(actions.indexOfFirst { it.startsWith("Video type") || it.startsWith("Understood") }.let { if (it < 0) 0 else it + 1 }.coerceAtMost(actions.size).let { idx ->
             // After the type and understood lines.
@@ -653,6 +732,7 @@ class EditPlanner {
             while (k < actions.size && actions[k].startsWith("Understood")) k++
             k
         }, line)
+        note?.let { actions.add(actions.indexOf(line) + 1, it) }
         return EditDecision(plan, summary.copy(actions = actions.filterNot { it.startsWith("Picked the") }, timeline = EditTimeline.fromPlan(plan)))
     }
 

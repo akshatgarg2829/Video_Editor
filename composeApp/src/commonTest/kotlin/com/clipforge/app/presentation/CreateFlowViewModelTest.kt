@@ -43,6 +43,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
+import com.clipforge.app.domain.model.MontageOrder
+import com.clipforge.app.domain.model.MontageType
+import com.clipforge.app.domain.usecase.EditTemplate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -249,6 +252,26 @@ class AiSettingsViewModelTest {
         assertEquals(20, vm.state.value.settings.shortsCount)
         vm.onEvent(AiSettingsEvent.ShortsCountChanged(0))
         assertEquals(1, vm.state.value.settings.shortsCount)
+    }
+
+    @Test fun montageTypeAndOrderAreUserChoices() = runTest {
+        val (vm, _) = vm(EditType.Gaming)
+        assertFalse(vm.state.value.settings.makesMontage)
+        vm.onEvent(AiSettingsEvent.ShortsCountChanged(5))
+        vm.onEvent(AiSettingsEvent.MontageSelected(MontageType.Mix))
+        vm.onEvent(AiSettingsEvent.MontageOrderSelected(MontageOrder.BestFirst))
+        with(vm.state.value.settings) {
+            assertEquals(MontageType.Mix, montage)
+            assertEquals(MontageOrder.BestFirst, montageOrder)
+            assertTrue(makesMontage)
+            assertEquals(1, shortsCount, "a montage is one video")
+            assertFalse(makesShorts)
+        }
+        vm.onEvent(AiSettingsEvent.MontageSelected(MontageType.None))
+        assertFalse(vm.state.value.settings.makesMontage)
+        // The Montage template is a kill-shot montage.
+        vm.onEvent(AiSettingsEvent.TemplateSelected(EditTemplate.forType(EditType.Gaming).first { it.name == Strings.Templates.MONTAGE }))
+        assertEquals(MontageType.Kills, vm.state.value.settings.montage)
     }
 
     @Test fun changingOptionsUpdatesSettingsAndEstimate() = runTest {

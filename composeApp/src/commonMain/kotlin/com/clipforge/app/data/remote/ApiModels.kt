@@ -156,6 +156,10 @@ data class CreateJobRequestDto(
     val shortsCount: Int? = null,
     /** Each Short's length in seconds. */
     val shortSeconds: Int? = null,
+    /** Make a montage of: "kills", "funny", "hype", "mix"; null: no montage (unless the description asks). */
+    val montageStyle: String? = null,
+    /** The montage's order: "buildup", "best_first", "story". */
+    val montageOrder: String? = null,
     /** Speech-to-text language; null: the user's setting. */
     val language: String? = null,
     val captionStyle: String? = null,

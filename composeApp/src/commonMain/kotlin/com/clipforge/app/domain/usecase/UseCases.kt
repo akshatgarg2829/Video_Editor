@@ -3,6 +3,7 @@ package com.clipforge.app.domain.usecase
 import com.clipforge.app.domain.model.AiTool
 import com.clipforge.app.domain.model.AspectRatio
 import com.clipforge.app.domain.model.Destination
+import com.clipforge.app.domain.model.MontageType
 import com.clipforge.app.domain.model.EditSettings
 import com.clipforge.app.domain.model.EditType
 import com.clipforge.app.domain.model.ExportProgress
@@ -258,13 +259,14 @@ data class EditTemplate(
     val aspectRatio: AspectRatio,
     val targetLength: TargetLength,
     val tools: Set<AiTool>,
+    val montage: MontageType = MontageType.None,
 ) {
     companion object {
         private val all = AiTool.entries.toSet()
 
         fun forType(type: EditType): List<EditTemplate> = when (type) {
             EditType.Gaming -> listOf(
-                EditTemplate(Strings.Templates.MONTAGE, Strings.Templates.MONTAGE_BRIEF, AspectRatio.Landscape, TargetLength.OneMinute, all - AiTool.RemoveFillers),
+                EditTemplate(Strings.Templates.MONTAGE, Strings.Templates.MONTAGE_BRIEF, AspectRatio.Landscape, TargetLength.OneMinute, all - AiTool.RemoveFillers, MontageType.Kills),
                 EditTemplate(Strings.Templates.GAMING_SHORT, Strings.Templates.GAMING_SHORT_BRIEF, AspectRatio.Portrait, TargetLength.OneMinute, all),
                 EditTemplate(Strings.Templates.FULL_GAME, Strings.Templates.FULL_GAME_BRIEF, AspectRatio.Landscape, TargetLength.Full, all - AiTool.Music),
             )

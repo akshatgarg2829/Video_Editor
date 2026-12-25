@@ -46,6 +46,10 @@ data class EditCommand(
     val montage: Boolean = false,
     /** "…best first": the montage opens with its best play instead of ending on it. */
     val montageBestFirst: Boolean = false,
+    /** What the montage is made of, when the description says ("kill montage", "funny moments"). */
+    val montageStyle: MontageStyle? = null,
+    /** "in order", "as it happened": the plays in time order (null: a build-up, or best first). */
+    val montageStory: Boolean = false,
 ) {
     val isEmpty: Boolean get() = action == CommandAction.None && !muteSource && !denoise && shortsCount == null && !montage
     val isSeries: Boolean get() = (shortsCount ?: 0) >= 2
@@ -64,7 +68,14 @@ data class EditCommand(
             CommandAction.KeepOnly -> add("keep only the parts with $things")
             CommandAction.None -> Unit
         }
-        if (montage) add("make a montage" + if (montageBestFirst) " opening with the best play" else " ending on the best play")
+        if (montage) {
+            val unit = if (montageStyle == MontageStyle.Kills || montageStyle == MontageStyle.Mix) "kill" else "play"
+            add("make a montage" + (montageStyle?.let { " of ${it.label}" } ?: "") + when {
+                montageStory -> " in the order they happened"
+                montageBestFirst -> " opening with the best $unit"
+                else -> " ending on the best $unit"
+            })
+        }
         shortsCount?.let { n -> add("make $n Shorts" + (shortSeconds?.let { " of $it s each" } ?: "") + " from the best moments") }
         if (muteSource) add("mute the video's own sound")
         if (denoise) add("clean up background noise")
@@ -213,8 +224,39 @@ object CommandReader {
             shortSeconds = shortSeconds,
             montage = MONTAGE.any { has(it) },
             montageBestFirst = BEST_FIRST.any { has(it) },
+            montageStyle = run {
+                val kills = KILL_WORDS.any { has(it) }
+                val funny = FUNNY_WORDS.any { has(it) }
+                when {
+                    MIX_WORDS.any { has(it) } || (kills && funny) -> MontageStyle.Mix
+                    kills -> MontageStyle.Kills
+                    funny -> MontageStyle.Funny
+                    HYPE_WORDS.any { has(it) } -> MontageStyle.Hype
+                    else -> null
+                }
+            },
+            montageStory = STORY.any { has(it) },
         )
     }
+
+    /** A kill montage: "kills", "frags", "headshots", "firing moments", "maarne wale". */
+    private val KILL_WORDS = listOf(
+        "kill", "kills", "killing", "killed", "frag", "frags", "frag movie", "fragmovie", "headshot", "headshots",
+        "shot", "shots", "shooting", "firing", "fired", "gunfight", "gunfights", "fights", "eliminations", "ace", "clutch",
+        "maarna", "maarne", "maara", "goli",
+    )
+
+    /** A funny montage: "funny moments", "fails", "lol moments", "comedy", "mazedaar". */
+    private val FUNNY_WORDS = listOf("funny", "fun moments", "laugh", "laughing", "lol", "fails", "fail", "comedy", "meme", "memes", "mazedaar", "mazaak", "hasi")
+
+    /** Both together: "mix", "mixture", "kills and funny". */
+    private val MIX_WORDS = listOf("mix", "mixture", "mixed", "both", "dono")
+
+    /** Just the most exciting moments, of any kind. */
+    private val HYPE_WORDS = listOf("hype", "exciting", "excitement", "best moments", "highlights")
+
+    /** Plays in the order they happened. */
+    private val STORY = listOf("in order", "chronological", "as it happened", "in sequence", "same order", "timeline order")
 
     /** What a montage is called: "montage", "frag movie", "montage bana do". */
     private val MONTAGE = listOf("montage", "montages", "frag movie", "fragmovie", "frag edit", "kill edit", "kills edit", "kill montage")
