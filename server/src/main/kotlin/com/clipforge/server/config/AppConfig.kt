@@ -187,7 +187,7 @@ data class UploadConfig(
     val storage: StorageConfig = StorageConfig.Local("uploads", "uploads:dev"),
 ) {
     companion object {
-        const val TWO_GIGABYTES = 2L * 1024 * 1024 * 1024
+        const val TWO_GIGABYTES = 30L * 1024 * 1024 * 1024
     }
 }
 
